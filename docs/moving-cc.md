@@ -46,6 +46,18 @@ cc's identity lived in Neon Auth until migration 0019 moved it back to `public."
   missing, so the migrations still run. Branches cut from production, or from a seed made before
   the stack, may still carry the old copy: delete and re-cut every dev and preview branch after the
   first `stack neon seed` (`stack dev-setup`, `stack neon reset-preview`).
+- **Check who owns `neon_auth` before the first `stack neon seed`.** The seed drops it on
+  `seed-next` with `DROP SCHEMA`, which only the schema's owner (or a superuser) may run. Neon Auth
+  creates the schema, so the role in your connection string may not own it:
+
+  ```sql
+  SELECT nspowner::regrole AS owner, current_user FROM pg_namespace WHERE nspname = 'neon_auth';
+  ```
+
+  If `owner` is not `current_user`, every `stack neon seed` fails on that drop (closed: `seed-next`
+  is deleted and `seed` is untouched) until production no longer has the schema. So do the
+  production step below first: after cc runs on the stack in production (§1 and §3 deployed, so
+  nothing reads `neon_auth` any more), turn off Neon Auth and drop the schema, then seed.
 - **Production:** once nothing reads `neon_auth` (grep cc for it first), turn Neon Auth off for the
   project in the Neon console and drop the schema, so production holds one copy of its users.
 
