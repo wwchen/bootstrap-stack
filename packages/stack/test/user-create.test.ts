@@ -71,7 +71,7 @@ describe("stack user:create", () => {
     expect(t.err.join("\n")).toContain("[neon] dev/wc");
   });
 
-  it.each(["seed", "preview", "production", "main"])(
+  it.each(["seed", "seed-next", "preview", "production", "main"])(
     "refuses NEON_DEV_BRANCH=%s, a shared branch or production, adding no one",
     async (name) => {
       const added: unknown[] = [];

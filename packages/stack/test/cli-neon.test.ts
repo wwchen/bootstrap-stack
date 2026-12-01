@@ -4,7 +4,7 @@ import { fakeCli, hostOf, neonCalls } from "./helpers/fake-cli.ts";
 
 // R31: a dev branch is never one of the shared branches or production, under either name. The
 // project here calls production `main`, and also has a non-default branch named `production`.
-const NOT_DEV = ["seed", "preview", "production", "main"];
+const NOT_DEV = ["seed", "seed-next", "preview", "production", "main"];
 const sharedProject = (name: string) =>
   fakeCli({
     branches: ["main", "seed", "preview", "production"],

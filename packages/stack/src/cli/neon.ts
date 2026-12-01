@@ -32,7 +32,8 @@ export function projectId(env: Env): string {
 
 /**
  * Refuses a dev branch name that is not a dev branch: production (whatever this project calls its
- * default branch, and the name `production` itself) and the shared `seed` and `preview`. One check
+ * default branch, and the name `production` itself), the shared `seed` and `preview`, and `seed-next`
+ * (the seed being built, which may briefly hold production's data). One check
  * for every command that uses your dev branch: with-neon, dev-setup and user:create.
  */
 export function assertDevBranchName(name: string, production: Branch): void {
@@ -42,7 +43,7 @@ export function assertDevBranchName(name: string, production: Branch): void {
       `${name} is production, not a dev branch: production commands use ENV_FILE=.env.neon; ${yours}.`,
     );
   }
-  if (name === SEED || name === PREVIEW) {
+  if (name === SEED || name === SEED_NEXT || name === PREVIEW) {
     throw new CliError(`${name} is a shared branch, not a dev branch; ${yours}.`);
   }
 }
