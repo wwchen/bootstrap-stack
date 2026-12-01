@@ -38,7 +38,7 @@ describe("next/link bindings", () => {
   });
 
   it("renders Row and IconButton with an href", () => {
-    expect(renderToStaticMarkup(<Row href="/r">R</Row>)).toContain('href="/r"');
+    expect(renderToStaticMarkup(<Row href="/r" title="R" />)).toContain('href="/r"');
     expect(renderToStaticMarkup(<IconButton icon="add" label="Add" href="/a" />)).toContain(
       'href="/a"',
     );
