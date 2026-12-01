@@ -21,7 +21,7 @@
 | Lint / format | `pnpm lint` · `pnpm lint:fix` |
 | Tests | `pnpm test` · one file: `pnpm test tests/unit/<name>.test.ts` |
 | Migrate / seed | `pnpm db:migrate` · `pnpm db:seed` |
-| Add a user | `stack user:create <email> [--admin]` |
+| Add a user | `stack user:create <email> [--admin]` (on your dev branch; production: the runbook's "First admin") |
 | Refresh the stack blocks in this file | `stack sync-blocks` (`--check` in CI) |
 
 **Gate:** `pnpm typecheck && pnpm lint && pnpm test` must pass before any task is marked done.
