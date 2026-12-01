@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -36,6 +36,19 @@ describe("toolchain", () => {
   it("every exports entry points into dist", () => {
     for (const [key, target] of Object.entries(stackPkg.exports)) {
       expect(JSON.stringify(target), key).toMatch(/"\.\/(dist|configs|blocks)\//);
+    }
+  });
+
+  // `next` has no exports map, so plain Node (the `stack` CLI loading an app's src/lib/auth.ts)
+  // resolves `next/headers.js` but not `next/headers`. Bundlers accept both.
+  it("package source imports next subpaths by file", () => {
+    const src = fileURLToPath(new URL("packages/stack/src/", repoRoot));
+    const files = readdirSync(src, { recursive: true, encoding: "utf8" }).filter((f) =>
+      /\.tsx?$/.test(f),
+    );
+    for (const file of files) {
+      const bare = readFileSync(`${src}${file}`, "utf8").match(/from "next\/[^"]*(?<!\.js)"/g);
+      expect(bare, file).toBeNull();
     }
   });
 });
