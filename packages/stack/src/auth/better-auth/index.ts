@@ -18,8 +18,12 @@ import { createUsers, normaliseEmail } from "./users.ts";
  * sign in is managed by `./users.ts`. This module only configures Better Auth and adapts it to
  * `AuthProvider`.
  *
- * Invite-only throughout: no sign-in path creates a user. Deliberately absent —
- * - `emailAndPassword`: no passwords (an app that wants one, as cc does, keeps it itself);
+ * Invite-only throughout: no sign-in path creates a user. Off unless the app opts in —
+ * - `emailAndPassword`: passwords, for an app that keeps one (cc does). Sign-up is forced off, and
+ *   the HTTP sign-in route stays unserved (`createAuth`'s handler answers 404): the app calls
+ *   `provider.instance.api.signInEmail / setPassword / changePassword` from its own server action,
+ *   behind a budget of its own.
+ * Deliberately absent —
  * - the generic OAuth plugin: it registers its providers as first-class social sign-in providers,
  *   reachable through /sign-in/social and /sign-in/oauth2, outside the Google settings below;
  * - Better Auth's `admin()` plugin: it serves /api/auth/admin/* (impersonate a user, set a role,
@@ -42,20 +46,103 @@ export type BetterAuthProviderOptions = {
   rateLimit?: boolean;
   /** How long a sign-in link works. Defaults to 15 minutes. */
   magicLinkTtlSeconds?: number;
+  /**
+   * Passwords, for an app that keeps one: enables Better Auth's email and password with sign-up
+   * forced off. Reached only in-process, through `instance.api`; never over HTTP. Omit for none.
+   */
+  emailAndPassword?: { minPasswordLength?: number; maxPasswordLength?: number };
 };
+
+/** The Better Auth instance behind the provider, for in-process calls (`instance.api.*`). */
+export type BetterAuthInstance = ReturnType<typeof createInstance>;
+
+/**
+ * The provider, plus the Better Auth instance behind it. `instance` is not part of `AuthProvider`:
+ * it is for an app's own server actions (a password sign-in), which keep their own budget.
+ */
+export type BetterAuthProvider = AuthProvider & { readonly instance: BetterAuthInstance };
 
 const DAY = 60 * 60 * 24;
 
 /** Where a refused link or Google sign-in lands, keeping where the person was going. */
 const signInErrorURL = (next: string) => `/sign-in?next=${encodeURIComponent(next)}`;
 
-export function betterAuthProvider(opts: BetterAuthProviderOptions): AuthProvider {
+export function betterAuthProvider(opts: BetterAuthProviderOptions): BetterAuthProvider {
+  const auth = createInstance(opts);
+
+  return {
+    instance: auth,
+
+    handler: (req) => auth.handler(req),
+
+    async getSession(headers) {
+      const current = await auth.api.getSession({ headers });
+      if (!current) return null;
+      const { user } = current;
+      return {
+        user: {
+          id: user.id,
+          email: user.email,
+          name: user.name ?? null,
+          // Being admin is granted, never assumed.
+          role: user.role === "admin" ? "admin" : "user",
+          createdAt: user.createdAt,
+        },
+        expiresAt: current.session.expiresAt,
+      };
+    },
+
+    signIn: {
+      async magicLink(rawEmail, next) {
+        const email = normaliseEmail(rawEmail);
+        if (!z.email().safeParse(email).success) return { ok: false, code: "invalid_email" };
+        return attempt("magic-link request", () =>
+          auth.api.signInMagicLink({
+            body: {
+              email,
+              callbackURL: next,
+              // A second open of a consumed link lands here, with `?error=`.
+              errorCallbackURL: signInErrorURL(next),
+            },
+            headers: new Headers(),
+          }),
+        );
+      },
+
+      async oauth(providerId, next) {
+        if (providerId !== "google" || !opts.google) return { ok: false, code: "unavailable" };
+        let url: string | undefined;
+        const result = await attempt("google sign-in", async () => {
+          // Sets the signed state cookie that binds the flow to this browser (via nextCookies).
+          ({ url } = await auth.api.signInSocial({
+            body: {
+              provider: "google",
+              callbackURL: next,
+              errorCallbackURL: signInErrorURL(next),
+              disableRedirect: true,
+            },
+          }));
+        });
+        if (!result.ok) return result;
+        return url ? { ok: true, redirect: url } : { ok: false, code: "unavailable" };
+      },
+    },
+
+    async signOut(headers) {
+      await auth.api.signOut({ headers });
+    },
+
+    users: createUsers(opts.db, opts.tables),
+  };
+}
+
+function createInstance(opts: BetterAuthProviderOptions) {
   const { db, tables, mailer } = opts;
   const userModel = getTableName(tables.appUser);
   const ttlSeconds = opts.magicLinkTtlSeconds ?? 60 * 15;
   const ttlMinutes = Math.round(ttlSeconds / 60);
 
-  const auth = betterAuth({
+  return betterAuth({
     baseURL: opts.baseURL,
     secret: opts.secret,
     database: drizzleAdapter(db, {
@@ -68,6 +155,19 @@ export function betterAuthProvider(opts: BetterAuthProviderOptions): AuthProvide
         verification: tables.verification,
       },
     }),
+    // Off unless asked for. On, it never signs anyone up: a password belongs to an added user.
+    emailAndPassword: opts.emailAndPassword
+      ? {
+          enabled: true,
+          disableSignUp: true,
+          ...(opts.emailAndPassword.minPasswordLength !== undefined
+            ? { minPasswordLength: opts.emailAndPassword.minPasswordLength }
+            : {}),
+          ...(opts.emailAndPassword.maxPasswordLength !== undefined
+            ? { maxPasswordLength: opts.emailAndPassword.maxPasswordLength }
+            : {}),
+        }
+      : { enabled: false },
     ...(opts.google
       ? {
           socialProviders: {
@@ -168,69 +268,6 @@ export function betterAuthProvider(opts: BetterAuthProviderOptions): AuthProvide
       nextCookies(),
     ],
   });
-
-  return {
-    handler: (req) => auth.handler(req),
-
-    async getSession(headers) {
-      const current = await auth.api.getSession({ headers });
-      if (!current) return null;
-      const { user } = current;
-      return {
-        user: {
-          id: user.id,
-          email: user.email,
-          name: user.name ?? null,
-          // Being admin is granted, never assumed.
-          role: user.role === "admin" ? "admin" : "user",
-          createdAt: user.createdAt,
-        },
-        expiresAt: current.session.expiresAt,
-      };
-    },
-
-    signIn: {
-      async magicLink(rawEmail, next) {
-        const email = normaliseEmail(rawEmail);
-        if (!z.email().safeParse(email).success) return { ok: false, code: "invalid_email" };
-        return attempt("magic-link request", () =>
-          auth.api.signInMagicLink({
-            body: {
-              email,
-              callbackURL: next,
-              // A second open of a consumed link lands here, with `?error=`.
-              errorCallbackURL: signInErrorURL(next),
-            },
-            headers: new Headers(),
-          }),
-        );
-      },
-
-      async oauth(providerId, next) {
-        if (providerId !== "google" || !opts.google) return { ok: false, code: "unavailable" };
-        let url: string | undefined;
-        const result = await attempt("google sign-in", async () => {
-          // Sets the signed state cookie that binds the flow to this browser (via nextCookies).
-          ({ url } = await auth.api.signInSocial({
-            body: {
-              provider: "google",
-              callbackURL: next,
-              errorCallbackURL: signInErrorURL(next),
-              disableRedirect: true,
-            },
-          }));
-        });
-        if (!result.ok) return result;
-        return url ? { ok: true, redirect: url } : { ok: false, code: "unavailable" };
-      },
-    },
-
-    async signOut(headers) {
-      await auth.api.signOut({ headers });
-    },
-
-    users: createUsers(db, tables),
-  };
 }
 
 const TOKEN_COLUMNS = [

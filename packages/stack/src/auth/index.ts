@@ -73,9 +73,11 @@ const navigation = () => import("next/navigation");
 const SIGN_IN_BUDGET_PATH = "/api/auth/sign-in/magic-link";
 
 /**
- * Better Auth's own email-and-password sign-in. The stack has no passwords; an app that keeps one
- * (as cc does) calls it in-process from a server action with a budget of its own. Served here too,
- * it would be a second door with its own budget, doubling the guesses an attacker gets.
+ * Better Auth's own email-and-password sign-in. Passwords are off unless an app opts in with
+ * `betterAuthProvider({ emailAndPassword })` (as cc needs); it then calls
+ * `provider.instance.api.signInEmail` in-process from its own server action, with a budget of its
+ * own. Served here too, it would be a second door with its own budget, doubling the guesses an
+ * attacker gets.
  */
 const NOT_SERVED = "/api/auth/sign-in/email";
 

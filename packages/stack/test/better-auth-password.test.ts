@@ -1,0 +1,132 @@
+import { count } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { betterAuthProvider } from "../src/auth/better-auth/index.ts";
+import { createAuth } from "../src/auth/index.ts";
+import { createMailer } from "../src/mail/index.ts";
+import {
+  type AuthHarness,
+  BASE_URL,
+  fixtureTables,
+  headersWith,
+  SECRET,
+  signInByMagicLink,
+  startAuth,
+} from "./helpers/auth.ts";
+
+/**
+ * The opt-in password: an app that keeps one (cc does) turns on `emailAndPassword` and calls
+ * Better Auth in-process through `provider.instance`, from a server action with its own budget.
+ * Sign-up stays off and the HTTP sign-in route stays unserved.
+ */
+
+let h: AuthHarness;
+const PASSWORD = "correct horse battery staple";
+
+beforeAll(async () => {
+  h = await startAuth();
+});
+
+afterAll(async () => {
+  await h.stop();
+});
+
+const withPasswords = () =>
+  betterAuthProvider({ ...providerOptions(), emailAndPassword: { minPasswordLength: 12 } });
+
+function providerOptions() {
+  return {
+    db: h.database.db,
+    tables: fixtureTables,
+    baseURL: BASE_URL,
+    secret: SECRET,
+    mailer: createMailer({ mode: "sink", sinkPath: h.sink }),
+    rateLimit: false,
+  };
+}
+
+/** An added user, signed in by magic link, who then sets a password through the instance. */
+async function userWithPassword(email: string) {
+  const provider = withPasswords();
+  await provider.users.add(email);
+  const cookie = await signInByMagicLink(provider, h.sink, email);
+  await provider.instance.api.setPassword({
+    body: { newPassword: PASSWORD },
+    headers: headersWith(cookie),
+  });
+  return provider;
+}
+
+const userCount = async () => {
+  const [row] = await h.database.db.select({ n: count() }).from(fixtureTables.appUser);
+  return row?.n;
+};
+
+describe("emailAndPassword (opt-in)", () => {
+  it("lets an added user with a password sign in through instance.api.signInEmail", async () => {
+    const provider = await userWithPassword("pat@example.com");
+    const result = await provider.instance.api.signInEmail({
+      body: { email: "pat@example.com", password: PASSWORD },
+    });
+    expect(result.user.email).toBe("pat@example.com");
+    expect(result.token).toEqual(expect.any(String));
+  });
+
+  it("refuses an unknown email and creates no user", async () => {
+    const provider = withPasswords();
+    const users = await userCount();
+    await expect(
+      provider.instance.api.signInEmail({
+        body: { email: "nobody@example.com", password: PASSWORD },
+      }),
+    ).rejects.toThrow();
+    expect(await userCount()).toBe(users);
+  });
+
+  it("never signs anyone up, even with the option on", async () => {
+    const provider = withPasswords();
+    const users = await userCount();
+    await expect(
+      provider.instance.api.signUpEmail({
+        body: { email: "signup@example.com", password: PASSWORD, name: "Nobody" },
+      }),
+    ).rejects.toThrow();
+    expect(await userCount()).toBe(users);
+  });
+
+  it("applies the password length options", async () => {
+    const provider = withPasswords();
+    await provider.users.add("short@example.com");
+    const cookie = await signInByMagicLink(provider, h.sink, "short@example.com");
+    await expect(
+      provider.instance.api.setPassword({
+        body: { newPassword: "too-short" },
+        headers: headersWith(cookie),
+      }),
+    ).rejects.toThrow();
+  });
+
+  it("keeps the HTTP sign-in route unserved", async () => {
+    await userWithPassword("route-pw@example.com");
+    const auth = createAuth({ provider: withPasswords(), rateLimitPerHour: Infinity });
+    const response = await auth.handler(
+      new Request(`${BASE_URL}/api/auth/sign-in/email`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: BASE_URL },
+        body: JSON.stringify({ email: "route-pw@example.com", password: PASSWORD }),
+      }),
+    );
+    expect(response.status).toBe(404);
+  });
+});
+
+describe("without emailAndPassword", () => {
+  it("makes password sign-in impossible, even for a user who has a password", async () => {
+    await userWithPassword("legacy@example.com");
+    const provider = betterAuthProvider(providerOptions());
+    await expect(
+      provider.instance.api.signInEmail({
+        body: { email: "legacy@example.com", password: PASSWORD },
+      }),
+    ).rejects.toThrow();
+  });
+});
