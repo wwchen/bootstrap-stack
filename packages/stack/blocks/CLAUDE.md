@@ -14,7 +14,7 @@
 | DB generate / apply migration | `pnpm db:generate` · `pnpm db:migrate` |
 | Seed the shared `seed` branch | `stack neon seed` (runs the app's `db/seed.ts`) |
 | Reset the shared preview branch | `stack neon reset-preview` |
-| Add a user / an admin | `stack user:create <email> [--admin]` |
+| Add a user / an admin | `stack user:create <email> [--admin]` (on your dev branch; production: the runbook's "First admin") |
 | Refresh the stack blocks in this file | `stack sync-blocks` (`--check` in CI) |
 
 **Gate:** `pnpm typecheck && pnpm lint && pnpm test` must pass before any task is marked done. Never

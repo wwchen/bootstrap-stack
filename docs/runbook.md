@@ -36,6 +36,9 @@ cp .env.example .env     # fill in names listed there; never commit .env
      re-create them (`stack dev-setup`, `stack neon reset-preview`). It never deletes them itself.
 4. `stack dev-setup` creates your `dev/<os-user>` branch from `seed` and migrates it.
    `stack with-neon <command>` runs a command against it and refuses the default branch.
+5. `pnpm exec stack user:create you@example.com --admin` adds you on your dev branch (it finds the
+   branch as `with-neon` does), so you can sign in locally. Locally, sign-in links are not mailed:
+   they land in `.magic-links.log` at the app's root.
 
 ### The shared `preview` branch
 
@@ -69,6 +72,20 @@ production tokens:
 
 **Deployment Protection**: keep it on for Preview deployments (Project settings, Deployment
 Protection), so previews are not publicly reachable.
+
+### First admin (production)
+
+Sign-in never creates users, so production's first admin is added from your machine, on purpose:
+
+```sh
+printf 'DATABASE_URL=%s\n' "$(neon connection-string production --project-id "$NEON_PROJECT_ID")" > .env.production-admin
+ENV_FILE=.env.production-admin pnpm exec stack user:create you@example.com --admin
+rm .env.production-admin
+```
+
+`ENV_FILE` is the deliberate opt-in: local tooling refuses production's database without it, and
+with it `user:create` uses that file instead of your dev branch. `.env*` is git-ignored; delete the
+file anyway. Everyone else is added the same way, or by an admin through the app.
 
 ## 4. Email: the shared Resend domain
 

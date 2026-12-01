@@ -112,22 +112,29 @@ export async function withNeon(cli: Cli, [command, ...args]: string[]): Promise<
     cli.error("usage: stack with-neon <command> [args]");
     return 2;
   }
-  let env = cli.env;
-  if (!cli.env.DATABASE_URL && !cli.env.ENV_FILE) {
-    const name = devBranchName(cli);
-    const branch = await findBranch(cli, name);
-    if (!branch) {
-      throw new CliError(`no branch ${name} yet; run \`stack dev-setup\` once.`);
-    }
-    if (branch.default || name === PRODUCTION) {
-      throw new CliError(
-        `${name} is production; production commands use ENV_FILE=.env.neon, not with-neon.`,
-      );
-    }
-    env = { ...cli.env, ...(await branchEnv(cli, branch.id)) };
-    cli.error(`[neon] ${name}`);
-  }
+  const env = { ...cli.env, ...(await devBranchEnv(cli)) };
   return (await cli.exec(command, args, { env, inherit: true })).code;
+}
+
+/**
+ * Your dev branch's `branchEnv`, as `with-neon` hands it to a command; nothing (`{}`) when
+ * DATABASE_URL or ENV_FILE already says where the database is. Refuses the default branch.
+ */
+export async function devBranchEnv(cli: Cli): Promise<Record<string, string>> {
+  if (cli.env.DATABASE_URL || cli.env.ENV_FILE) return {};
+  const name = devBranchName(cli);
+  const branch = await findBranch(cli, name);
+  if (!branch) {
+    throw new CliError(`no branch ${name} yet; run \`stack dev-setup\` once.`);
+  }
+  if (branch.default || name === PRODUCTION) {
+    throw new CliError(
+      `${name} is production; production commands use ENV_FILE=.env.neon, not with-neon.`,
+    );
+  }
+  const env = await branchEnv(cli, branch.id);
+  cli.error(`[neon] ${name}`);
+  return env;
 }
 
 /**
