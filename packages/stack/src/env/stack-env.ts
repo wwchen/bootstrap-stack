@@ -56,3 +56,8 @@ export function stackEnv(source: EnvSource = process.env): StackEnv {
     source,
   );
 }
+
+/** Whether this is a production run. For the build-time config, which loads before any env schema. */
+export function isProductionEnv(source: EnvSource = process.env): boolean {
+  return source.NODE_ENV === "production";
+}

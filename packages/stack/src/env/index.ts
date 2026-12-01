@@ -7,6 +7,7 @@ export {
 } from "./define-env.ts";
 export { loadEnvFile } from "./load-env-file.ts";
 export {
+  isProductionEnv,
   type StackEnv,
   stackEnv,
   stackEnvSchema,
