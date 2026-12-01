@@ -64,6 +64,20 @@ describe("workflows", () => {
     expect(manifest["."]).toBe(JSON.parse(read("packages/stack/package.json")).version);
   });
 
+  it("the package declares the repository npm provenance checks against", () => {
+    const pkg = JSON.parse(read("packages/stack/package.json"));
+    expect(pkg.repository).toEqual({
+      type: "git",
+      url: "git+https://github.com/wwchen/bootstrap-stack.git",
+      directory: "packages/stack",
+    });
+  });
+
+  it("the release-please job may manage labels", () => {
+    const job = read(".github/workflows/release.yml").split("\n  publish:")[0];
+    expect(job).toMatch(/issues:\s*write/);
+  });
+
   it("every workflow file in the repo is covered by the pin check", () => {
     const onDisk = readdirSync(fileURLToPath(new URL(".github/workflows", repoRoot)));
     for (const name of onDisk) expect(workflows).toContain(`.github/workflows/${name}`);

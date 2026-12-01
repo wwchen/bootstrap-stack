@@ -1,8 +1,13 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const packageDir = fileURLToPath(new URL("..", import.meta.url));
+
+const pkg = JSON.parse(readFileSync(`${packageDir}/package.json`, "utf8")) as {
+  bin: Record<string, string>;
+};
 
 type PackResult = { files: { path: string }[] }[];
 
@@ -26,7 +31,7 @@ describe("published tarball", () => {
     expect(paths.some((p) => p.startsWith("blocks/"))).toBe(true);
     expect(paths).toContain("README.md");
     expect(paths).toContain("package.json");
-    expect(paths).toContain("dist/cli/index.js");
+    for (const bin of Object.values(pkg.bin)) expect(paths).toContain(bin.replace(/^\.\//, ""));
   });
 
   it("contains no tests, sources, env files or logs", () => {
@@ -35,7 +40,9 @@ describe("published tarball", () => {
         p.startsWith("test/") ||
         p.startsWith("src/") ||
         /(^|\/)\.env/.test(p) ||
-        p.endsWith(".log"),
+        p.endsWith(".log") ||
+        p.endsWith(".tsbuildinfo") ||
+        /^dist\/.*\.test\./.test(p),
     );
     expect(stray).toEqual([]);
   });

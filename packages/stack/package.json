@@ -3,6 +3,11 @@
   "version": "0.0.0",
   "description": "Shared Next.js, Neon, Better Auth, Resend and lew-ds building blocks.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wwchen/bootstrap-stack.git",
+    "directory": "packages/stack"
+  },
   "type": "module",
   "engines": {
     "node": "24.x"
