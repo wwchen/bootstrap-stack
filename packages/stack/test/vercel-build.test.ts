@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { runCli } from "../src/cli/index.ts";
+import { DATABASE_URL_VARIABLES } from "../src/cli/vercel-build.ts";
+import { stackEnvSchema } from "../src/env/stack-env.ts";
 import { fakeCli } from "./helpers/fake-cli.ts";
 
 const PROD_DIRECT = "ep-prod-1.us-east-2.aws.neon.tech";
 const PROD_POOLED = "ep-prod-1-pooler.us-east-2.aws.neon.tech";
 const DEV = "ep-preview-9-pooler.us-east-2.aws.neon.tech";
+const DEV_DIRECT = "ep-preview-9.us-east-2.aws.neon.tech";
 const url = (host: string) => `postgres://user:s3cret@${host}/db`;
 const steps = (t: ReturnType<typeof fakeCli>) => t.calls.map((c) => c.args.join(" "));
 
@@ -72,6 +75,35 @@ describe("stack vercel-build", () => {
     const message = t.err.join("\n");
     expect(message).toContain(PROD_POOLED);
     expect(message).not.toContain("s3cret");
+  });
+
+  // A mis-scoped "all environments" variable can point just one of the two at production. The
+  // running preview reads DATABASE_URL, migrate reads DATABASE_URL_UNPOOLED: either is production's.
+  it("refuses a preview when any one of its database URLs is production, pooled or direct", async () => {
+    const preview = { DATABASE_URL: url(DEV), DATABASE_URL_UNPOOLED: url(DEV_DIRECT) };
+    for (const variable of DATABASE_URL_VARIABLES) {
+      for (const productionHost of [PROD_POOLED, PROD_DIRECT]) {
+        const t = fakeCli({
+          env: {
+            VERCEL_ENV: "preview",
+            ...preview,
+            [variable]: url(productionHost),
+            PRODUCTION_DATABASE_HOST: PROD_DIRECT,
+          },
+        });
+        expect(await runCli(["vercel-build"], t.deps)).not.toBe(0);
+        expect(t.calls).toEqual([]);
+        const message = t.err.join("\n");
+        expect(message).toContain(variable);
+        expect(message).toContain(productionHost);
+        expect(message).not.toContain("s3cret");
+      }
+    }
+  });
+
+  it("checks every database URL the stack's env reads", () => {
+    const read = Object.keys(stackEnvSchema).filter((name) => name.startsWith("DATABASE_URL"));
+    expect([...DATABASE_URL_VARIABLES].sort()).toEqual(read.sort());
   });
 
   it("refuses a preview with no PRODUCTION_DATABASE_HOST: the backstop is not optional", async () => {

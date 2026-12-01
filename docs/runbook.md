@@ -48,9 +48,10 @@ shared `preview` branch**, cut from `seed`, for every preview deployment.
 1. `stack neon reset-preview` (re)creates `preview` from `seed` and prints its pooled URL.
 2. In Vercel, add that URL as `DATABASE_URL` scoped to **Preview** only (and its direct URL as
    `DATABASE_URL_UNPOOLED`). Never give Preview the production URL.
-3. `stack vercel-build` migrates `preview` at build time. It refuses when a preview's
-   `DATABASE_URL` points at production's endpoint, pooled or direct host, and refuses any preview
-   build where `PRODUCTION_DATABASE_HOST` is not set (§3).
+3. `stack vercel-build` migrates `preview` at build time. It refuses when either of a preview's
+   database URLs (`DATABASE_URL` or `DATABASE_URL_UNPOOLED`) points at production's endpoint,
+   pooled or direct host, and refuses any preview build where `PRODUCTION_DATABASE_HOST` is not
+   set (§3).
 4. Re-run `stack neon reset-preview` to throw away preview data and start from `seed` again.
 
 ## 3. Vercel: environments and secrets
