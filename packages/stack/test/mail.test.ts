@@ -126,8 +126,11 @@ describe("mailerFromEnv", () => {
   });
 
   it.each(["RESEND_API_KEY", "EMAIL_FROM"] as const)(
-    "throws naming %s when production lacks it",
-    (name) => {
+    "refuses to send, naming %s, when production lacks it",
+    async (name) => {
+      const fetchMock = vi.fn(async () => new Response("{}", { status: 200 }));
+      const original = globalThis.fetch;
+      globalThis.fetch = fetchMock as unknown as typeof fetch;
       const env = {
         NODE_ENV: "production",
         RESEND_API_KEY: "key",
@@ -135,7 +138,15 @@ describe("mailerFromEnv", () => {
         MAGIC_LINK_SINK_PATH: "x",
         [name]: undefined,
       };
-      expect(() => mailerFromEnv(env)).toThrow(name);
+      try {
+        // Building the mailer never throws: `next build` evaluates the app's mail module with no
+        // production secrets (env validation is skipped for a build), and must not fail there.
+        const mailer = mailerFromEnv(env);
+        await expect(mailer.send(mail)).rejects.toThrow(name);
+      } finally {
+        globalThis.fetch = original;
+      }
+      expect(fetchMock).not.toHaveBeenCalled();
     },
   );
 });

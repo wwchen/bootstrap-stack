@@ -52,7 +52,15 @@ export function createMailer(opts: MailerOptions): Mailer {
   };
 }
 
-/** Production sends through Resend; every other environment uses the sink. */
+/**
+ * Production sends through Resend; every other environment uses the sink.
+ *
+ * A production run without `RESEND_API_KEY` or `EMAIL_FROM` gets a mailer that refuses every send,
+ * naming the missing variable, rather than a throw here: `next build` evaluates the app's mail
+ * module with `NODE_ENV=production` and no secrets (a build skips env validation), and must not
+ * fail on it. A booted production app never gets this far without them: the stack's env requires
+ * both in production.
+ */
 export function mailerFromEnv(env: {
   NODE_ENV: string;
   RESEND_API_KEY?: string | undefined;
@@ -62,9 +70,16 @@ export function mailerFromEnv(env: {
   if (env.NODE_ENV !== "production") {
     return createMailer({ mode: "sink", sinkPath: env.MAGIC_LINK_SINK_PATH });
   }
-  if (!env.RESEND_API_KEY) throw new Error("RESEND_API_KEY is required in production");
-  if (!env.EMAIL_FROM) throw new Error("EMAIL_FROM is required in production");
-  return createMailer({ mode: "resend", apiKey: env.RESEND_API_KEY, from: env.EMAIL_FROM });
+  const { RESEND_API_KEY: apiKey, EMAIL_FROM: from } = env;
+  if (!apiKey || !from) {
+    const missing = apiKey ? "EMAIL_FROM" : "RESEND_API_KEY";
+    return {
+      async send() {
+        throw new Error(`${missing} is required in production`);
+      },
+    };
+  }
+  return createMailer({ mode: "resend", apiKey, from });
 }
 
 /**
