@@ -131,6 +131,7 @@ describe("stack neon seed", () => {
       expect.arrayContaining(["--name", "seed-next", "--parent", "production", "--schema-only"]),
     );
     expect(t.statements).toEqual([
+      expect.stringContaining("FROM pg_class"),
       "SELECT nspname FROM pg_namespace",
       'DROP SCHEMA "public", "drizzle" CASCADE',
       "CREATE SCHEMA public",
@@ -190,8 +191,8 @@ describe("stack neon seed", () => {
     const creates = neonCalls(t.calls).filter((a) => a[1] === "create");
     expect(creates).toHaveLength(2);
     expect(creates[1]).not.toContain("--schema-only");
-    expect(t.statements[1]).toBe('DROP SCHEMA "public", "drizzle" CASCADE');
-    expect(t.sqlUrls).toHaveLength(4);
+    expect(t.statements[2]).toBe('DROP SCHEMA "public", "drizzle" CASCADE');
+    expect(t.sqlUrls).toHaveLength(5);
     for (const url of t.sqlUrls) expect(url).toContain(hostOf("seed-next", false));
     expect(names(t)).toEqual(["production", "seed"]);
   });
@@ -231,6 +232,22 @@ describe("stack neon seed", () => {
       });
       expect(migrated(t)).toBe(true);
     }
+  });
+
+  it("refuses, and deletes seed-next, when a kept Neon schema holds a table", async () => {
+    const t = fakeCli({
+      branches: ["production", "seed"],
+      parents: { seed: "production" },
+      failSchemaOnly: true,
+      schemas: { pg_catalog: ["pg_class"], public: ["app_user"], auth: ["accounts"], pgrst: [] },
+    });
+    seedDeps(t);
+    expect(await runCli(["neon", "seed"], t.deps)).not.toBe(0);
+    expect(t.err.join("\n")).toContain("auth.accounts");
+    expect(t.statements.some((s) => s.startsWith("DROP SCHEMA"))).toBe(false);
+    expect(migrated(t)).toBe(false);
+    expect(names(t)).toEqual(["production", "seed"]);
+    expect(t.branches.find((b) => b.name === "seed")?.id).toBe("br-1");
   });
 
   it("leaves no production-data branch when emptying it fails", async () => {

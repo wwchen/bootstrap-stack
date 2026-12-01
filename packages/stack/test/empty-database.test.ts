@@ -47,4 +47,27 @@ describe("emptyDatabase", () => {
     const journal = await run("SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations");
     expect(journal[0]?.n).toBe(1);
   });
+
+  // `auth` and `pgrst` are kept by name, as Neon's. An app's own table in one would carry
+  // production's rows into the seed, so a relation there stops it before anything is dropped.
+  it.each([
+    ["a table", "CREATE TABLE auth.accounts (email text)"],
+    ["a sequence", "CREATE SEQUENCE pgrst.counter"],
+    [
+      "a materialized view",
+      "CREATE MATERIALIZED VIEW auth.emails AS SELECT 'a@example.com' AS email",
+    ],
+  ])("refuses, dropping nothing, when a kept schema holds %s", async (_kind, create) => {
+    const t = await startTestDatabase({ schema, migrationsFolder });
+    stops.push(t.stop);
+    const run = async (statement: string) =>
+      (await t.db.execute(sql.raw(statement))).rows as Record<string, unknown>[];
+    await run("CREATE SCHEMA IF NOT EXISTS auth");
+    await run("CREATE SCHEMA IF NOT EXISTS pgrst");
+    await run(create);
+
+    await expect(emptyDatabase(run)).rejects.toThrow(/auth|pgrst/);
+    await t.db.insert(schema.notes).values({ body: "still here" });
+    expect(await t.db.select().from(schema.notes)).toHaveLength(1);
+  });
 });

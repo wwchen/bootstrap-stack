@@ -201,6 +201,7 @@ const isKept = (schema: string) =>
   schema === "information_schema" || schema.startsWith("pg_") || NEON_SCHEMAS.includes(schema);
 
 const quoteIdent = (name: string) => `"${name.replaceAll('"', '""')}"`;
+const quoteLiteral = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
 /**
  * Empties a database down to an empty `public`: drops every schema but Postgres's own
@@ -209,10 +210,27 @@ const quoteIdent = (name: string) => `"${name.replaceAll('"', '""')}"`;
  * run from nothing, as on a new database. A schema-only branch needs this as much as a full copy:
  * it keeps drizzle's journal *table* but not its rows, so migrate would re-run 0000 into tables
  * that already exist.
+ *
+ * Neon's schemas are kept by name, so first it checks they hold what Neon puts there: functions and
+ * settings, no rows. A table, partitioned table, materialized view or sequence in one (an app's
+ * own `auth.accounts`, say) would carry production's rows into the seed, so it refuses before
+ * dropping anything.
  */
 export async function emptyDatabase(
   sql: (statement: string) => Promise<Record<string, unknown>[]>,
 ): Promise<string[]> {
+  const held = await sql(
+    "SELECT n.nspname, c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace " +
+      `WHERE n.nspname IN (${NEON_SCHEMAS.map(quoteLiteral).join(", ")}) ` +
+      "AND c.relkind IN ('r', 'p', 'm', 'S') ORDER BY 1, 2",
+  );
+  if (held.length > 0) {
+    const names = held.map((r) => `${String(r.nspname)}.${String(r.relname)}`);
+    throw new CliError(
+      `${names.join(", ")} ${names.length === 1 ? "is a relation" : "are relations"} in a schema kept as Neon's own (${NEON_SCHEMAS.join(", ")}), ` +
+        "so it could carry production's rows into the seed. Refusing; move the app's tables out of those schemas.",
+    );
+  }
   const rows = await sql("SELECT nspname FROM pg_namespace");
   const dropped = rows.map((r) => String(r.nspname)).filter((name) => !isKept(name));
   if (dropped.length > 0) await sql(`DROP SCHEMA ${dropped.map(quoteIdent).join(", ")} CASCADE`);

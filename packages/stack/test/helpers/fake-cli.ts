@@ -117,6 +117,12 @@ export function fakeCli(
       if (statement.startsWith("SELECT nspname")) {
         return Object.keys(schemas).map((nspname) => ({ nspname }));
       }
+      // The relations in the schemas the empty keeps (`auth`, `pgrst`): every table listed is one.
+      if (statement.includes("FROM pg_class")) {
+        return ["auth", "pgrst"].flatMap((nspname) =>
+          (schemas[nspname] ?? []).map((relname) => ({ nspname, relname })),
+        );
+      }
       if (statement.startsWith("DROP SCHEMA")) {
         for (const [, name] of statement.matchAll(/"((?:[^"]|"")+)"/g)) {
           delete schemas[(name as string).replaceAll('""', '"')];

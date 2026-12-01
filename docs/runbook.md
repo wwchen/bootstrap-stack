@@ -27,6 +27,8 @@ cp .env.example .env     # fill in names listed there; never commit .env
      API's `auth`/`pgrst` is dropped with everything in it (`public`, drizzle's journal, Neon Auth's
      `neon_auth` users). Then it migrates from nothing, runs the app's `db/seed.ts`, and only then
      swaps `seed-next` in for `seed`. So `seed` is exactly the migrations plus the fixtures.
+   - `auth` and `pgrst` are kept by name, so it refuses if either holds a table, sequence or
+     materialized view: keep the app's own tables out of those two schemas.
    - On any failure before the swap, `seed-next` is deleted, so a half-built branch never holds
      production data under the name `seed`. If that delete fails too, the command prints
      **`DELETE seed-next BY HAND — it may hold production data`**: run
