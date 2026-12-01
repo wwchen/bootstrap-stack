@@ -47,7 +47,7 @@ Commits follow conventional-commit style: release-please reads them to choose th
 | `template/`, `copier.yml` | the Copier template |
 | `examples/basic` | the template, rendered and tested |
 | `.github/workflows/app-ci.yml` | the CI apps call (`ci-passed` is the one required check) |
-| `docs/` | `runbook.md`, `upgrading.md`, and the design spec and plan under `superpowers/` |
+| `docs/` | `runbook.md`, `upgrading.md`, `moving-cc.md`, and the design spec and plan under `superpowers/` |
 
 ## Release
 
