@@ -1,5 +1,4 @@
 import { headers as requestHeaders } from "next/headers.js";
-import { notFound, redirect } from "next/navigation.js";
 import { rateLimit } from "../http/rate-limit.ts";
 import { safeNext } from "./safe-next.ts";
 import type { AuthProvider, AuthResult, Session } from "./types.ts";
@@ -59,6 +58,14 @@ export type StackAuth = {
 const SIGN_IN_PATH = "/sign-in";
 
 /**
+ * `redirect` and `notFound`, imported on call by their bare name. Next's bundler gives server code
+ * its own versions only for the bare `next/navigation`; `next/navigation.js` is the client module,
+ * which cannot load in a route handler. Plain Node (the `stack` CLI importing the app's auth) cannot
+ * resolve the bare name, and never calls this.
+ */
+const navigation = () => import("next/navigation");
+
+/**
  * The bucket the sign-in functions spend, under the path of the route that does the same thing, so
  * a raw POST to that route and the server action share one budget: neither is a way around the
  * other.
@@ -91,7 +98,10 @@ export function createAuth(opts: CreateAuthOptions): StackAuth {
 
   async function requireSession(nextPath = "/"): Promise<Session> {
     const current = await getSession();
-    if (!current) redirect(`${SIGN_IN_PATH}?next=${encodeURIComponent(safeNext(nextPath))}`);
+    if (!current) {
+      const { redirect } = await navigation();
+      return redirect(`${SIGN_IN_PATH}?next=${encodeURIComponent(safeNext(nextPath))}`);
+    }
     return current;
   }
 
@@ -101,7 +111,7 @@ export function createAuth(opts: CreateAuthOptions): StackAuth {
 
     async requireAdmin() {
       const current = await requireSession();
-      if (current.user.role !== "admin") notFound();
+      if (current.user.role !== "admin") return (await navigation()).notFound();
       return current;
     },
 

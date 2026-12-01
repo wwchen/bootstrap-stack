@@ -51,4 +51,24 @@ describe("toolchain", () => {
       expect(bare, file).toBeNull();
     }
   });
+
+  // The two rules above meet at `next/navigation`. Next's bundler gives server code its own
+  // `redirect`/`notFound` only for the bare specifier; `next/navigation.js` is the client module,
+  // whose router context does not exist in a route handler, so `next build` of any app whose
+  // route imports `@wwchen/stack/auth` fails. Plain Node cannot resolve the bare specifier, so it
+  // is imported on call, where only a request (never the CLI) reaches it.
+  it("package source imports next/navigation only on call, by its bare name", () => {
+    const src = fileURLToPath(new URL("packages/stack/src/", repoRoot));
+    const files = readdirSync(src, { recursive: true, encoding: "utf8" }).filter((f) =>
+      /\.tsx?$/.test(f),
+    );
+    let lazy = 0;
+    for (const file of files) {
+      const text = readFileSync(`${src}${file}`, "utf8");
+      expect(text, file).not.toMatch(/["']next\/navigation\.js["']/);
+      expect(text, file).not.toMatch(/from ["']next\/navigation["']/);
+      lazy += text.match(/\bimport\("next\/navigation"\)/g)?.length ?? 0;
+    }
+    expect(lazy).toBeGreaterThan(0);
+  });
 });
