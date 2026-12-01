@@ -4,7 +4,7 @@ export default defineConfig({
   test: {
     environment: "node",
     globals: false,
-    include: ["test/**/*.test.ts"],
+    include: ["test/**/*.test.{ts,tsx}"],
     exclude: ["node_modules/**", "dist/**"],
     setupFiles: ["test/setup/next-runtime.ts"],
     pool: "forks",

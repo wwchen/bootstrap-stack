@@ -60,6 +60,10 @@
       "types": "./dist/ui/index.d.ts",
       "default": "./dist/ui/index.js"
     },
+    "./ui/icons": {
+      "types": "./dist/ui/icons.d.ts",
+      "default": "./dist/ui/icons.js"
+    },
     "./ui/globals.css": "./dist/ui/globals.css",
     "./ui/app.css": "./dist/ui/app.css",
     "./configs/tsconfig.next.json": "./configs/tsconfig.next.json",
