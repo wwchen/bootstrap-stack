@@ -166,15 +166,17 @@ with no checks and a required `ci-passed` would block it. Create a GitHub App (o
 token) with contents and pull-requests write on the repositories involved and store it as:
 
 - `RELEASE_PLEASE_TOKEN` in this repository: used by `release.yml`, so the release PR runs CI;
-- `STACK_BOT_TOKEN` in every app: used by `copier-update.yml` to push and open the upgrade PR, so
-  it runs CI. It also needs **workflows** write: the upgrade PR changes `.github/workflows/`, which
-  `GITHUB_TOKEN` may not push;
+- `STACK_BOT_TOKEN` in every app, **required**: used by `copier-update.yml` to push and open the
+  upgrade PR, so it runs CI. It also needs **workflows** write: every upgrade changes
+  `.github/workflows/ci.yml`, which `GITHUB_TOKEN` may not push. Without the secret the workflow
+  stops at its first step and says so;
 - Renovate: install the Renovate GitHub App (its PRs are opened as the app and do trigger CI). It
   manages an app's other dependencies; the stack, its peers and the stack-owned workflows move
   only in the `copier-update` PR (`docs/upgrading.md`).
 
-Each workflow falls back to `GITHUB_TOKEN` when the secret is missing; then re-run CI on the PR by
-hand (close and reopen it, or push an empty commit).
+`release.yml` falls back to `GITHUB_TOKEN` when `RELEASE_PLEASE_TOKEN` is missing; then re-run CI
+on the release PR by hand (close and reopen it, or push an empty commit). `copier-update.yml` has
+no fallback.
 
 ### Release notes: magic links across the better-auth upgrade
 

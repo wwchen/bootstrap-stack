@@ -285,8 +285,10 @@ Resend through one `fetch`; dev/test write links to a sink file that the e2e hel
   breaking change ships migration notes in the changelog.
 - **One-time credential (Will):** PRs opened by automation with GitHub's default token don't
   trigger CI, so the weekly template-update and release workflows need a GitHub App (roadtrip's
-  self-approve app may be reusable) or a stored token. Until it exists, those PRs need a manual
-  re-run of CI.
+  self-approve app may be reusable) or a stored token. The template-update workflow requires it
+  (`STACK_BOT_TOKEN`; every upgrade changes a workflow file, which the default token cannot push)
+  and stops without it; the release workflow falls back to the default token, and its PR then
+  needs a manual re-run of CI.
 
 ## v1 scope
 

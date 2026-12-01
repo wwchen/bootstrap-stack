@@ -82,7 +82,7 @@ describe("workflows", () => {
     ].map(at);
     expect(steps).toEqual([...steps].sort((a, b) => a - b));
     const checkout = text.slice(at("actions/checkout@"), at("actions/setup-node@"));
-    expect(checkout).toMatch(/token: \$\{\{ secrets\.STACK_BOT_TOKEN \|\| github\.token \}\}/);
+    expect(checkout).toMatch(/token: \$\{\{ secrets\.STACK_BOT_TOKEN \}\}/);
   });
 
   it("copier-update flags Copier conflicts: a draft PR and a failed run", () => {
