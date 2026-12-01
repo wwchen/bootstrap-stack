@@ -1,6 +1,4 @@
 import { createServer } from "node:net";
-import { PGlite } from "@electric-sql/pglite";
-import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 
 /**
  * PGlite served over the Postgres wire protocol, so the app's `pg` pool talks to it like any other
@@ -35,10 +33,31 @@ async function freePort(host: string): Promise<number> {
   });
 }
 
+/**
+ * PGlite and pglite-socket are optional peers, loaded only here, on the PGlite path: a Postgres-only
+ * setup (`TEST_DATABASE_URL`) need not install them.
+ */
+async function loadPglite() {
+  try {
+    const [{ PGlite }, { PGLiteSocketServer }] = await Promise.all([
+      import("@electric-sql/pglite"),
+      import("@electric-sql/pglite-socket"),
+    ]);
+    return { PGlite, PGLiteSocketServer };
+  } catch (error) {
+    throw new Error(
+      "PGlite could not be loaded: install @electric-sql/pglite and @electric-sql/pglite-socket " +
+        "as devDependencies, or set TEST_DATABASE_URL to a Postgres server for the tests to use.",
+      { cause: error },
+    );
+  }
+}
+
 /** In-memory when `dataDir` is absent. `port` 0 (or absent) picks a free one. */
 export async function startPgliteServer(
   options: { dataDir?: string; host?: string; port?: number } = {},
 ): Promise<PgliteServer> {
+  const { PGlite, PGLiteSocketServer } = await loadPglite();
   const host = options.host ?? "127.0.0.1";
   const port = options.port ? options.port : await freePort(host);
 
