@@ -1,0 +1,47 @@
+import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external.js";
+import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external.js";
+import { createRequestStoreForAPI } from "next/dist/server/async-storage/request-store.js";
+
+/**
+ * Runs `fn` inside a real Next request scope in its server-action phase — what Next sets up around
+ * a `"use server"` function — so `headers()` reads `headers` and `cookies().set()` works. Returns
+ * the `Set-Cookie` lines the scope would send. Built from Next's own internals (next is pinned
+ * exactly).
+ */
+export async function inServerAction<T>(
+  headers: HeadersInit,
+  fn: () => Promise<T>,
+): Promise<{ result: T; setCookies: string[] }> {
+  let setCookies: string[] = [];
+  const store = createRequestStoreForAPI(
+    { headers: Object.fromEntries(new Headers(headers)) } as never,
+    new URL("http://localhost:3000/sign-in") as never,
+    { tags: [], expirationsByCacheKind: new Map() } as never,
+    (cookies: string[]) => {
+      setCookies = cookies;
+    },
+    undefined as never,
+    undefined,
+  );
+  const result = await workAsyncStorage.run({ route: "/sign-in" } as never, () =>
+    workUnitAsyncStorage.run(store, fn),
+  );
+  return { result, setCookies };
+}
+
+/** Where a `redirect()` thrown by `fn` points (`redirect:<url>`), or `http:<status>` for `notFound()`. */
+export async function thrownBy(fn: () => Promise<unknown>): Promise<string> {
+  try {
+    await fn();
+  } catch (error) {
+    const digest = (error as { digest?: unknown }).digest;
+    if (typeof digest === "string" && digest.startsWith("NEXT_REDIRECT;")) {
+      return `redirect:${digest.split(";")[2]}`;
+    }
+    if (typeof digest === "string" && digest.startsWith("NEXT_HTTP_ERROR_FALLBACK;")) {
+      return `http:${digest.split(";")[1]}`;
+    }
+    throw error;
+  }
+  throw new Error("expected a redirect or notFound, but nothing was thrown");
+}

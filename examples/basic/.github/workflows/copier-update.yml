@@ -1,0 +1,64 @@
+# Owned by @wwchen/stack: `copier update` rewrites this file.
+#
+# Weekly: brings this app's template files up to the template release that matches the
+# @wwchen/stack version in package.json, refreshes the stack blocks, and opens a PR when anything
+# changed. Merge the Renovate PR that bumps the package first; this then follows it.
+#
+# PRs opened with the default GITHUB_TOKEN do not trigger CI. Set the STACK_BOT_TOKEN secret (a
+# GitHub App or fine-grained token with contents and pull-requests write) so they do; without it,
+# re-run CI on the PR by hand.
+name: copier-update
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      # pnpm from npm at the pinned version, not Corepack.
+      - run: npm install -g pnpm@12.14.0
+
+      - run: pipx install copier==9.19.1
+
+      - name: Update from the template
+        id: update
+        run: |
+          version="$(node -p "require('./package.json').dependencies['@wwchen/stack']")"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          copier update --trust --defaults --vcs-ref "v${version}" --data "stack_version=${version}"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Open a PR when anything changed
+        env:
+          GH_TOKEN: ${{ secrets.STACK_BOT_TOKEN || github.token }}
+          VERSION: ${{ steps.update.outputs.version }}
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "The template files are current."
+            exit 0
+          fi
+          branch="stack/template-v${VERSION}"
+          git switch -C "$branch"
+          git add -A
+          git commit -m "chore: update template files to @wwchen/stack v${VERSION}"
+          git push --force origin "$branch"
+          gh pr view "$branch" > /dev/null 2>&1 || gh pr create \
+            --title "chore: update template files to @wwchen/stack v${VERSION}" \
+            --body "\`copier update\` to the template release that matches @wwchen/stack ${VERSION}, then \`stack sync-blocks\`. Review any \`.rej\` file or conflict marker before merging."

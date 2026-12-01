@@ -16,6 +16,8 @@
       "!.superpowers",
       "!.venv",
       "!docs",
+      "!!template",
+      "!!examples",
       "!**/test/fixtures/drizzle",
       "!**/test/fixtures/consumer",
       "!**/test/fixtures/user-table/drizzle"

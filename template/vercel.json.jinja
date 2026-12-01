@@ -1,0 +1,5 @@
+{
+  "installCommand": "npm install -g pnpm@12.14.0 && pnpm install --frozen-lockfile",
+  "buildCommand": "pnpm exec stack vercel-build"{% if cron_route %},
+  "crons": [{ "path": "/api/cron/daily", "schedule": "0 9 * * *" }]{% endif %}
+}

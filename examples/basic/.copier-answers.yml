@@ -1,0 +1,8 @@
+# Changes here will be overwritten by Copier; NEVER EDIT MANUALLY
+_commit: 0846169
+_src_path: .
+app_name: Basic
+app_slug: basic
+cron_route: true
+google_sign_in: false
+stack_version: workspace:*
