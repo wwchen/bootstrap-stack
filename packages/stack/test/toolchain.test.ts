@@ -71,4 +71,12 @@ describe("toolchain", () => {
     }
     expect(lazy).toBeGreaterThan(0);
   });
+
+  // Next's bundler traces every file a `readFileSync` of a computed path could reach; for the
+  // `.env` loader that is the whole project, which would ship every source file with each server
+  // function. The loader reads only at runtime, from the working directory, so it opts out.
+  it("the .env loader's read opts out of Turbopack's file tracing", () => {
+    const source = read("packages/stack/src/env/load-env-file.ts");
+    expect(source).toMatch(/readFileSync\(\/\* turbopackIgnore: true \*\/ file,/);
+  });
 });

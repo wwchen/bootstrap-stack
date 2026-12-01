@@ -24,7 +24,8 @@ export function loadEnvFile(
 
   let contents: string;
   try {
-    contents = readFileSync(file, "utf8");
+    // Runtime only, from the working directory: not a file for the bundler to trace.
+    contents = readFileSync(/* turbopackIgnore: true */ file, "utf8");
   } catch (error) {
     // Only "not there" is expected (production and CI have no .env); EACCES, EISDIR and the like
     // are real problems and must not look like an absent file.
