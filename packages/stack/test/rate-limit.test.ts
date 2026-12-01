@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { clientIp } from "../src/http/client-ip.ts";
 import {
   RATE_LIMIT_SWEEP_AT,
+  RATE_LIMIT_SWEEP_INTERVAL_MS,
   rateLimit,
   rateLimitStoreSize,
   resetRateLimits,
@@ -114,6 +115,20 @@ describe("rateLimit store", () => {
     knock("/api/auth/later", HOUR + 1);
     expect(rateLimitStoreSize()).toBe(2);
     expect(knock("/api/auth/sign-in/magic-link", HOUR + 2)?.status).toBe(429);
+  });
+
+  // Past the cap with every bucket live, each new bucket would otherwise walk the whole store.
+  it("sweeps at most once per RATE_LIMIT_SWEEP_INTERVAL_MS", () => {
+    for (let i = 0; i < RATE_LIMIT_SWEEP_AT; i++) knock(`/api/auth/x${i}`, 0);
+
+    knock("/api/auth/a", HOUR - 1); // sweeps, but nothing has expired yet
+    expect(rateLimitStoreSize()).toBe(RATE_LIMIT_SWEEP_AT + 1);
+
+    knock("/api/auth/b", HOUR); // all of x* expired now, but the last sweep was 1 ms ago
+    expect(rateLimitStoreSize()).toBe(RATE_LIMIT_SWEEP_AT + 2);
+
+    knock("/api/auth/c", HOUR - 1 + RATE_LIMIT_SWEEP_INTERVAL_MS);
+    expect(rateLimitStoreSize()).toBe(3);
   });
 
   it("does not sweep below the cap", () => {

@@ -22,13 +22,23 @@ type Bucket = { count: number; resetAt: number };
 let buckets: Map<string, Bucket> | null = null;
 
 /**
- * Past this many buckets, the next new one first sweeps out every expired bucket. A caller can
- * invent paths (every `/api/auth/<anything>` is counted), so the store must not only grow; a live
- * bucket is never swept, so sweeping cannot hand anyone a fresh budget.
+ * Past this many buckets, a new one first sweeps out every expired bucket. A caller can invent
+ * paths (every `/api/auth/<anything>` is counted), so the store must not only grow; a live bucket
+ * is never swept, so sweeping cannot hand anyone a fresh budget.
  */
 export const RATE_LIMIT_SWEEP_AT = 10_000;
 
+/**
+ * A sweep walks the whole store, and past the cap with every bucket live it frees nothing, so the
+ * next request would walk it again: at most one sweep per interval keeps that off every request.
+ */
+export const RATE_LIMIT_SWEEP_INTERVAL_MS = 60 * 1000;
+
+let lastSweep = Number.NEGATIVE_INFINITY;
+
 function sweepExpired(store: Map<string, Bucket>, now: number): void {
+  if (now - lastSweep < RATE_LIMIT_SWEEP_INTERVAL_MS) return;
+  lastSweep = now;
   for (const [key, bucket] of store) if (now >= bucket.resetAt) store.delete(key);
 }
 
@@ -39,6 +49,7 @@ export function rateLimitStoreSize(): number {
 /** Test-only reset, so one case's bucket cannot decide the next one's outcome. */
 export function resetRateLimits(): void {
   buckets = null;
+  lastSweep = Number.NEGATIVE_INFINITY;
 }
 
 export type RateLimitInput = {
