@@ -42,8 +42,8 @@ function apply(file: string, source: string, body: string[], style: Style): stri
   const eol = source.includes("\r\n") ? "\r\n" : "\n";
   const block = body.map((line) => line + eol).join("");
   const lines = linesOf(source);
-  const begins = lines.filter((l) => l.text.trim() === style.begin);
-  const ends = lines.filter((l) => l.text.trim() === style.end);
+  const begins = lines.filter((l) => l.text === style.begin);
+  const ends = lines.filter((l) => l.text === style.end);
 
   if (begins.length === 0 && ends.length === 0) {
     const lead = source === "" ? "" : source.endsWith("\n") ? eol : eol + eol;

@@ -85,6 +85,20 @@ describe("syncBlocks", () => {
     expect(lines.indexOf("!.env.example")).toBeGreaterThan(lines.indexOf(".env*", 2));
   });
 
+  test("text after the END marker in .gitignore is untouched", async () => {
+    write(".gitignore", "mine\n# BEGIN:stack\nold\n# END:stack\n!keep-me\nlast");
+    await syncBlocks(dir);
+    expect(read(".gitignore").endsWith("# END:stack\n!keep-me\nlast")).toBe(true);
+    expect(read(".gitignore").startsWith("mine\n# BEGIN:stack\n")).toBe(true);
+  });
+
+  test("markers match at column 0 only", async () => {
+    write("AGENTS.md", "  <!-- BEGIN:stack -->\nquoted\n");
+    await syncBlocks(dir);
+    const out = read("AGENTS.md");
+    expect(out.startsWith("  <!-- BEGIN:stack -->\nquoted\n\n<!-- BEGIN:stack -->\n")).toBe(true);
+  });
+
   test("the env example lists names with empty values and no secrets", async () => {
     await syncBlocks(dir);
     const assignments = read(".env.example")

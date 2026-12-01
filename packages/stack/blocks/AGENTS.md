@@ -31,13 +31,10 @@
 6. Authorization is server-side on every request. Another user's row answers 404, never 403.
 7. Everyone signs in by email; sign-in never creates a user.
 
-## This is NOT the Next.js you know
+## Next.js notes
 
-This version of Next.js has breaking changes: APIs, conventions and file structure may all differ
-from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from
-this file's directory; in a monorepo the `next` package may not be visible from the repo root)
-before writing any code. Heed deprecation notices. The request hook is `src/proxy.ts`, not
-`middleware.ts`.
+The request hook is `src/proxy.ts`, not `middleware.ts`. Next's own agent rules block
+(written by `next dev`) lives outside this block; leave it alone.
 
 ## Design system
 
