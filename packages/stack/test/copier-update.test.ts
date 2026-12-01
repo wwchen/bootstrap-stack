@@ -193,7 +193,8 @@ describe("copier-update: the bot token stays out of reach", () => {
       "Require STACK_BOT_TOKEN",
       "Open the PR",
     ]);
-    // The token-holding step runs git and gh only: nothing installed, nothing from the template.
+    // The token is in this step's env only, and the step itself runs no installed or template code.
+    // (Earlier steps of the job still run first on the same machine; see the workflow's header.)
     const tools = /(^|\$\(|&&|\|\||;)\s*(pnpm|npm|npx|node|copier|stack)\s/m;
     expect(stepScript("Open the PR")).not.toMatch(tools);
     expect(stepScript("Update from the template")).toMatch(tools);
@@ -207,6 +208,47 @@ describe("copier-update: the bot token stays out of reach", () => {
     expect(repo.ref(repo.anon, `refs/heads/${BRANCH}`)).toBe("");
     expect(readFileSync(join(repo.work, ".git", "config"), "utf8")).not.toContain(TOKEN);
     expect(repo.ghCalls().some((call) => call.startsWith("gh pr create"))).toBe(true);
+  });
+});
+
+// An app's git hooks (husky's core.hooksPath, lefthook's .git/hooks) are its own code: run with
+// GH_TOKEN in the env, and the token URL as pre-push's $2, they would see the token.
+describe("copier-update: the app's git hooks never run with the token", () => {
+  const HOOKS = [
+    "pre-commit",
+    "commit-msg",
+    "post-commit",
+    "post-checkout",
+    "pre-push",
+    "reference-transaction",
+  ];
+
+  it.each(["husky", "lefthook"])("runs none of them, %s-style", (style) => {
+    const repo = appRepo();
+    const log = join(repo.dir, "hooks.log");
+    const hooks = style === "husky" ? join(repo.work, ".husky") : join(repo.work, ".git", "hooks");
+    mkdirSync(hooks, { recursive: true });
+    for (const hook of HOOKS) {
+      writeFileSync(
+        join(hooks, hook),
+        `#!/bin/sh\necho "${hook} $* GH_TOKEN=$GH_TOKEN" >> "${log}"\n`,
+      );
+      chmodSync(join(hooks, hook), 0o755);
+    }
+    if (style === "husky") {
+      execFileSync("git", ["config", "core.hooksPath", ".husky"], { cwd: repo.work });
+    }
+    // Something for the step to commit, so the commit hooks have their chance too.
+    writeFileSync(join(repo.work, "template-change.txt"), "x");
+
+    const result = repo.run();
+    expect(result.code, result.out).toBe(0);
+    expect(repo.ref(repo.remote, `refs/heads/${BRANCH}`)).toBe(repo.head());
+    let ran = "";
+    try {
+      ran = readFileSync(log, "utf8");
+    } catch {}
+    expect(ran).toBe("");
   });
 });
 

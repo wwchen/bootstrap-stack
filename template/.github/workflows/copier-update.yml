@@ -17,9 +17,12 @@
 # Needs the STACK_BOT_TOKEN secret (a GitHub App or fine-grained token with contents,
 # pull-requests and workflows write), and stops at once without it: every upgrade changes
 # .github/workflows/ci.yml, which a push with the default GITHUB_TOKEN may not do, and a PR opened
-# with GITHUB_TOKEN would not trigger CI. The token reaches only the step that pushes and opens the
-# PR: the checkout does not keep it, so `pnpm install` scripts, Copier's tasks and the stack CLI
-# never see it.
+# with GITHUB_TOKEN would not trigger CI. The token is in the environment of the step that pushes
+# and opens the PR only: the checkout does not keep it, no other step is given it, and that step
+# runs no installed code and none of the app's git hooks. Earlier steps of this job (`pnpm install`
+# scripts, Copier's tasks) still run first on the same machine and could steer that step, through
+# $GITHUB_ENV, $GITHUB_PATH or ~/.gitconfig; pushing from a separate job would close that too (a
+# possible follow-up).
 name: copier-update
 
 on:
@@ -115,9 +118,12 @@ jobs:
           GH_TOKEN: ${{ secrets.STACK_BOT_TOKEN }}
           VERSION: ${{ steps.release.outputs.version }}
         run: |
+          # The app's git hooks (husky, lefthook) are its own code: never run them with the token
+          # in the env, or with the token URL as pre-push's argument. Every git call here skips them.
+          git() { command git -c core.hooksPath=/dev/null "$@"; }
           git add -A
           if [ -n "$(git status --porcelain)" ]; then
-            git commit -m "chore: update template files to @wwchen/stack v${VERSION}"
+            git commit --no-verify -m "chore: update template files to @wwchen/stack v${VERSION}"
           fi
           if [ -z "$(git log --oneline "origin/${GITHUB_REF_NAME}..HEAD")" ]; then
             echo "Already on @wwchen/stack ${VERSION}."
@@ -153,7 +159,7 @@ jobs:
             lease=("--force-with-lease=refs/heads/${branch}:${pushed}")
           fi
           git switch -C "$branch"
-          git push "${lease[@]}" "$remote" "$branch"
+          git push --no-verify "${lease[@]}" "$remote" "$branch"
           body="@wwchen/stack ${VERSION} in one PR: the package and its peers, the app-ci.yml ref, \`copier update\` to v${VERSION} and \`stack sync-blocks\`. Read the release notes for anything to do by hand."
           create=(--title "chore: @wwchen/stack v${VERSION}")
           if [ -n "$conflicts" ]; then
