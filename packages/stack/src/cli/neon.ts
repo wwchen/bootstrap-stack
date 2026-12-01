@@ -1,0 +1,230 @@
+// Your Neon branches, driven through the Neon CLI rather than a `.env` file. `stack dev-setup`
+// makes your dev branch, `stack with-neon` hands its connection to every local command, and
+// `stack neon seed` / `reset-preview` keep the two shared branches. Needs the Neon CLI signed in
+// (`neon auth`) or NEON_API_KEY, and NEON_PROJECT_ID in the environment.
+//
+// Runs before any database is set, so it reads its own `deps.env`, never the app's validated env.
+//
+// The branch tree: `production` -> `seed` (production's schema, no data, plus the app's seed rows)
+// -> `dev/<user>` for each developer and one shared `preview`. Nothing local or preview is ever
+// cut from production, so production's data never leaves it.
+import { endpointOf } from "../db/index.ts";
+import { type Cli, CliError, type Env, importApp, loadAppEnv } from "./context.ts";
+
+export const PRODUCTION = "production";
+export const SEED = "seed";
+export const PREVIEW = "preview";
+
+export type Branch = { id: string; name: string; default: boolean };
+
+export function projectId(env: Env): string {
+  const id = env.NEON_PROJECT_ID?.trim();
+  if (!id) {
+    throw new CliError(
+      "NEON_PROJECT_ID is not set. Export your Neon project's id (Neon console -> Project settings).",
+    );
+  }
+  return id;
+}
+
+/** `dev/<os user>` unless NEON_DEV_BRANCH names another. */
+export const devBranchName = (cli: Cli): string =>
+  cli.env.NEON_DEV_BRANCH?.trim() || `dev/${cli.username}`;
+
+/** Runs `neon <args> --project-id <id>`; stdout trimmed, a failure is the CLI's own message plus the exit code. */
+async function neon(cli: Cli, args: string[]): Promise<{ stdout: string; code: number }> {
+  const { stdout, code } = await cli.exec("neon", [...args, "--project-id", projectId(cli.env)]);
+  return { stdout: stdout.trim(), code };
+}
+
+async function neonOk(cli: Cli, args: string[]): Promise<string> {
+  const { stdout, code } = await neon(cli, args);
+  if (code !== 0) throw new CliError(`neon ${args.slice(0, 2).join(" ")} failed (exit ${code}).`);
+  return stdout;
+}
+
+async function neonJson<T>(cli: Cli, args: string[]): Promise<T> {
+  return JSON.parse(await neonOk(cli, [...args, "--output", "json"])) as T;
+}
+
+export async function findBranch(cli: Cli, name: string): Promise<Branch | undefined> {
+  return (await neonJson<Branch[]>(cli, ["branches", "list"])).find((b) => b.name === name);
+}
+
+/** What `.env` used to carry for local work. */
+export async function branchEnv(cli: Cli, branch: string): Promise<Record<string, string>> {
+  const [pooled, direct, production] = await Promise.all([
+    neonOk(cli, ["connection-string", branch, "--pooled"]),
+    neonOk(cli, ["connection-string", branch]),
+    neonOk(cli, ["connection-string", PRODUCTION]),
+  ]);
+  return {
+    DATABASE_URL: pooled,
+    DATABASE_URL_UNPOOLED: direct,
+    // Keeps assertDevDatabase armed: it refuses this host and allows the dev branch.
+    PRODUCTION_DATABASE_HOST: new URL(production).hostname,
+  };
+}
+
+/** Deletes `name` if it exists, then cuts it afresh from `parent`; the new branch. */
+async function recreate(cli: Cli, name: string, parent: string, extra: string[] = []) {
+  const existing = await findBranch(cli, name);
+  if (existing) await neonOk(cli, ["branches", "delete", existing.id]);
+  const created = await neon(cli, [
+    "branches",
+    "create",
+    "--name",
+    name,
+    "--parent",
+    parent,
+    ...extra,
+    "--output",
+    "json",
+  ]);
+  if (created.code !== 0) return undefined;
+  return (JSON.parse(created.stdout) as { branch: Branch }).branch;
+}
+
+/** The migrations, run against whatever database `env` names, through the direct endpoint. */
+export async function migrate(cli: Cli, env: Env): Promise<number> {
+  return (await cli.exec("pnpm", ["exec", "drizzle-kit", "migrate"], { env, inherit: true })).code;
+}
+
+/**
+ * `stack with-neon <command> [args]` — runs a local command against your Neon dev branch with no
+ * `.env`: the connection strings and production's host come from the Neon CLI on every run.
+ *
+ * Steps aside, and runs the command untouched, when something else already says where the database
+ * is: DATABASE_URL in the environment (Vercel, an e2e run, the offline PGlite fallback), ENV_FILE
+ * (a deliberate production command). A `.env` never decides: what this sets wins over it, in Next
+ * and in `loadEnvFile` alike.
+ */
+export async function withNeon(cli: Cli, [command, ...args]: string[]): Promise<number> {
+  if (!command) {
+    cli.error("usage: stack with-neon <command> [args]");
+    return 2;
+  }
+  let env = cli.env;
+  if (!cli.env.DATABASE_URL && !cli.env.ENV_FILE) {
+    const name = devBranchName(cli);
+    const branch = await findBranch(cli, name);
+    if (!branch) {
+      throw new CliError(`no branch ${name} yet; run \`stack dev-setup\` once.`);
+    }
+    if (branch.default || name === PRODUCTION) {
+      throw new CliError(
+        `${name} is production; production commands use ENV_FILE=.env.neon, not with-neon.`,
+      );
+    }
+    env = { ...cli.env, ...(await branchEnv(cli, branch.id)) };
+    cli.error(`[neon] ${name}`);
+  }
+  return (await cli.exec(command, args, { env, inherit: true })).code;
+}
+
+/**
+ * `stack dev-setup` — once per developer: makes your Neon dev branch from `seed` (never from
+ * production) if it does not exist yet (`dev/<os user>`, or NEON_DEV_BRANCH) and migrates it. Safe
+ * to re-run. Sign-in needs nothing on the branch: Better Auth runs in the app, with a development
+ * BETTER_AUTH_SECRET and magic links written to the sink file. There is no `.env` to write:
+ * `stack with-neon` reads the branch from the Neon CLI on every command.
+ */
+export async function devSetup(cli: Cli): Promise<number> {
+  const name = devBranchName(cli);
+  let branch = await findBranch(cli, name);
+  if (branch?.default || name === PRODUCTION || name === SEED) {
+    throw new CliError(`${name} is not a dev branch; set NEON_DEV_BRANCH to a dev branch.`);
+  }
+  if (branch) {
+    cli.log(`[dev-setup] using ${name} (${branch.id})`);
+  } else {
+    if (!(await findBranch(cli, SEED))) {
+      throw new CliError(
+        `no \`${SEED}\` branch to cut ${name} from; run \`stack neon seed\` first.`,
+      );
+    }
+    branch = (await recreate(cli, name, SEED)) ?? undefined;
+    if (!branch) throw new CliError(`could not create ${name} from ${SEED}.`);
+    cli.log(`[dev-setup] created ${name} (${branch.id}) from ${SEED}`);
+  }
+
+  const status = await migrate(cli, { ...cli.env, ...(await branchEnv(cli, branch.id)) });
+  if (status === 0) cli.log("[dev-setup] done — `stack with-neon pnpm dev` serves the app");
+  return status;
+}
+
+/** The quoted `TRUNCATE` for every table in `public` (drizzle keeps its journal in its own schema). */
+async function truncateAll(cli: Cli, url: string): Promise<void> {
+  const rows = await cli.sql(url, "SELECT tablename FROM pg_tables WHERE schemaname = 'public'");
+  const tables = rows.map((r) => `"public"."${String(r.tablename).replaceAll('"', '""')}"`);
+  if (tables.length > 0) {
+    await cli.sql(url, `TRUNCATE TABLE ${tables.join(", ")} RESTART IDENTITY CASCADE`);
+  }
+}
+
+/**
+ * `stack neon seed` — (re)creates the `seed` branch: production's schema with the app's seed rows
+ * and none of production's data. Tries Neon's `--schema-only` branch; where that is unsupported it
+ * makes a normal branch and empties every `public` table. Then migrates it (production may be a
+ * migration behind) and runs the app's `db/seed.ts`: `export default async function seed(db)`.
+ */
+export async function neonSeed(cli: Cli): Promise<number> {
+  projectId(cli.env);
+  let seed = await recreate(cli, SEED, PRODUCTION, ["--schema-only"]);
+  const schemaOnly = seed !== undefined;
+  seed ??= await recreate(cli, SEED, PRODUCTION);
+  if (!seed) throw new CliError(`could not create the ${SEED} branch from ${PRODUCTION}.`);
+  cli.log(
+    schemaOnly
+      ? `[seed] created ${SEED} (schema only)`
+      : `[seed] created ${SEED}; --schema-only is unsupported here, emptying every public table`,
+  );
+
+  const env = await branchEnv(cli, seed.id);
+  const direct = env.DATABASE_URL_UNPOOLED as string;
+  // The one destructive step below must be pointed at the seed branch, never at production.
+  if (endpointOf(direct) === endpointOf(env.PRODUCTION_DATABASE_HOST as string)) {
+    throw new CliError(
+      `the ${SEED} branch resolves to production's endpoint (${new URL(direct).hostname}); refusing to touch it.`,
+    );
+  }
+  if (!schemaOnly) await truncateAll(cli, direct);
+
+  // The app's modules read process.env: the branch's connection wins over its `.env`.
+  Object.assign(cli.env, env);
+  loadAppEnv(cli);
+  const status = await migrate(cli, cli.env);
+  if (status !== 0) return status;
+
+  const { db } = await importApp(cli, "src/lib/db.ts");
+  const seedFn = (await importApp(cli, "db/seed.ts")).default;
+  if (!db || typeof seedFn !== "function") {
+    throw new CliError(
+      "src/lib/db.ts must export `db` and db/seed.ts a default `seed(db)` function.",
+    );
+  }
+  await seedFn(db);
+  cli.log(`[seed] ${SEED} is ready`);
+  return 0;
+}
+
+/**
+ * `stack neon reset-preview` — (re)creates the one shared `preview` branch from `seed` and prints
+ * its pooled URL. A build cannot change the DATABASE_URL a preview deployment uses at runtime, so
+ * previews share this branch: set the URL printed here once as a Preview-scoped Vercel variable.
+ * `stack vercel-build` migrates it on each preview build; run this again to start it clean.
+ */
+export async function resetPreview(cli: Cli): Promise<number> {
+  if (!(await findBranch(cli, SEED))) {
+    throw new CliError(
+      `no \`${SEED}\` branch to cut ${PREVIEW} from; run \`stack neon seed\` first.`,
+    );
+  }
+  const preview = await recreate(cli, PREVIEW, SEED);
+  if (!preview) throw new CliError(`could not create ${PREVIEW} from ${SEED}.`);
+  cli.error(
+    `[preview] created ${PREVIEW} from ${SEED}; set this as Preview DATABASE_URL on Vercel:`,
+  );
+  cli.log(await neonOk(cli, ["connection-string", preview.id, "--pooled"]));
+  return 0;
+}
