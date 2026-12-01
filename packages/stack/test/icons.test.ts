@@ -58,4 +58,30 @@ describe("checkIcons", () => {
     });
     expect(checkIcons({ srcDir, appIcons: ["add"] }).unknown).toEqual([]);
   });
+
+  it("does not read native elements' name or icon attributes after an LDS tag", () => {
+    const srcDir = project({
+      "a.tsx": `<Icon name="add" />
+<input name="email" /><select name="kind" /><form name="signup"></form>
+<div icon="nope" iconStart="nope2" />`,
+    });
+    expect(checkIcons({ srcDir, appIcons: ["add"] }).unknown).toEqual([]);
+  });
+
+  it("refuses data-icon and aria-icon attributes", () => {
+    const srcDir = project({
+      "a.tsx": `<Button data-icon="nope" aria-icon="nope2" iconStart="add" />`,
+    });
+    expect(checkIcons({ srcDir, appIcons: ["add"] }).unknown).toEqual([]);
+  });
+
+  it("detects a multi-line tag and a prop after a nested icon element", () => {
+    const srcDir = project({
+      "a.tsx": `<Icon
+  name="add"
+/>
+<Tag icon={<Icon name="clock" />} iconEnd="no-such-end">x</Tag>`,
+    });
+    expect(checkIcons({ srcDir, appIcons: [] }).unknown).toEqual(["add", "clock", "no-such-end"]);
+  });
 });

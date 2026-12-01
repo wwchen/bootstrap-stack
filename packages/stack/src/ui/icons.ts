@@ -23,7 +23,7 @@ export interface IconReport {
 const LDS_COMPONENTS = new Set(Object.keys(lds).filter((name) => /^[A-Z]/.test(name)));
 
 /** The icon props of an LDS element; `name` counts only on `<Icon>`. */
-const ICON_PROP = /\b(iconStart|iconEnd|icon|name)=/g;
+const ICON_PROP = /(?<![\w-])(iconStart|iconEnd|icon|name)=/g;
 
 /** A string that could be a glyph name: lower-case words joined by hyphens. */
 const GLYPH = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
@@ -42,6 +42,34 @@ function braced(text: string, open: number): string {
 }
 
 /**
+ * Whether the tag opened at `from` is still open at `to`: no `>` outside braces and quotes between
+ * them. A `=>` or `>` inside a `{…}` value or a string does not close it.
+ */
+function tagOpenAt(text: string, from: number, to: number): boolean {
+  let depth = 0;
+  let quote = "";
+  for (let i = from; i < to; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === quote) quote = "";
+    } else if (ch === '"' || ch === "'") quote = ch;
+    else if (ch === "{") depth++;
+    else if (ch === "}") depth--;
+    else if (ch === ">" && depth === 0) return false;
+  }
+  return true;
+}
+
+/** The name of the tag whose opening `<…>` the prop at `at` sits inside, or undefined. */
+function enclosingTag(text: string, at: number): string | undefined {
+  const opens = [...text.slice(0, at).matchAll(/<([A-Za-z]\w*)/g)];
+  for (const open of opens.reverse()) {
+    if (tagOpenAt(text, open.index ?? 0, at)) return open[1];
+  }
+  return undefined;
+}
+
+/**
  * Every glyph name a JSX source hands an LDS component: a literal (`iconStart="edit"`) or any
  * string in an expression (`iconStart={open ? "chevron-up" : "chevron-down"}`), except an
  * attribute value nested inside it (`type="button"` on an element passed as the icon). Also an
@@ -51,7 +79,7 @@ function glyphNamesIn(text: string): string[] {
   const found: string[] = [];
   for (const match of text.matchAll(ICON_PROP)) {
     const at = match.index ?? 0;
-    const owner = [...text.slice(0, at).matchAll(/<([A-Z]\w*)/g)].at(-1)?.[1];
+    const owner = enclosingTag(text, at);
     if (!owner || !LDS_COMPONENTS.has(owner)) continue;
     if (match[1] === "name" && owner !== "Icon") continue;
     const start = at + match[0].length;
