@@ -25,8 +25,8 @@ function memory() {
 const asNodePg = (db: ReturnType<typeof memory>) => db as never;
 
 describe("migrationStatus", () => {
-  it("is unknown when the journal table is missing", async () => {
-    expect(await migrationStatus(asNodePg(memory()), two)).toBe("unknown");
+  it("is pending when the journal table is missing (never migrated)", async () => {
+    expect(await migrationStatus(asNodePg(memory()), two)).toBe("pending");
   });
 
   it("is pending when a migration file is unapplied", async () => {
@@ -39,6 +39,11 @@ describe("migrationStatus", () => {
     const db = memory();
     await migrate(db, { migrationsFolder: two });
     expect(await migrationStatus(asNodePg(db), two)).toBe("current");
+  });
+
+  it("is unknown when the query fails for another reason", async () => {
+    const broken = { execute: () => Promise.reject(new Error("connection lost")) };
+    expect(await migrationStatus(broken as never, two)).toBe("unknown");
   });
 
   it("is unknown when the migrations folder cannot be read", async () => {

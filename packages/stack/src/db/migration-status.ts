@@ -6,8 +6,8 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 /**
  * Whether the database has every migration in `migrationsFolder` (drizzle-kit's output). For a
  * liveness probe: "unknown" is the honest answer whenever it cannot tell — the journal is
- * unreadable (a deploy that did not bundle `drizzle/`), the folder is empty, the journal table does
- * not exist yet, or the query fails — rather than a confident "current".
+ * unreadable (a deploy that did not bundle `drizzle/`), the journal is empty, or the query fails for
+ * a reason other than a missing journal table (never migrated: "pending") — rather than a confident "current".
  */
 export async function migrationStatus(
   // biome-ignore lint/suspicious/noExplicitAny: any schema
@@ -31,7 +31,17 @@ export async function migrationStatus(
     );
     const applied = Number(result.rows[0]?.count ?? 0);
     return applied >= onDisk ? "current" : "pending";
-  } catch {
-    return "unknown";
+  } catch (error) {
+    // No journal table yet: nothing has ever been migrated. Any other failure is not an answer.
+    return undefinedTable(error) ? "pending" : "unknown";
   }
+}
+
+// Postgres 42P01 (undefined_table); drizzle wraps the driver error as `cause`.
+function undefinedTable(error: unknown): boolean {
+  for (let e = error as { code?: string; cause?: unknown } | undefined; e; ) {
+    if (e.code === "42P01") return true;
+    e = e.cause as typeof e;
+  }
+  return false;
 }
