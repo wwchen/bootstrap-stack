@@ -20,6 +20,9 @@ export function fakeCli(
     failSchemaOnly?: boolean;
     failCreate?: boolean;
     failSql?: boolean;
+    /** Branch names whose `branches delete` the fake refuses. */
+    failDelete?: string[];
+    failRename?: boolean;
     /** Schema -> tables on every new branch's database; a full copy and a schema-only branch alike. */
     schemas?: Record<string, string[]>;
     /** Branches whose connection strings the fake answers with production's endpoint. */
@@ -79,6 +82,7 @@ export function fakeCli(
       }
       if (group === "branches" && verb === "delete") {
         const i = branches.findIndex((b) => b.name === args[2] || b.id === args[2]);
+        if (opts.failDelete?.includes(branches[i]?.name ?? "")) return { stdout: "", code: 1 };
         // Neon: "You cannot delete a branch that has child branches."
         if (i >= 0 && branches.some((b) => b.parent_id === branches[i]?.id)) {
           return { stdout: "", code: 1 };
@@ -87,6 +91,7 @@ export function fakeCli(
         return { stdout: "", code: 0 };
       }
       if (group === "branches" && verb === "rename") {
+        if (opts.failRename) return { stdout: "", code: 1 };
         const branch = branches.find((b) => b.name === args[2] || b.id === args[2]);
         if (!branch) return { stdout: "", code: 1 };
         branch.name = args[3] as string;

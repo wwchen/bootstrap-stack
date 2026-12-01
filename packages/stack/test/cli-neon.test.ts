@@ -238,6 +238,44 @@ describe("stack neon seed", () => {
     expect(names(t)).toEqual(["production"]);
   });
 
+  it("says loudly to delete seed-next by hand when its cleanup fails", async () => {
+    const t = fakeCli({ branches: ["production"], failDelete: ["seed-next"] });
+    t.deps.importModule = async (specifier) =>
+      specifier.endsWith("db/seed.ts")
+        ? {
+            default: async () => {
+              throw new Error("bad row");
+            },
+          }
+        : { db: "the-db" };
+    expect(await runCli(["neon", "seed"], t.deps)).not.toBe(0);
+    const message = t.err.join("\n");
+    expect(message).toContain("bad row");
+    expect(message).toContain("DELETE seed-next BY HAND");
+    expect(message).toContain("production data");
+    expect(names(t)).toEqual(["production", "seed-next"]);
+  });
+
+  it("gives the way out when the rename fails after the old seed is gone", async () => {
+    const t = fakeCli({ branches: ["production", "seed"], failRename: true });
+    seedDeps(t);
+    expect(await runCli(["neon", "seed"], t.deps)).not.toBe(0);
+    const message = t.err.join("\n");
+    expect(message).toContain("neon branches rename seed-next seed");
+    expect(message).toContain("clean");
+    expect(names(t)).toEqual(["production", "seed-next"]);
+  });
+
+  it("keeps the old seed and says what is left when it cannot be deleted", async () => {
+    const t = fakeCli({ branches: ["production", "seed"], failDelete: ["seed"] });
+    seedDeps(t);
+    expect(await runCli(["neon", "seed"], t.deps)).not.toBe(0);
+    const message = t.err.join("\n");
+    expect(message).toContain("neon branches delete seed");
+    expect(message).toContain("neon branches rename seed-next seed");
+    expect(names(t)).toEqual(["production", "seed", "seed-next"]);
+  });
+
   it("refuses to touch a new branch that resolves to production's endpoint", async () => {
     const t = fakeCli({
       branches: ["production"],

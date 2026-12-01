@@ -23,9 +23,14 @@ cp .env.example .env     # fill in names listed there; never commit .env
      it, else a normal branch) and empties it: every schema except Postgres's own and the Data
      API's `auth`/`pgrst` is dropped with everything in it (`public`, drizzle's journal, Neon Auth's
      `neon_auth` users). Then it migrates from nothing, runs the app's `db/seed.ts`, and only then
-     swaps `seed-next` in for `seed`. So `seed` is exactly the migrations plus the fixtures. On any
-     failure `seed-next` is deleted, so a half-built branch never holds production data under the
-     name `seed`.
+     swaps `seed-next` in for `seed`. So `seed` is exactly the migrations plus the fixtures.
+   - On any failure before the swap, `seed-next` is deleted, so a half-built branch never holds
+     production data under the name `seed`. If that delete fails too, the command prints
+     **`DELETE seed-next BY HAND — it may hold production data`**: run
+     `neon branches delete seed-next` straight away.
+   - If the swap itself fails (deleting the old `seed`, or renaming), `seed-next` is already clean
+     and is left in place; the command prints the `neon branches delete seed` /
+     `neon branches rename seed-next seed` that finishes it.
    - Neon will not delete a branch that has children. If `seed` has dev or preview branches, the
      command lists them and stops. Delete them (`neon branches delete <name>`), re-run, then
      re-create them (`stack dev-setup`, `stack neon reset-preview`). It never deletes them itself.

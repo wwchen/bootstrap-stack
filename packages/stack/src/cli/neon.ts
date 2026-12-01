@@ -248,7 +248,7 @@ export async function neonSeed(cli: Cli): Promise<number> {
     loadAppEnv(cli);
     const status = await migrate(cli, cli.env);
     if (status !== 0) {
-      await deleteQuietly(cli, next);
+      await deleteOrWarn(cli, next);
       return status;
     }
 
@@ -261,23 +261,47 @@ export async function neonSeed(cli: Cli): Promise<number> {
     }
     await seedFn(db);
   } catch (error) {
-    await deleteQuietly(cli, next);
+    await deleteOrWarn(cli, next);
     throw error;
   }
 
-  // Clean: now it replaces the old seed.
-  if (old) await neonOk(cli, ["branches", "delete", old.id]);
-  await neonOk(cli, ["branches", "rename", next.id, SEED]);
+  // Clean: now it replaces the old seed. From here `seed-next` holds only the fixtures, so a
+  // failure leaves it in place and says how to finish.
+  const rename = `\`neon branches rename ${SEED_NEXT} ${SEED}\``;
+  if (old) {
+    const deleted = await neon(cli, ["branches", "delete", old.id]);
+    if (deleted.code !== 0) {
+      throw new CliError(
+        `could not delete the old ${SEED} (exit ${deleted.code}); it is unchanged. ${SEED_NEXT} is built and clean: ` +
+          `finish by hand with \`neon branches delete ${SEED}\`, then ${rename}.`,
+      );
+    }
+  }
+  const renamed = await neon(cli, ["branches", "rename", next.id, SEED]);
+  if (renamed.code !== 0) {
+    throw new CliError(
+      `could not rename ${SEED_NEXT} to ${SEED} (exit ${renamed.code})${old ? `; the old ${SEED} is already deleted` : ""}. ` +
+        `${SEED_NEXT} is built and clean: finish by hand with ${rename}.`,
+    );
+  }
   cli.log(`[seed] ${SEED} is ready`);
   return 0;
 }
 
-/** Best effort: the failure being reported matters more than a failed cleanup. */
-async function deleteQuietly(cli: Cli, branch: Branch): Promise<void> {
-  try {
-    await neon(cli, ["branches", "delete", branch.id]);
-  } catch {
-    cli.error(`[seed] could not delete ${branch.name}; delete it by hand.`);
+/**
+ * Deletes a half-built `seed-next`; the failure being reported comes first, so this only warns. But
+ * loudly: until it is emptied, a full-copy `seed-next` holds production's data.
+ */
+async function deleteOrWarn(cli: Cli, branch: Branch): Promise<void> {
+  const code = await neon(cli, ["branches", "delete", branch.id]).then(
+    (result) => result.code,
+    () => -1,
+  );
+  if (code !== 0) {
+    cli.error(
+      `[seed] DELETE ${branch.name} BY HAND — it may hold production data. ` +
+        `Cleanup failed (exit ${code}); run \`neon branches delete ${branch.name}\` now.`,
+    );
   }
 }
 
