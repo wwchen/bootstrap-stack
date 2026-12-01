@@ -84,6 +84,22 @@ describe("toolchain", () => {
     }
   });
 
+  // The app's name lands in TypeScript source: a quote or backslash would break the string, a
+  // brace or angle bracket the JSX text it also appears in.
+  it("copier.yml refuses app names that would break the source they render into", () => {
+    const validator = read("copier.yml").split("\napp_name:")[1]?.split("\napp_slug:")[0] ?? "";
+    expect(validator).toContain("regex_search('[\"\\\\\\\\{}<>]')");
+    const templates = readdirSync(fileURLToPath(new URL("template/", repoRoot)), {
+      recursive: true,
+      encoding: "utf8",
+    }).filter((f) => /\.tsx?\.jinja$/.test(f));
+    for (const file of templates) {
+      const text = read(`template/${file}`);
+      expect(text, file).not.toMatch(/["'`]\{\{\s*app_name/);
+    }
+    expect(read("template/src/app/layout.tsx.jinja")).toContain("title: {{ app_name | tojson }},");
+  });
+
   // `next` has no exports map, so plain Node (the `stack` CLI loading an app's src/lib/auth.ts)
   // resolves `next/headers.js` but not `next/headers`. Bundlers accept both.
   it("package source imports next subpaths by file", () => {

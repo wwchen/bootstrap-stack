@@ -59,7 +59,11 @@ app_name:
   type: str
   help: The app's name, as people read it (page titles, the sign-in page)
   default: My App
-  validator: "{% if not app_name.strip() %}The name cannot be blank.{% endif %}"
+  # Rendered into TypeScript strings (as JSON) and JSX text: refuse what would break either.
+  validator: >-
+    {% if not app_name.strip() %}The name cannot be blank.{% elif app_name |
+    regex_search('["\\\\{}<>]') %}Leave out double quotes, backslashes, braces and angle
+    brackets.{% endif %}
 
 app_slug:
   type: str
