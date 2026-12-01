@@ -1,0 +1,113 @@
+{
+  "name": "@wwchen/stack",
+  "version": "0.0.0",
+  "description": "Shared Next.js, Neon, Better Auth, Resend and lew-ds building blocks.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "files": [
+    "dist",
+    "configs",
+    "blocks"
+  ],
+  "bin": {
+    "stack": "dist/cli/index.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./env": {
+      "types": "./dist/env/index.d.ts",
+      "default": "./dist/env/index.js"
+    },
+    "./db": {
+      "types": "./dist/db/index.d.ts",
+      "default": "./dist/db/index.js"
+    },
+    "./db/testing": {
+      "types": "./dist/db/testing/index.d.ts",
+      "default": "./dist/db/testing/index.js"
+    },
+    "./db/testing/isolate": {
+      "types": "./dist/db/testing/isolate.d.ts",
+      "default": "./dist/db/testing/isolate.js"
+    },
+    "./mail": {
+      "types": "./dist/mail/index.d.ts",
+      "default": "./dist/mail/index.js"
+    },
+    "./auth": {
+      "types": "./dist/auth/index.d.ts",
+      "default": "./dist/auth/index.js"
+    },
+    "./auth/better-auth": {
+      "types": "./dist/auth/better-auth.d.ts",
+      "default": "./dist/auth/better-auth.js"
+    },
+    "./auth/proxy": {
+      "types": "./dist/auth/proxy.d.ts",
+      "default": "./dist/auth/proxy.js"
+    },
+    "./next": {
+      "types": "./dist/next/index.d.ts",
+      "default": "./dist/next/index.js"
+    },
+    "./ui": {
+      "types": "./dist/ui/index.d.ts",
+      "default": "./dist/ui/index.js"
+    },
+    "./ui/globals.css": "./dist/ui/globals.css",
+    "./ui/app.css": "./dist/ui/app.css",
+    "./configs/tsconfig.next.json": "./configs/tsconfig.next.json",
+    "./configs/biome.json": "./configs/biome.json",
+    "./configs/vitest": {
+      "types": "./dist/configs/vitest.d.ts",
+      "default": "./dist/configs/vitest.js"
+    },
+    "./blocks/*": "./blocks/*"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && node scripts/copy-css.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "better-auth": "1.7.6",
+    "pg": "8.23.1",
+    "zod": "4.6.7"
+  },
+  "peerDependencies": {
+    "@electric-sql/pglite": "0.5.10",
+    "@electric-sql/pglite-socket": "0.2.13",
+    "@lew-ds/lds": "1.2.0",
+    "@lew-ds/lds-react": "2.0.0",
+    "@lew-ds/open-icons": "1.1.0",
+    "drizzle-orm": "0.45.4",
+    "next": "16.4.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "peerDependenciesMeta": {
+    "@electric-sql/pglite": {
+      "optional": true
+    },
+    "@electric-sql/pglite-socket": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.10",
+    "@electric-sql/pglite-socket": "0.2.13",
+    "@types/node": "^24.19.2",
+    "@types/pg": "^8.23.1",
+    "@types/react": "19.3.0",
+    "drizzle-kit": "0.31.11",
+    "tailwindcss": "4.3.3",
+    "typescript": "~6.0.3",
+    "vitest": "5.0.5"
+  }
+}

@@ -1,0 +1,40 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+const repoRoot = new URL("../../../", import.meta.url);
+const read = (path: string) => readFileSync(fileURLToPath(new URL(path, repoRoot)), "utf8");
+
+const rootPkg = JSON.parse(read("package.json"));
+const stackPkg = JSON.parse(read("packages/stack/package.json"));
+
+describe("toolchain", () => {
+  it("node, pnpm and engines agree", () => {
+    expect(read(".nvmrc").trim()).toBe("24");
+    expect(rootPkg.packageManager).toBe("pnpm@12.14.0");
+    expect(stackPkg.engines.node).toBe("24.x");
+  });
+
+  it("pinned and peer dependencies match the spec exactly", () => {
+    expect(stackPkg.dependencies).toEqual({
+      "better-auth": "1.7.6",
+      pg: "8.23.1",
+      zod: "4.6.7",
+    });
+    expect(stackPkg.peerDependencies).toMatchObject({
+      next: "16.4.2",
+      react: "19.3.1",
+      "react-dom": "19.3.1",
+      "drizzle-orm": "0.45.4",
+      "@lew-ds/lds": "1.2.0",
+      "@lew-ds/lds-react": "2.0.0",
+      "@lew-ds/open-icons": "1.1.0",
+    });
+  });
+
+  it("every exports entry points into dist", () => {
+    for (const [key, target] of Object.entries(stackPkg.exports)) {
+      expect(JSON.stringify(target), key).toMatch(/"\.\/(dist|configs|blocks)\//);
+    }
+  });
+});
