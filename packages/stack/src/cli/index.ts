@@ -2,6 +2,7 @@
 import { spawn } from "node:child_process";
 import { type Cli, type CliDeps, CliError, type ExecOptions, resolveDeps } from "./context.ts";
 import { devSetup, neonSeed, resetPreview, withNeon } from "./neon.ts";
+import { syncBlocksCommand } from "./sync-blocks.ts";
 import { userCreate } from "./user-create.ts";
 import { vercelBuild } from "./vercel-build.ts";
 
@@ -11,7 +12,8 @@ const USAGE = `usage: stack <command>
   neon seed                    (re)create the seed branch and load the app's seed data
   neon reset-preview           (re)create the shared preview branch from seed
   vercel-build                 Vercel's build command: migrate, then next build
-  user:create <email> [--admin]  add a user through the app's auth`;
+  user:create <email> [--admin]  add a user through the app's auth
+  sync-blocks [--check]        refresh the stack-owned blocks in AGENTS.md, CLAUDE.md, .gitignore, .env.example`;
 
 /** The testable entry: every outside effect arrives through `deps`; the exit code comes back. */
 export async function runCli(argv: string[], deps: CliDeps): Promise<number> {
@@ -31,6 +33,8 @@ export async function runCli(argv: string[], deps: CliDeps): Promise<number> {
         return await vercelBuild(cli);
       case "user:create":
         return await userCreate(cli, args);
+      case "sync-blocks":
+        return await syncBlocksCommand(cli, args);
     }
   } catch (error) {
     cli.error(
