@@ -224,8 +224,9 @@ export async function emptyDatabase(
 /**
  * `stack neon seed` — (re)creates the `seed` branch: exactly the app's migrations plus its seed
  * rows, and none of production's data. Cuts it from production (the project's default branch) as
- * Neon's `--schema-only` branch (a normal branch where that is unsupported), empties it of every non-system schema either way (`emptyDatabase`), migrates
- * it from nothing and runs the app's `db/seed.ts`: `export default async function seed(db)`.
+ * Neon's `--schema-only` branch (a normal branch where that is unsupported), empties it of every
+ * non-system schema either way (`emptyDatabase`), migrates it from nothing and runs the app's
+ * `db/seed.ts`: `export default async function seed(db)`.
  *
  * The new seed is built as `seed-next` and takes the name `seed` only once it is clean, so a
  * failure part-way never leaves a branch holding production's data under the name every dev and

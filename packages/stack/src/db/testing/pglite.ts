@@ -34,8 +34,8 @@ async function freePort(host: string): Promise<number> {
 }
 
 /**
- * PGlite and pglite-socket are optional peers, loaded only here, on the PGlite path: a Postgres-only
- * setup (`TEST_DATABASE_URL`) need not install them.
+ * PGlite and pglite-socket are optional peers, loaded only here, on the PGlite path: a
+ * Postgres-only setup (`TEST_DATABASE_URL`) need not install them.
  */
 async function loadPglite() {
   try {
