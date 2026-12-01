@@ -11,7 +11,8 @@
 #   5. `stack sync-blocks`, then commits and opens `stack/vX.Y.Z`.
 # Renovate leaves @wwchen/stack, its peers and this file alone, so CI on the PR sees package,
 # workflow and template at one version. A PR with Copier conflicts (`.rej` files or conflict
-# markers) is opened as a draft and this run fails, so a person resolves it.
+# markers) is opened as a draft (an open one goes back to draft) and this run fails, so a person
+# resolves it. A re-run never overwrites a person's commits on the branch.
 #
 # Needs the STACK_BOT_TOKEN secret (a GitHub App or fine-grained token with contents,
 # pull-requests and workflows write), and stops at once without it: every upgrade changes
@@ -127,8 +128,32 @@ jobs:
           # The bot token, on this command line only: never written to .git/config. Actions masks it
           # in the log.
           remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          # A branch already out is rebuilt only while every commit on it is this workflow's, and
+          # the push is leased to the tip checked here. A person's commit (a conflict fix, a merge)
+          # is never overwritten: the run leaves the branch and says so on the PR, once per tip.
+          lease=()
+          pushed="$(git ls-remote "$remote" "refs/heads/${branch}" | cut -f1)"
+          if [ -n "$pushed" ]; then
+            git fetch -q "$remote" "refs/heads/${branch}"
+            others="$(git log --format='%ae%n%ce' "origin/${GITHUB_REF_NAME}..${pushed}" | grep -vxF "$(git config user.email)" || true)"
+            if [ -n "$others" ]; then
+              echo "${branch} has commits this workflow did not make; leaving it as it is."
+              marker="<!-- copier-update: left ${pushed} -->"
+              said="$(gh pr view "$branch" --json comments --jq '.comments[].body' 2>/dev/null || true)"
+              case "$said" in
+                *"$marker"*) ;;
+                *)
+                  gh pr comment "$branch" --body "copier-update ran again for @wwchen/stack v${VERSION} and left this branch as it is: it has commits the workflow did not make, and a re-run never overwrites them. Bring it up to date by hand if it falls behind (docs/upgrading.md in bootstrap-stack), or delete the branch to have the next run rebuild it.
+
+          ${marker}" || echo "No PR for ${branch} to comment on."
+                  ;;
+              esac
+              exit 0
+            fi
+            lease=("--force-with-lease=refs/heads/${branch}:${pushed}")
+          fi
           git switch -C "$branch"
-          git push --force "$remote" "$branch"
+          git push "${lease[@]}" "$remote" "$branch"
           body="@wwchen/stack ${VERSION} in one PR: the package and its peers, the app-ci.yml ref, \`copier update\` to v${VERSION} and \`stack sync-blocks\`. Read the release notes for anything to do by hand."
           create=(--title "chore: @wwchen/stack v${VERSION}")
           if [ -n "$conflicts" ]; then
@@ -139,7 +164,12 @@ jobs:
           $(printf '%s\n' "$conflicts" | sed 's/^/- /')"
             create+=(--draft)
           fi
-          gh pr view "$branch" > /dev/null 2>&1 || gh pr create "${create[@]}" --body "$body"
+          if gh pr view "$branch" > /dev/null 2>&1; then
+            # An update with conflicts is not ready to merge, whatever the PR was before.
+            if [ -n "$conflicts" ]; then gh pr ready "$branch" --undo; fi
+          else
+            gh pr create "${create[@]}" --body "$body"
+          fi
           if [ -n "$conflicts" ]; then
             echo "Copier left conflicts in:" >&2
             printf '%s\n' "$conflicts" >&2

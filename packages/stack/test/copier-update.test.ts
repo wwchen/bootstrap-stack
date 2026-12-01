@@ -153,29 +153,30 @@ exit 0
   );
   chmodSync(join(bin, "gh"), 0o755);
 
-  const run = (step = "Open the PR") =>
-    runStep(step, work, {
+  const run = (extra: Record<string, string> = {}) =>
+    runStep("Open the PR", work, {
       ...env,
       PATH: `${bin}:${process.env.PATH ?? ""}`,
       GH_TOKEN: TOKEN,
       VERSION: "1.2.3",
       GITHUB_REPOSITORY: "o/r",
       GITHUB_REF_NAME: "main",
+      ...extra,
     });
   const ref = (repo: string, name: string) =>
     spawnSync("git", ["--git-dir", repo, "rev-parse", "--verify", "-q", name], {
       encoding: "utf8",
     }).stdout.trim();
-  const ghCalls = () => {
+  const ghLog = () => {
     try {
-      return readFileSync(env.GH_LOG as string, "utf8")
-        .trim()
-        .split("\n");
+      return readFileSync(env.GH_LOG as string, "utf8");
     } catch {
-      return [];
+      return "";
     }
   };
-  return { dir, work, remote, anon, run, ref, ghCalls, head: () => git(work, "rev-parse", "HEAD") };
+  const ghCalls = () => ghLog().trim().split("\n");
+  const head = () => git(work, "rev-parse", "HEAD");
+  return { dir, work, remote, anon, run, ref, ghLog, ghCalls, head };
 }
 
 describe("copier-update: the bot token stays out of reach", () => {
@@ -206,5 +207,52 @@ describe("copier-update: the bot token stays out of reach", () => {
     expect(repo.ref(repo.anon, `refs/heads/${BRANCH}`)).toBe("");
     expect(readFileSync(join(repo.work, ".git", "config"), "utf8")).not.toContain(TOKEN);
     expect(repo.ghCalls().some((call) => call.startsWith("gh pr create"))).toBe(true);
+  });
+});
+
+// A weekly re-run must not throw away what a person pushed to the PR (conflict fixes, say).
+describe("copier-update: re-running on a branch that is already out", () => {
+  const pushedTip = (repo: ReturnType<typeof appRepo>) =>
+    repo.ref(repo.remote, `refs/heads/${BRANCH}`);
+
+  it("never force-pushes blind: an update is leased to the tip it checked", () => {
+    expect(workflow).not.toMatch(/git push --force(?!-with-lease)/);
+    expect(stepScript("Open the PR")).toMatch(/--force-with-lease=/);
+  });
+
+  it("updates a branch that holds only its own commits", () => {
+    const repo = appRepo({ pushed: "bot", prExists: true });
+    const result = repo.run();
+    expect(result.code, result.out).toBe(0);
+    expect(pushedTip(repo)).toBe(repo.head());
+    expect(repo.ghCalls().some((call) => call.startsWith("gh pr create"))).toBe(false);
+  });
+
+  it("leaves a branch with someone else's commits alone, and says so on the PR once", () => {
+    const repo = appRepo({ pushed: "hand", prExists: true });
+    const before = pushedTip(repo);
+    const first = repo.run();
+    expect(first.code, first.out).toBe(0);
+    expect(pushedTip(repo)).toBe(before);
+    const comments = repo.ghCalls().filter((call) => call.startsWith(`gh pr comment ${BRANCH}`));
+    expect(comments).toHaveLength(1);
+    const marker = repo.ghLog().match(/<!-- copier-update: [^>]* -->/)?.[0];
+    expect(marker).toContain(before);
+
+    // The next week: the PR already carries the note, so there is no second one.
+    const second = repo.run({ GH_COMMENTS: `some text\n${marker}` });
+    expect(second.code, second.out).toBe(0);
+    expect(pushedTip(repo)).toBe(before);
+    expect(repo.ghCalls().filter((call) => call.startsWith("gh pr comment"))).toHaveLength(1);
+  });
+
+  it("turns an open PR back into a draft when the update has conflicts", () => {
+    const repo = appRepo({ pushed: "bot", prExists: true });
+    writeFileSync(join(repo.work, "package.json.rej"), "conflict");
+    const result = repo.run();
+    expect(result.code).not.toBe(0);
+    expect(result.out).toContain("package.json.rej");
+    expect(pushedTip(repo)).toBe(repo.head());
+    expect(repo.ghCalls()).toContain(`gh pr ready ${BRANCH} --undo`);
   });
 });

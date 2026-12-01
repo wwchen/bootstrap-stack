@@ -17,7 +17,9 @@ in **one PR per release**, opened by its `copier-update` workflow.
    Stack-owned files change; scaffold-once files (including `vercel.json`, `src/lib/*.ts`,
    `src/app/globals.css`, `package.json` beyond the versions above) never do. If Copier could not
    merge a change it leaves `.rej` files or conflict markers: the PR is opened as a **draft**, the
-   workflow run fails and lists the files. Resolve them on the branch, then mark it ready.
+   workflow run fails and lists the files. Resolve them on the branch, then mark it ready. A later
+   run never overwrites your commits: while the branch holds any commit it did not make, it leaves
+   the branch alone and says so on the PR (delete the branch to have it rebuilt).
 
 Renovate does not touch `@wwchen/stack`, its peers, or the stack-owned workflows (`ci.yml`,
 `copier-update.yml`, action SHAs included): only this PR moves them, so the package, the workflow
