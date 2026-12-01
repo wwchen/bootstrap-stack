@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
+import { testDatabaseUrl } from "../../env/testing.ts";
 import { createDb } from "../index.ts";
 import { startPgliteServer } from "./pglite.ts";
 
@@ -62,8 +63,10 @@ async function startPglite(): Promise<Backend> {
 export async function startTestDatabase<S extends Record<string, unknown>>(opts: {
   schema: S;
   migrationsFolder: string;
+  /** A Postgres server to create the database on; defaults to `TEST_DATABASE_URL`, else PGlite. */
+  adminUrl?: string;
 }): Promise<TestDatabase<S>> {
-  const adminUrl = process.env.TEST_DATABASE_URL;
+  const adminUrl = opts.adminUrl ?? testDatabaseUrl();
   const backend = adminUrl ? await startRealPostgres(adminUrl) : await startPglite();
 
   // The same client path apps use. On real Postgres the pool is Neon-sized (`max` 5); PGlite gets

@@ -34,6 +34,13 @@ describe("published tarball", () => {
     for (const bin of Object.values(pkg.bin)) expect(paths).toContain(bin.replace(/^\.\//, ""));
   });
 
+  it("carries the MIT licence, the same text as the repository's", () => {
+    expect(paths).toContain("LICENSE");
+    const licence = readFileSync(`${packageDir}/LICENSE`, "utf8");
+    expect(licence).toBe(readFileSync(`${packageDir}/../../LICENSE`, "utf8"));
+    expect(licence).toMatch(/^MIT License\n\nCopyright \(c\) \d{4} Will Chen\n/);
+  });
+
   it("contains no tests, sources, env files or logs", () => {
     const stray = paths.filter(
       (p) =>

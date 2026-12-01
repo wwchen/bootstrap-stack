@@ -8,6 +8,19 @@ const read = (path: string) => readFileSync(fileURLToPath(new URL(path, repoRoot
 const rootPkg = JSON.parse(read("package.json"));
 const stackPkg = JSON.parse(read("packages/stack/package.json"));
 
+/** Every package source file as [path under src/, code with comments removed]. */
+function sourceFiles(): [string, string][] {
+  const src = fileURLToPath(new URL("packages/stack/src/", repoRoot));
+  return readdirSync(src, { recursive: true, encoding: "utf8" })
+    .filter((f) => /\.tsx?$/.test(f))
+    .map((f) => [
+      f.split("\\").join("/"),
+      readFileSync(`${src}${f}`, "utf8")
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .replace(/(^|[^:])\/\/.*$/gm, "$1"),
+    ]);
+}
+
 describe("toolchain", () => {
   it("node, pnpm and engines agree", () => {
     expect(read(".nvmrc").trim()).toBe("24");
@@ -54,6 +67,21 @@ describe("toolchain", () => {
     expect(read("template/tests/integration/routes.test.ts.jinja")).toContain(
       'from "@wwchen/stack/testing/next"',
     );
+  });
+
+  // Standing rules from the spec: the package reads the environment only in src/env/ (and the CLI
+  // entry, which passes it in), and ships no server-action module.
+  it("package source touches process.env only in src/env/ and the CLI entry", () => {
+    for (const [file, code] of sourceFiles()) {
+      if (file.startsWith("env/") || file === "cli/index.ts") continue;
+      expect(code, file).not.toMatch(/\bprocess\.env\b/);
+    }
+  });
+
+  it('package source has no "use server" module', () => {
+    for (const [file, code] of sourceFiles()) {
+      expect(code, file).not.toMatch(/^\s*["']use server["']/m);
+    }
   });
 
   // `next` has no exports map, so plain Node (the `stack` CLI loading an app's src/lib/auth.ts)
