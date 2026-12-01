@@ -274,6 +274,37 @@ describe("defineEnv", () => {
     ).toEqual(["TOKEN_FILE"]);
   });
 
+  it("a whitespace-only X_FILE does not satisfy a production requirement", () => {
+    const path = fileWith("blank-secret", "  \n");
+    const error = configError(() =>
+      stackEnv({
+        NODE_ENV: "production",
+        ...validProd,
+        RESEND_API_KEY: undefined,
+        RESEND_API_KEY_FILE: path,
+      }),
+    );
+    expect(variablesOf(error)).toEqual(["RESEND_API_KEY_FILE"]);
+  });
+
+  it("an extended schema derives APP_URL on a preview", () => {
+    const spec = {
+      schema: { ...stackEnvSchema, MY_VAR: z.string() },
+      productionRequired: [...stackProductionRequired, "MY_VAR" as const],
+      groups: stackGroups,
+    };
+    const env = defineEnv(spec, {
+      NODE_ENV: "production",
+      ...validProd,
+      APP_URL: undefined,
+      MY_VAR: "x",
+      VERCEL_ENV: "preview",
+      VERCEL_BRANCH_URL: "x-git-b.vercel.app",
+      VERCEL_URL: "x-abc.vercel.app",
+    });
+    expect(env.APP_URL).toBe("https://x-git-b.vercel.app");
+  });
+
   it("a production requirement is satisfied by X_FILE", () => {
     const path = fileWith("prod-secret", "s3cret");
     const env = defineEnv(

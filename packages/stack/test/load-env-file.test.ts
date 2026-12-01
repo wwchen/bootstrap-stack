@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -29,10 +29,56 @@ describe("loadEnvFile", () => {
     expect(target).toEqual({ A: "real", B: "from-file" });
   });
 
-  it("does nothing when the default .env is absent", () => {
+  it("skips a missing explicit path silently", () => {
     const target: Record<string, string | undefined> = {};
     expect(() => loadEnvFile(join(dir, "no-such-file"), target)).not.toThrow();
     expect(target).toEqual({});
+  });
+
+  describe("default .env in the working directory", () => {
+    const run = (setup: (cwd: string) => void, check: () => void) => {
+      const cwd = mkdtempSync(join(dir, "cwd-"));
+      setup(cwd);
+      const previous = process.cwd();
+      process.chdir(cwd);
+      try {
+        check();
+      } finally {
+        process.chdir(previous);
+      }
+    };
+
+    it("does nothing when .env is absent", () => {
+      const target: Record<string, string | undefined> = {};
+      run(
+        () => {},
+        () => expect(() => loadEnvFile(undefined, target)).not.toThrow(),
+      );
+      expect(target).toEqual({});
+    });
+
+    it("reads .env when ENV_FILE is blank, and does not treat the blank as a request", () => {
+      const target: Record<string, string | undefined> = { ENV_FILE: "  " };
+      run(
+        (cwd) => writeFileSync(join(cwd, ".env"), "FROM_DEFAULT=yes\n"),
+        () => loadEnvFile(undefined, target),
+      );
+      expect(target.FROM_DEFAULT).toBe("yes");
+    });
+
+    it("a blank ENV_FILE with no .env is not an error", () => {
+      run(
+        () => {},
+        () => expect(() => loadEnvFile(undefined, { ENV_FILE: "" })).not.toThrow(),
+      );
+    });
+
+    it("rethrows anything but ENOENT, such as .env being a directory", () => {
+      run(
+        (cwd) => mkdirSync(join(cwd, ".env")),
+        () => expect(() => loadEnvFile(undefined, {})).toThrow(/EISDIR/),
+      );
+    });
   });
 
   it("reads the file ENV_FILE names when no path is given", () => {

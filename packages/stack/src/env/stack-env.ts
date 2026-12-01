@@ -48,26 +48,11 @@ export const stackGroups = {
   google: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"],
 } as const satisfies Record<string, readonly (keyof typeof stackEnvSchema)[]>;
 
-/**
- * On a Vercel preview the platform's own hostnames are the only addresses the app has, so APP_URL
- * may be derived from them. Deliberately not a default on the schema field: the derived value is
- * placed in the source, so it satisfies the production requirement on a preview and nowhere else.
- *
- * The branch alias comes first, the deployment URL only without one. Deployment Protection's
- * Vercel sign-in is per hostname, so a magic link pointing at the other hostname makes the owner
- * sign in to Vercel again first.
- */
-function withDerivedAppUrl(source: EnvSource): EnvSource {
-  if (source.VERCEL_ENV !== "preview" || (source.APP_URL ?? "").trim() !== "") return source;
-  const host = (source.VERCEL_BRANCH_URL ?? "").trim() || (source.VERCEL_URL ?? "").trim();
-  return host === "" ? source : { ...source, APP_URL: `https://${host}` };
-}
-
 export type StackEnv = z.infer<z.ZodObject<typeof stackEnvSchema>>;
 
 export function stackEnv(source: EnvSource = process.env): StackEnv {
   return defineEnv(
     { schema: stackEnvSchema, productionRequired: stackProductionRequired, groups: stackGroups },
-    withDerivedAppUrl(source),
+    source,
   );
 }

@@ -18,13 +18,17 @@ export function loadEnvFile(
   path?: string,
   target: Record<string, string | undefined> = process.env,
 ): void {
-  const named = path === undefined ? target.ENV_FILE : undefined;
+  const envFile = target.ENV_FILE?.trim() ? target.ENV_FILE : undefined;
+  const named = path === undefined ? envFile : undefined;
   const file = path ?? named ?? ".env";
 
   let contents: string;
   try {
     contents = readFileSync(file, "utf8");
-  } catch {
+  } catch (error) {
+    // Only "not there" is expected (production and CI have no .env); EACCES, EISDIR and the like
+    // are real problems and must not look like an absent file.
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     if (named !== undefined) {
       throw new Error(`ENV_FILE=${file}: no such file. Create it, or unset ENV_FILE.`);
     }

@@ -63,11 +63,32 @@ function resolve(name: string, source: EnvSource, problems: EnvProblem[]): strin
     return undefined;
   }
   const value = contents.replace(TRAILING_NEWLINES, "");
-  if (value.length === 0) {
+  if (isBlank(value)) {
     problems.push({ variable: fileVariable, problem: "names an empty file" });
     return undefined;
   }
   return value;
+}
+
+/**
+ * On a Vercel preview the platform's own hostnames are the only addresses the app has, so APP_URL
+ * may be derived from them. Deliberately not a schema default: the derived value is placed in the
+ * source, so it satisfies the production requirement on a preview and nowhere else.
+ *
+ * The branch alias comes first, the deployment URL only without one. Deployment Protection's
+ * Vercel sign-in is per hostname, so a magic link pointing at the other hostname makes the owner
+ * sign in to Vercel again first.
+ */
+function withPreviewAppUrl(source: EnvSource): EnvSource {
+  if (
+    source.VERCEL_ENV !== "preview" ||
+    !isBlank(source.APP_URL) ||
+    !isBlank(source.APP_URL_FILE)
+  ) {
+    return source;
+  }
+  const host = (source.VERCEL_BRANCH_URL ?? "").trim() || (source.VERCEL_URL ?? "").trim();
+  return host === "" ? source : { ...source, APP_URL: `https://${host}` };
 }
 
 /**
@@ -79,12 +100,15 @@ function resolve(name: string, source: EnvSource, problems: EnvProblem[]): strin
  * - During a Next build (`NEXT_PHASE=phase-production-build`) or with `SKIP_ENV_VALIDATION=1`, a
  *   build is not a boot: production requirements, groups and a missing `DATABASE_URL` are not
  *   enforced (a placeholder stands in), but defaults still apply.
+ * - When the schema has `APP_URL`, it is derived from VERCEL_BRANCH_URL / VERCEL_URL on a Vercel
+ *   preview, so apps that extend the stack schema get it for free.
  * - Throws one `ConfigError` listing every problem.
  */
 export function defineEnv<S extends z.ZodRawShape>(
   spec: EnvSpec<S>,
-  source: EnvSource = process.env,
+  rawSource: EnvSource = process.env,
 ): z.infer<z.ZodObject<S>> {
+  const source = "APP_URL" in spec.schema ? withPreviewAppUrl(rawSource) : rawSource;
   const problems: EnvProblem[] = [];
   const resolved: EnvSource = {};
   for (const name of Object.keys(spec.schema)) {
