@@ -7,7 +7,7 @@ const LOCAL = { DATABASE_URL: "postgres://u:p@127.0.0.1:5432/app" };
 
 function withAuth(
   add: (email: string, role?: string) => Promise<unknown>,
-  opts: { env?: Env; branches?: string[] } = { env: LOCAL },
+  opts: { env?: Env; branches?: string[]; defaultBranch?: string } = { env: LOCAL },
 ) {
   const t = fakeCli(opts);
   const imported: string[] = [];
@@ -70,6 +70,22 @@ describe("stack user:create", () => {
     expect(t.deps.env.PRODUCTION_DATABASE_HOST).toBe(hostOf("production", false));
     expect(t.err.join("\n")).toContain("[neon] dev/wc");
   });
+
+  it.each(["seed", "preview", "production", "main"])(
+    "refuses NEON_DEV_BRANCH=%s, a shared branch or production, adding no one",
+    async (name) => {
+      const added: unknown[] = [];
+      const t = withAuth(async (email) => added.push(email), {
+        branches: ["main", "seed", "preview", "production"],
+        defaultBranch: "main",
+        env: { NEON_DEV_BRANCH: name },
+      });
+      expect(await runCli(["user:create", "a@b.co"], t.deps)).not.toBe(0);
+      expect(t.err.join("\n")).toContain(`${name} is`);
+      expect(t.imported).toEqual([]);
+      expect(added).toEqual([]);
+    },
+  );
 
   it("points at dev-setup when there is no dev branch yet", async () => {
     const t = withAuth(async () => ({ email: "a@b.co" }), { branches: ["production"] });

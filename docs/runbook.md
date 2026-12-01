@@ -40,7 +40,9 @@ cp .env.example .env     # fill in names listed there; never commit .env
      command lists them and stops. Delete them (`neon branches delete <name>`), re-run, then
      re-create them (`stack dev-setup`, `stack neon reset-preview`). It never deletes them itself.
 4. `stack dev-setup` creates your `dev/<os-user>` branch from `seed` and migrates it.
-   `stack with-neon <command>` runs a command against it and refuses the default branch.
+   `stack with-neon <command>` runs a command against it. `with-neon`, `dev-setup` and
+   `user:create` refuse a `NEON_DEV_BRANCH` that is not a dev branch: `seed`, `preview`,
+   `production`, or whatever the default branch is called.
 5. `pnpm exec stack user:create you@example.com --admin` adds you on your dev branch (it finds the
    branch as `with-neon` does), so you can sign in locally. Locally, sign-in links are not mailed:
    they land in `.magic-links.log` at the app's root.

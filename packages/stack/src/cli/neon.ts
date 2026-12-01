@@ -30,6 +30,23 @@ export function projectId(env: Env): string {
   return id;
 }
 
+/**
+ * Refuses a dev branch name that is not a dev branch: production (whatever this project calls its
+ * default branch, and the name `production` itself) and the shared `seed` and `preview`. One check
+ * for every command that uses your dev branch: with-neon, dev-setup and user:create.
+ */
+export function assertDevBranchName(name: string, production: Branch): void {
+  const yours = "set NEON_DEV_BRANCH to your own branch (default dev/<os user>)";
+  if (name === production.name || name === "production") {
+    throw new CliError(
+      `${name} is production, not a dev branch: production commands use ENV_FILE=.env.neon; ${yours}.`,
+    );
+  }
+  if (name === SEED || name === PREVIEW) {
+    throw new CliError(`${name} is a shared branch, not a dev branch; ${yours}.`);
+  }
+}
+
 /** `dev/<os user>` unless NEON_DEV_BRANCH names another. */
 export const devBranchName = (cli: Cli): string =>
   cli.env.NEON_DEV_BRANCH?.trim() || `dev/${cli.username}`;
@@ -144,16 +161,14 @@ export async function withNeon(cli: Cli, [command, ...args]: string[]): Promise<
 export async function devBranchEnv(cli: Cli): Promise<Record<string, string>> {
   if (cli.env.DATABASE_URL || cli.env.ENV_FILE) return {};
   const name = devBranchName(cli);
-  const branch = await findBranch(cli, name);
+  const branches = await listBranches(cli);
+  const production = defaultBranch(branches);
+  assertDevBranchName(name, production);
+  const branch = branches.find((b) => b.name === name);
   if (!branch) {
     throw new CliError(`no branch ${name} yet; run \`stack dev-setup\` once.`);
   }
-  if (branch.default) {
-    throw new CliError(
-      `${name} is production; production commands use ENV_FILE=.env.neon, not with-neon.`,
-    );
-  }
-  const env = await branchEnv(cli, branch.id);
+  const env = await branchEnv(cli, branch.id, production);
   cli.error(`[neon] ${name}`);
   return env;
 }
@@ -167,14 +182,14 @@ export async function devBranchEnv(cli: Cli): Promise<Record<string, string>> {
  */
 export async function devSetup(cli: Cli): Promise<number> {
   const name = devBranchName(cli);
-  let branch = await findBranch(cli, name);
-  if (branch?.default || name === SEED) {
-    throw new CliError(`${name} is not a dev branch; set NEON_DEV_BRANCH to a dev branch.`);
-  }
+  const branches = await listBranches(cli);
+  const production = defaultBranch(branches);
+  assertDevBranchName(name, production);
+  let branch = branches.find((b) => b.name === name);
   if (branch) {
     cli.log(`[dev-setup] using ${name} (${branch.id})`);
   } else {
-    if (!(await findBranch(cli, SEED))) {
+    if (!branches.some((b) => b.name === SEED)) {
       throw new CliError(
         `no \`${SEED}\` branch to cut ${name} from; run \`stack neon seed\` first.`,
       );
@@ -184,7 +199,10 @@ export async function devSetup(cli: Cli): Promise<number> {
     cli.log(`[dev-setup] created ${name} (${branch.id}) from ${SEED}`);
   }
 
-  const status = await migrate(cli, { ...cli.env, ...(await branchEnv(cli, branch.id)) });
+  const status = await migrate(cli, {
+    ...cli.env,
+    ...(await branchEnv(cli, branch.id, production)),
+  });
   if (status === 0) cli.log("[dev-setup] done — `stack with-neon pnpm dev` serves the app");
   return status;
 }

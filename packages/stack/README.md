@@ -33,7 +33,7 @@ email is unique, trimmed and lower-cased.
 | Command | Does |
 |---|---|
 | `stack dev-setup` | creates your Neon dev branch from `seed` and migrates it |
-| `stack with-neon <cmd>` | runs `<cmd>` against your dev branch; refuses production |
+| `stack with-neon <cmd>` | runs `<cmd>` against your dev branch; refuses production, `seed` and `preview` |
 | `stack neon seed` | rebuilds the `seed` branch (fake data) and runs the app's `db/seed.ts` |
 | `stack neon reset-preview` | re-cuts the shared `preview` branch from `seed` |
 | `stack vercel-build` | Vercel's build command: migrate the deployment's database, then `next build` |

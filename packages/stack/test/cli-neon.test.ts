@@ -2,6 +2,36 @@ import { describe, expect, it } from "vitest";
 import { runCli } from "../src/cli/index.ts";
 import { fakeCli, hostOf, neonCalls } from "./helpers/fake-cli.ts";
 
+// R31: a dev branch is never one of the shared branches or production, under either name. The
+// project here calls production `main`, and also has a non-default branch named `production`.
+const NOT_DEV = ["seed", "preview", "production", "main"];
+const sharedProject = (name: string) =>
+  fakeCli({
+    branches: ["main", "seed", "preview", "production"],
+    defaultBranch: "main",
+    env: { NEON_DEV_BRANCH: name },
+  });
+
+describe("dev branch names", () => {
+  it.each(NOT_DEV)("with-neon refuses NEON_DEV_BRANCH=%s", async (name) => {
+    const t = sharedProject(name);
+    expect(await runCli(["with-neon", "echo"], t.deps)).not.toBe(0);
+    expect(t.err.join("\n")).toContain(`${name} is`);
+    expect(t.calls.some((c) => c.command === "echo")).toBe(false);
+  });
+
+  it.each(NOT_DEV)(
+    "dev-setup refuses NEON_DEV_BRANCH=%s, creating and migrating nothing",
+    async (name) => {
+      const t = sharedProject(name);
+      expect(await runCli(["dev-setup"], t.deps)).not.toBe(0);
+      expect(t.err.join("\n")).toContain(`${name} is`);
+      expect(neonCalls(t.calls).some((a) => a[1] === "create")).toBe(false);
+      expect(t.calls.some((c) => c.args.includes("migrate"))).toBe(false);
+    },
+  );
+});
+
 describe("stack with-neon", () => {
   it("needs NEON_PROJECT_ID and names it", async () => {
     const t = fakeCli({ env: { NEON_PROJECT_ID: undefined } });
