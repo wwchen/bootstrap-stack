@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { type Cli, type CliDeps, CliError, type ExecOptions, resolveDeps } from "./context.ts";
 import { devSetup, neonSeed, resetPreview, withNeon } from "./neon.ts";
 import { syncBlocksCommand } from "./sync-blocks.ts";
@@ -72,7 +74,21 @@ function exec(command: string, args: string[], options: ExecOptions = {}) {
   });
 }
 
+/**
+ * Whether Node is running this file as its program, through any symlink (node_modules/.bin).
+ * Not `import.meta.main`: that needs Node 24.2, and the package accepts any 24.x.
+ */
+function isEntryPoint(): boolean {
+  const program = process.argv[1];
+  if (!program) return false;
+  try {
+    return realpathSync(program) === fileURLToPath(import.meta.url);
+  } catch {
+    return false;
+  }
+}
+
 // The one place besides src/env/ that reads process.env.
-if (import.meta.main) {
+if (isEntryPoint()) {
   process.exit(await runCli(process.argv.slice(2), { env: process.env, exec, cwd: process.cwd() }));
 }
