@@ -1,4 +1,5 @@
 import { pgTable, serial, text } from "drizzle-orm/pg-core";
+import { Pool } from "pg";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createDb, ExplainingPool, PGLITE_HINT } from "../src/db/index.ts";
 
@@ -47,21 +48,60 @@ describe("createDb", () => {
 });
 
 describe("ExplainingPool", () => {
-  it("fails a refused connection with the PGlite hint after retrying", async () => {
+  const refused = () => Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" });
+  const client = () => ({ query: vi.fn().mockResolvedValue({}), release: vi.fn() });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  // The parent's connect is stubbed, so the retry loop is exercised without real sockets.
+  function stubConnect(impl: () => Promise<unknown>) {
     vi.useFakeTimers({ toFake: ["Date", "setTimeout"] });
-    try {
-      const pool = new ExplainingPool({ connectionString: LOCAL, max: 1 });
-      pools.push(pool);
-      const result = pool.query("select 1").then(
-        () => undefined,
-        (error: Error) => error,
-      );
-      await vi.advanceTimersByTimeAsync(6_000);
-      const error = await result;
-      expect(error?.message).toBe(PGLITE_HINT);
-      expect((error?.cause as { code?: string } | undefined)?.code).toBe("ECONNREFUSED");
-    } finally {
-      vi.useRealTimers();
-    }
+    return vi.spyOn(Pool.prototype, "connect").mockImplementation(impl as never);
+  }
+
+  it("retries a refused connect before the deadline and then succeeds", async () => {
+    const ok = client();
+    let attempts = 0;
+    const connect = stubConnect(async () => {
+      attempts += 1;
+      if (attempts <= 2) throw refused();
+      return ok;
+    });
+    const pool = new ExplainingPool({ connectionString: LOCAL, max: 1 });
+    const checkout = pool.connect();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await expect(checkout).resolves.toBe(ok);
+    expect(connect).toHaveBeenCalledTimes(3);
+  });
+
+  it("fails with the PGlite hint only once the 5 s deadline has passed, after retrying", async () => {
+    const connect = stubConnect(async () => {
+      throw refused();
+    });
+    const pool = new ExplainingPool({ connectionString: LOCAL, max: 1 });
+    const result = pool.connect().then(
+      () => undefined,
+      (error: Error) => error,
+    );
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(connect.mock.calls.length).toBeGreaterThan(1);
+    const before = connect.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(connect.mock.calls.length).toBeGreaterThan(before);
+    const error = await result;
+    expect(error?.message).toBe(PGLITE_HINT);
+    expect((error?.cause as { code?: string } | undefined)?.code).toBe("ECONNREFUSED");
+  });
+
+  it("does not retry an error that is not a refused connection", async () => {
+    const connect = stubConnect(async () => {
+      throw new Error("password authentication failed");
+    });
+    const pool = new ExplainingPool({ connectionString: LOCAL, max: 1 });
+    await expect(pool.connect()).rejects.toThrow("password authentication failed");
+    expect(connect).toHaveBeenCalledTimes(1);
   });
 });
