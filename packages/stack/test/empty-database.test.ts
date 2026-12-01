@@ -74,6 +74,12 @@ describe("emptyDatabase", () => {
       "a materialized view",
       "CREATE MATERIALIZED VIEW auth.emails AS SELECT 'a@example.com' AS email",
     ],
+    [
+      "a foreign table",
+      "CREATE FOREIGN DATA WRAPPER stack_test_fdw; " +
+        "CREATE SERVER stack_test_server FOREIGN DATA WRAPPER stack_test_fdw; " +
+        "CREATE FOREIGN TABLE auth.remote_users (email text) SERVER stack_test_server",
+    ],
   ])("refuses, dropping nothing, when a kept schema holds %s", async (_kind, create) => {
     const t = await startTestDatabase({ schema, migrationsFolder });
     stops.push(t.stop);
@@ -81,7 +87,7 @@ describe("emptyDatabase", () => {
       (await t.db.execute(sql.raw(statement))).rows as Record<string, unknown>[];
     await run("CREATE SCHEMA IF NOT EXISTS auth");
     await run("CREATE SCHEMA IF NOT EXISTS pgrst");
-    await run(create);
+    for (const statement of create.split("; ")) await run(statement);
 
     await expect(emptyDatabase(run)).rejects.toThrow(/auth|pgrst/);
     await t.db.insert(schema.notes).values({ body: "still here" });

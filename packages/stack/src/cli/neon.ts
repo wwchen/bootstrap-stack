@@ -232,9 +232,9 @@ const quoteLiteral = (value: string) => `'${value.replaceAll("'", "''")}'`;
  * removes them: every one is unlinked too.
  *
  * Neon's schemas are kept by name, so first it checks they hold what Neon puts there: functions and
- * settings, no rows. A table, partitioned table, materialized view or sequence in one (an app's
- * own `auth.accounts`, say) would carry production's rows into the seed, so it refuses before
- * dropping anything.
+ * settings, no rows. A table, partitioned table, materialized view, sequence or foreign table in
+ * one (an app's own `auth.accounts`, say) would carry production's rows into the seed, so it
+ * refuses before dropping anything.
  */
 export async function emptyDatabase(
   sql: (statement: string) => Promise<Record<string, unknown>[]>,
@@ -242,7 +242,7 @@ export async function emptyDatabase(
   const held = await sql(
     "SELECT n.nspname, c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace " +
       `WHERE n.nspname IN (${NEON_SCHEMAS.map(quoteLiteral).join(", ")}) ` +
-      "AND c.relkind IN ('r', 'p', 'm', 'S') ORDER BY 1, 2",
+      "AND c.relkind IN ('r', 'p', 'm', 'S', 'f') ORDER BY 1, 2",
   );
   if (held.length > 0) {
     const names = held.map((r) => `${String(r.nspname)}.${String(r.relname)}`);
