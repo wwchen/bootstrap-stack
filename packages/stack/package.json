@@ -45,8 +45,8 @@
       "default": "./dist/auth/index.js"
     },
     "./auth/better-auth": {
-      "types": "./dist/auth/better-auth.d.ts",
-      "default": "./dist/auth/better-auth.js"
+      "types": "./dist/auth/better-auth/index.d.ts",
+      "default": "./dist/auth/better-auth/index.js"
     },
     "./auth/proxy": {
       "types": "./dist/auth/proxy.d.ts",

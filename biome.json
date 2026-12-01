@@ -16,7 +16,8 @@
       "!.superpowers",
       "!.venv",
       "!docs",
-      "!**/test/fixtures/drizzle"
+      "!**/test/fixtures/drizzle",
+      "!**/test/fixtures/user-table/drizzle"
     ]
   },
   "formatter": {
