@@ -10,13 +10,17 @@ const run = (cmd: string, args: string[]) =>
   spawnSync(cmd, args, { cwd: consumer, encoding: "utf8" });
 
 describe("shared configs", () => {
-  it("the consumer's tsconfig inherits the next plugin, the @/ alias and cc's compiler options", () => {
+  it("the consumer's tsconfig inherits the next plugin and cc's compiler options", () => {
     const res = run(`${pkgRoot}node_modules/.bin/tsc`, ["--showConfig", "-p", "tsconfig.json"]);
     expect(res.status, res.stderr).toBe(0);
     const { compilerOptions } = JSON.parse(res.stdout);
     expect(compilerOptions.plugins).toEqual([{ name: "next" }]);
-    expect(compilerOptions.paths).toEqual({ "@/*": ["./src/*"] });
     expect(compilerOptions).toMatchObject({ strict: true, moduleResolution: "bundler" });
+  });
+
+  it("the consumer resolves @/ against its own src, not the package's configs folder", () => {
+    const res = run(`${pkgRoot}node_modules/.bin/tsc`, ["--noEmit", "-p", "tsconfig.json"]);
+    expect(res.status, res.stdout + res.stderr).toBe(0);
   });
 
   it("biome check runs clean on a consumer file using configs/biome.json", () => {
