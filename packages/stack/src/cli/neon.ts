@@ -5,7 +5,7 @@
 //
 // Runs before any database is set, so it reads its own `deps.env`, never the app's validated env.
 //
-// The branch tree: `production` -> `seed` (production's schema, no data, plus the app's seed rows)
+// The branch tree: `production` -> `seed` (the app's migrations and seed rows, no production data)
 // -> `dev/<user>` for each developer and one shared `preview`. Nothing local or preview is ever
 // cut from production, so production's data never leaves it.
 import { endpointOf } from "../db/index.ts";
@@ -161,20 +161,43 @@ export async function devSetup(cli: Cli): Promise<number> {
   return status;
 }
 
-/** The quoted `TRUNCATE` for every table in `public` (drizzle keeps its journal in its own schema). */
-async function truncateAll(cli: Cli, url: string): Promise<void> {
-  const rows = await cli.sql(url, "SELECT tablename FROM pg_tables WHERE schemaname = 'public'");
-  const tables = rows.map((r) => `"public"."${String(r.tablename).replaceAll('"', '""')}"`);
-  if (tables.length > 0) {
-    await cli.sql(url, `TRUNCATE TABLE ${tables.join(", ")} RESTART IDENTITY CASCADE`);
-  }
+/**
+ * Schemas Neon's own services install, which hold functions and settings rather than anyone's rows:
+ * `auth` is the pg_session_jwt extension the Data API installs (Neon: "do not install this extension
+ * manually"), `pgrst` is the Data API's PostgREST configuration. Left in place so the branch keeps
+ * working like any other. Neon Auth's `neon_auth` is *not* here: it holds users.
+ */
+export const NEON_SCHEMAS: readonly string[] = ["auth", "pgrst"];
+
+const isKept = (schema: string) =>
+  schema === "information_schema" || schema.startsWith("pg_") || NEON_SCHEMAS.includes(schema);
+
+const quoteIdent = (name: string) => `"${name.replaceAll('"', '""')}"`;
+
+/**
+ * Empties a database down to an empty `public`: drops every schema but Postgres's own
+ * (`pg_catalog`, `pg_toast*`, `information_schema`, any `pg_*`) and Neon's service schemas, with
+ * everything in them — tables, rows, drizzle's journal, Neon Auth's users. Then the migrations
+ * run from nothing, as on a new database. A schema-only branch needs this as much as a full copy:
+ * it keeps drizzle's journal *table* but not its rows, so migrate would re-run 0000 into tables
+ * that already exist.
+ */
+export async function emptyDatabase(
+  sql: (statement: string) => Promise<Record<string, unknown>[]>,
+): Promise<string[]> {
+  const rows = await sql("SELECT nspname FROM pg_namespace");
+  const dropped = rows.map((r) => String(r.nspname)).filter((name) => !isKept(name));
+  if (dropped.length > 0) await sql(`DROP SCHEMA ${dropped.map(quoteIdent).join(", ")} CASCADE`);
+  await sql("CREATE SCHEMA public");
+  await sql("GRANT USAGE ON SCHEMA public TO PUBLIC");
+  return dropped;
 }
 
 /**
- * `stack neon seed` — (re)creates the `seed` branch: production's schema with the app's seed rows
- * and none of production's data. Tries Neon's `--schema-only` branch; where that is unsupported it
- * makes a normal branch and empties every `public` table. Then migrates it (production may be a
- * migration behind) and runs the app's `db/seed.ts`: `export default async function seed(db)`.
+ * `stack neon seed` — (re)creates the `seed` branch: exactly the app's migrations plus its seed
+ * rows, and none of production's data. Tries Neon's `--schema-only` branch (a normal branch where
+ * that is unsupported), empties it of every non-system schema either way (`emptyDatabase`), migrates
+ * it from nothing and runs the app's `db/seed.ts`: `export default async function seed(db)`.
  *
  * The new seed is built as `seed-next` and takes the name `seed` only once it is clean, so a
  * failure part-way never leaves a branch holding production's data under the name every dev and
@@ -207,17 +230,18 @@ export async function neonSeed(cli: Cli): Promise<number> {
     cli.log(
       schemaOnly
         ? `[seed] built ${SEED_NEXT} (schema only)`
-        : `[seed] built ${SEED_NEXT}; --schema-only is unsupported here, emptying every public table`,
+        : `[seed] built ${SEED_NEXT}; --schema-only is unsupported here, so it is a full copy`,
     );
     const env = await branchEnv(cli, next.id);
     const direct = env.DATABASE_URL_UNPOOLED as string;
-    // The one destructive step below must be pointed at the new branch, never at production.
+    // The destructive step below must be pointed at the new branch, never at production.
     if (endpointOf(direct) === endpointOf(env.PRODUCTION_DATABASE_HOST as string)) {
       throw new CliError(
         `${SEED_NEXT} resolves to production's endpoint (${new URL(direct).hostname}); refusing to touch it.`,
       );
     }
-    if (!schemaOnly) await truncateAll(cli, direct);
+    const dropped = await emptyDatabase((statement) => cli.sql(direct, statement));
+    cli.log(`[seed] emptied ${SEED_NEXT} (dropped ${dropped.join(", ") || "nothing"})`);
 
     // The app's modules read process.env: the branch's connection wins over its `.env`.
     Object.assign(cli.env, env);

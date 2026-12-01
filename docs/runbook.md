@@ -19,10 +19,13 @@ cp .env.example .env     # fill in names listed there; never commit .env
    without `-pooler`) so local tooling and `stack vercel-build` can refuse it.
 3. `pnpm db:seed` (`stack neon seed`) builds the **`seed` branch**. Dev and preview branches are cut
    from `seed`, never from production, so other people's data never reaches a laptop or a preview.
-   - It builds the new seed as `seed-next`: a schema-only branch of production when Neon supports
-     it, else a normal branch with every `public` table truncated. It migrates, runs the app's
-     `db/seed.ts`, and only then swaps `seed-next` in for `seed`. On any failure `seed-next` is
-     deleted, so a half-built branch never holds production data under the name `seed`.
+   - It builds the new seed as `seed-next` (a schema-only branch of production when Neon supports
+     it, else a normal branch) and empties it: every schema except Postgres's own and the Data
+     API's `auth`/`pgrst` is dropped with everything in it (`public`, drizzle's journal, Neon Auth's
+     `neon_auth` users). Then it migrates from nothing, runs the app's `db/seed.ts`, and only then
+     swaps `seed-next` in for `seed`. So `seed` is exactly the migrations plus the fixtures. On any
+     failure `seed-next` is deleted, so a half-built branch never holds production data under the
+     name `seed`.
    - Neon will not delete a branch that has children. If `seed` has dev or preview branches, the
      command lists them and stops. Delete them (`neon branches delete <name>`), re-run, then
      re-create them (`stack dev-setup`, `stack neon reset-preview`). It never deletes them itself.

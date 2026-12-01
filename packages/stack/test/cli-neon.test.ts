@@ -111,7 +111,12 @@ describe("stack neon seed", () => {
     expect(create).toEqual(
       expect.arrayContaining(["--name", "seed-next", "--parent", "production", "--schema-only"]),
     );
-    expect(t.statements).toEqual([]);
+    expect(t.statements).toEqual([
+      "SELECT nspname FROM pg_namespace",
+      'DROP SCHEMA "public", "drizzle" CASCADE',
+      "CREATE SCHEMA public",
+      "GRANT USAGE ON SCHEMA public TO PUBLIC",
+    ]);
     expect(t.deps.env.DATABASE_URL).toContain(hostOf("seed-next", true));
     expect(seeded).toEqual(["the-db"]);
     expect(names(t)).toEqual(["production", "seed"]);
@@ -144,23 +149,57 @@ describe("stack neon seed", () => {
     expect(names(t)).toEqual(["production", "seed", "dev/wc", "preview"]);
   });
 
-  it("falls back to a full copy and empties the new branch's public tables", async () => {
+  it("falls back to a full copy and empties it the same way", async () => {
     const t = fakeCli({ branches: ["production"], failSchemaOnly: true });
     seedDeps(t);
     expect(await runCli(["neon", "seed"], t.deps)).toBe(0);
     const creates = neonCalls(t.calls).filter((a) => a[1] === "create");
     expect(creates).toHaveLength(2);
     expect(creates[1]).not.toContain("--schema-only");
-    expect(t.statements[0]).toContain("pg_tables");
-    expect(t.statements[1]).toBe(
-      'TRUNCATE TABLE "public"."app_user", "public"."x" RESTART IDENTITY CASCADE',
-    );
-    expect(t.sqlUrls).toHaveLength(2);
+    expect(t.statements[1]).toBe('DROP SCHEMA "public", "drizzle" CASCADE');
+    expect(t.sqlUrls).toHaveLength(4);
     for (const url of t.sqlUrls) expect(url).toContain(hostOf("seed-next", false));
     expect(names(t)).toEqual(["production", "seed"]);
   });
 
-  it("leaves no production-data branch when the truncate fails", async () => {
+  // A schema-only branch still carries drizzle's journal (DDL and rows travel together for it),
+  // and a full copy carries everything; either way migrate must start from nothing, or 0000 fails
+  // with "relation already exists" on any production that has been migrated.
+  it("drops every non-system schema (rows and all), then migrates from empty", async () => {
+    for (const failSchemaOnly of [false, true]) {
+      const t = fakeCli({
+        branches: ["production"],
+        failSchemaOnly,
+        schemas: {
+          pg_catalog: ["pg_class"],
+          pg_toast: [],
+          information_schema: ["tables"],
+          public: ["app_user", "session", "places"],
+          drizzle: ["__drizzle_migrations"],
+          neon_auth: ["users_sync"],
+          'odd"name': ["t"],
+          auth: [],
+          pgrst: [],
+        },
+      });
+      seedDeps(t);
+      expect(await runCli(["neon", "seed"], t.deps)).toBe(0);
+      expect(t.statements).toContain(
+        'DROP SCHEMA "public", "drizzle", "neon_auth", "odd""name" CASCADE',
+      );
+      expect(t.schemasAtMigrate()).toEqual({
+        pg_catalog: ["pg_class"],
+        pg_toast: [],
+        information_schema: ["tables"],
+        auth: [],
+        pgrst: [],
+        public: [],
+      });
+      expect(migrated(t)).toBe(true);
+    }
+  });
+
+  it("leaves no production-data branch when emptying it fails", async () => {
     const t = fakeCli({
       branches: ["production", "seed"],
       parents: { seed: "production" },

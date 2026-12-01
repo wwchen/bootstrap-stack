@@ -20,6 +20,8 @@ export function fakeCli(
     failSchemaOnly?: boolean;
     failCreate?: boolean;
     failSql?: boolean;
+    /** Schema -> tables on every new branch's database; a full copy and a schema-only branch alike. */
+    schemas?: Record<string, string[]>;
     /** Branches whose connection strings the fake answers with production's endpoint. */
     asProduction?: string[];
   } = {},
@@ -39,6 +41,18 @@ export function fakeCli(
   const err: string[] = [];
   const statements: string[] = [];
   const sqlUrls: string[] = [];
+  // What the new branch's database holds: the fake answers `pg_namespace` from it and applies the
+  // `DROP SCHEMA` / `CREATE SCHEMA` it is sent, so a test can see what migrate started from.
+  const schemas: Record<string, string[]> = structuredClone(
+    opts.schemas ?? {
+      pg_catalog: ["pg_class"],
+      information_schema: ["tables"],
+      pg_toast: [],
+      public: ["app_user", "x"],
+      drizzle: ["__drizzle_migrations"],
+    },
+  );
+  let schemasAtMigrate: Record<string, string[]> | undefined;
 
   const deps: CliDeps = {
     env: { NEON_PROJECT_ID: "proj-1", ...opts.env },
@@ -48,6 +62,7 @@ export function fakeCli(
     error: (m) => err.push(m),
     exec: async (command, args, options) => {
       calls.push({ command, args, options });
+      if (args.includes("migrate")) schemasAtMigrate ??= structuredClone(schemas);
       if (command !== "neon") return { stdout: "", code: 0 };
       const [group, verb] = args;
       if (group === "branches" && verb === "list") {
@@ -91,10 +106,30 @@ export function fakeCli(
       if (opts.failSql) throw new Error("connection refused");
       statements.push(statement);
       sqlUrls.push(url);
-      return statement.startsWith("SELECT") ? [{ tablename: "app_user" }, { tablename: "x" }] : [];
+      if (statement.startsWith("SELECT nspname")) {
+        return Object.keys(schemas).map((nspname) => ({ nspname }));
+      }
+      if (statement.startsWith("DROP SCHEMA")) {
+        for (const [, name] of statement.matchAll(/"((?:[^"]|"")+)"/g)) {
+          delete schemas[(name as string).replaceAll('""', '"')];
+        }
+      }
+      const created = /^CREATE SCHEMA "?(\w+)"?/.exec(statement)?.[1];
+      if (created) schemas[created] = [];
+      return [];
     },
   };
-  return { deps, calls, out, err, branches, statements, sqlUrls };
+  return {
+    deps,
+    calls,
+    out,
+    err,
+    branches,
+    statements,
+    sqlUrls,
+    schemas,
+    schemasAtMigrate: () => schemasAtMigrate,
+  };
 }
 
 export const neonCalls = (calls: Call[]): string[][] =>

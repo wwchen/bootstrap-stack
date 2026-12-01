@@ -1,0 +1,50 @@
+import { sql } from "drizzle-orm";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
+import { afterAll, describe, expect, it } from "vitest";
+import "../src/db/testing/isolate.ts";
+import { emptyDatabase } from "../src/cli/neon.ts";
+import { startTestDatabase } from "../src/db/testing/index.ts";
+import * as schema from "./fixtures/schema.ts";
+
+const migrationsFolder = "test/fixtures/drizzle";
+
+// The SQL `stack neon seed` runs on `seed-next`, against a real engine (PGlite, or Postgres with
+// TEST_DATABASE_URL): a migrated database with rows everywhere, as a copy of production would be.
+describe("emptyDatabase", () => {
+  const stops: (() => Promise<void>)[] = [];
+  afterAll(async () => {
+    await Promise.all(stops.map((stop) => stop()));
+  });
+
+  it("drops every non-system schema with its rows, after which the migrations run from empty", async () => {
+    const t = await startTestDatabase({ schema, migrationsFolder });
+    stops.push(t.stop);
+    const run = async (statement: string) =>
+      (await t.db.execute(sql.raw(statement))).rows as Record<string, unknown>[];
+
+    await t.db.insert(schema.notes).values({ body: "a friend's private note" });
+    await run("CREATE SCHEMA neon_auth");
+    await run("CREATE TABLE neon_auth.users_sync (email text)");
+    await run("INSERT INTO neon_auth.users_sync VALUES ('friend@example.com')");
+    await run("CREATE SCHEMA pgrst");
+    await run("CREATE FUNCTION pgrst.pre_config() RETURNS void LANGUAGE sql AS 'SELECT'");
+
+    // What a schema-only branch of a migrated production looks like to drizzle: every table, but
+    // an empty journal. Migrating it as it stands re-runs 0000 into tables that exist.
+    await run("DELETE FROM drizzle.__drizzle_migrations");
+    await expect(migrate(t.db, { migrationsFolder })).rejects.toThrow();
+
+    const dropped = await emptyDatabase(run);
+    expect(dropped.sort()).toEqual(["drizzle", "neon_auth", "public"]);
+
+    const left = await run(
+      "SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg\\_%' AND nspname <> 'information_schema' ORDER BY 1",
+    );
+    expect(left.map((r) => r.nspname)).toEqual(["pgrst", "public"]);
+
+    await migrate(t.db, { migrationsFolder });
+    expect(await t.db.select().from(schema.notes)).toEqual([]);
+    const journal = await run("SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations");
+    expect(journal[0]?.n).toBe(1);
+  });
+});

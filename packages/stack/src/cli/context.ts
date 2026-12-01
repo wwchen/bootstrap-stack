@@ -28,7 +28,7 @@ export type CliDeps = {
   error?(message: string): void;
   /** Imports the app's own TypeScript (`src/lib/auth.ts`, `db/seed.ts`) with Node's type stripping. */
   importModule?(specifier: string): Promise<Record<string, unknown>>;
-  /** Runs one SQL statement against a database, for the `seed` truncate fallback. */
+  /** Runs one SQL statement against a database, for emptying the new `seed` branch. */
   sql?(url: string, statement: string): Promise<Record<string, unknown>[]>;
 };
 
