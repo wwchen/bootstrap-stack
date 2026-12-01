@@ -99,7 +99,8 @@ function withPreviewAppUrl(source: EnvSource): EnvSource {
  *   development default can never satisfy one.
  * - During a Next build (`NEXT_PHASE=phase-production-build`) or with `SKIP_ENV_VALIDATION=1`, a
  *   build is not a boot: production requirements, groups and a missing `DATABASE_URL` are not
- *   enforced (a placeholder stands in), but defaults still apply.
+ *   enforced (a placeholder stands in), but defaults still apply. With `NODE_ENV=production`,
+ *   `SKIP_ENV_VALIDATION` is ignored outside the build phase.
  * - When the schema has `APP_URL`, it is derived from VERCEL_BRANCH_URL / VERCEL_URL on a Vercel
  *   preview, so apps that extend the stack schema get it for free.
  * - Throws one `ConfigError` listing every problem.
@@ -115,8 +116,12 @@ export function defineEnv<S extends z.ZodRawShape>(
     resolved[name] = resolve(name, source, problems);
   }
 
+  // SKIP_ENV_VALIDATION is for builds and tooling. A production server that inherited it would
+  // boot on development defaults (a public BETTER_AUTH_SECRET), so production honours it only in
+  // the build phase.
+  const building = source.NEXT_PHASE === "phase-production-build";
   const skipValidation =
-    source.NEXT_PHASE === "phase-production-build" || source.SKIP_ENV_VALIDATION === "1";
+    building || (source.SKIP_ENV_VALIDATION === "1" && source.NODE_ENV !== "production");
   if (skipValidation && "DATABASE_URL" in spec.schema) {
     resolved.DATABASE_URL ??= BUILD_PLACEHOLDER_DATABASE_URL;
   }

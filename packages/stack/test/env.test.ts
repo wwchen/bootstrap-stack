@@ -154,10 +154,28 @@ describe("stackEnv", () => {
   });
 
   it("SKIP_ENV_VALIDATION=1 skips validation but still applies defaults", () => {
-    const env = stackEnv({ NODE_ENV: "production", SKIP_ENV_VALIDATION: "1" });
+    const env = stackEnv({ NODE_ENV: "development", SKIP_ENV_VALIDATION: "1" });
     expect(env.DATABASE_URL).toBe("postgres://unused:unused@127.0.0.1:1/unused");
     expect(env.APP_URL).toBe("http://localhost:3000");
     expect(env.BETTER_AUTH_SECRET).toBe("dev-only-better-auth-secret-change-me");
+  });
+
+  // A production server that inherited SKIP_ENV_VALIDATION would otherwise boot signing sessions
+  // with the public development BETTER_AUTH_SECRET.
+  it("ignores SKIP_ENV_VALIDATION=1 in production outside the build phase", () => {
+    const error = configError(() => stackEnv({ NODE_ENV: "production", SKIP_ENV_VALIDATION: "1" }));
+    expect(variablesOf(error)).toEqual(
+      expect.arrayContaining(["DATABASE_URL", "BETTER_AUTH_SECRET", "RESEND_API_KEY"]),
+    );
+  });
+
+  it("honours SKIP_ENV_VALIDATION=1 during a production build", () => {
+    const env = stackEnv({
+      NODE_ENV: "production",
+      NEXT_PHASE: "phase-production-build",
+      SKIP_ENV_VALIDATION: "1",
+    });
+    expect(env.DATABASE_URL).toBe("postgres://unused:unused@127.0.0.1:1/unused");
   });
 
   it("keeps a real DATABASE_URL during a build", () => {
