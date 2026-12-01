@@ -2,7 +2,7 @@ import type { CliDeps, Env, ExecOptions } from "../../src/cli/context.ts";
 
 export type Call = { command: string; args: string[]; options?: ExecOptions };
 
-type Branch = { id: string; name: string; default: boolean };
+type Branch = { id: string; name: string; default: boolean; parent_id?: string };
 
 /** Neon hosts: a branch's endpoint is `ep-<name>-1`, pooled adds `-pooler`. */
 export const hostOf = (branch: string, pooled: boolean): string =>
@@ -12,17 +12,33 @@ export const urlOf = (branch: string, pooled: boolean): string =>
 
 /** A fake `exec` that plays the Neon CLI over an in-memory branch list; other commands just succeed. */
 export function fakeCli(
-  opts: { env?: Env; branches?: string[]; failSchemaOnly?: boolean; failCreate?: boolean } = {},
+  opts: {
+    env?: Env;
+    branches?: string[];
+    /** Child -> parent branch name, for branches named in `branches`. */
+    parents?: Record<string, string>;
+    failSchemaOnly?: boolean;
+    failCreate?: boolean;
+    failSql?: boolean;
+    /** Branches whose connection strings the fake answers with production's endpoint. */
+    asProduction?: string[];
+  } = {},
 ) {
   const branches: Branch[] = (opts.branches ?? ["production"]).map((name, i) => ({
     id: `br-${i}`,
     name,
     default: name === "production",
   }));
+  for (const b of branches) {
+    const parent = branches.find((p) => p.name === opts.parents?.[b.name]);
+    if (parent) b.parent_id = parent.id;
+  }
+  let nextId = branches.length;
   const calls: Call[] = [];
   const out: string[] = [];
   const err: string[] = [];
   const statements: string[] = [];
+  const sqlUrls: string[] = [];
 
   const deps: CliDeps = {
     env: { NEON_PROJECT_ID: "proj-1", ...opts.env },
@@ -41,28 +57,44 @@ export function fakeCli(
         if (opts.failCreate) return { stdout: "", code: 1 };
         if (opts.failSchemaOnly && args.includes("--schema-only")) return { stdout: "", code: 1 };
         const name = args[args.indexOf("--name") + 1] as string;
-        const branch = { id: `br-${branches.length}`, name, default: false };
+        const parent = branches.find((b) => b.name === args[args.indexOf("--parent") + 1]);
+        const branch = { id: `br-${nextId++}`, name, default: false, parent_id: parent?.id };
         branches.push(branch);
         return { stdout: JSON.stringify({ branch }), code: 0 };
       }
       if (group === "branches" && verb === "delete") {
         const i = branches.findIndex((b) => b.name === args[2] || b.id === args[2]);
+        // Neon: "You cannot delete a branch that has child branches."
+        if (i >= 0 && branches.some((b) => b.parent_id === branches[i]?.id)) {
+          return { stdout: "", code: 1 };
+        }
         if (i >= 0) branches.splice(i, 1);
+        return { stdout: "", code: 0 };
+      }
+      if (group === "branches" && verb === "rename") {
+        const branch = branches.find((b) => b.name === args[2] || b.id === args[2]);
+        if (!branch) return { stdout: "", code: 1 };
+        branch.name = args[3] as string;
         return { stdout: "", code: 0 };
       }
       if (group === "connection-string") {
         const ref = args[1] as string;
         const name = branches.find((b) => b.id === ref || b.name === ref)?.name ?? ref;
+        if (opts.asProduction?.includes(name)) {
+          return { stdout: `${urlOf("production", args.includes("--pooled"))}\n`, code: 0 };
+        }
         return { stdout: `${urlOf(name, args.includes("--pooled"))}\n`, code: 0 };
       }
       return { stdout: "", code: 1 };
     },
-    sql: async (_url, statement) => {
+    sql: async (url, statement) => {
+      if (opts.failSql) throw new Error("connection refused");
       statements.push(statement);
+      sqlUrls.push(url);
       return statement.startsWith("SELECT") ? [{ tablename: "app_user" }, { tablename: "x" }] : [];
     },
   };
-  return { deps, calls, out, err, branches, statements };
+  return { deps, calls, out, err, branches, statements, sqlUrls };
 }
 
 export const neonCalls = (calls: Call[]): string[][] =>

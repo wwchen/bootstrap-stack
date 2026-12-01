@@ -15,7 +15,10 @@ export const PRODUCTION = "production";
 export const SEED = "seed";
 export const PREVIEW = "preview";
 
-export type Branch = { id: string; name: string; default: boolean };
+export type Branch = { id: string; name: string; default: boolean; parent_id?: string };
+
+/** Where the new seed is built; it takes the name `seed` only once it is clean. */
+export const SEED_NEXT = "seed-next";
 
 export function projectId(env: Env): string {
   const id = env.NEON_PROJECT_ID?.trim();
@@ -66,10 +69,8 @@ export async function branchEnv(cli: Cli, branch: string): Promise<Record<string
   };
 }
 
-/** Deletes `name` if it exists, then cuts it afresh from `parent`; the new branch. */
-async function recreate(cli: Cli, name: string, parent: string, extra: string[] = []) {
-  const existing = await findBranch(cli, name);
-  if (existing) await neonOk(cli, ["branches", "delete", existing.id]);
+/** Cuts `name` from `parent`; undefined when the Neon CLI refuses. */
+async function createBranch(cli: Cli, name: string, parent: string, extra: string[] = []) {
   const created = await neon(cli, [
     "branches",
     "create",
@@ -83,6 +84,13 @@ async function recreate(cli: Cli, name: string, parent: string, extra: string[] 
   ]);
   if (created.code !== 0) return undefined;
   return (JSON.parse(created.stdout) as { branch: Branch }).branch;
+}
+
+/** Deletes `name` if it exists, then cuts it afresh from `parent`; the new branch. */
+async function recreate(cli: Cli, name: string, parent: string) {
+  const existing = await findBranch(cli, name);
+  if (existing) await neonOk(cli, ["branches", "delete", existing.id]);
+  return createBranch(cli, name, parent);
 }
 
 /** The migrations, run against whatever database `env` names, through the direct endpoint. */
@@ -167,45 +175,86 @@ async function truncateAll(cli: Cli, url: string): Promise<void> {
  * and none of production's data. Tries Neon's `--schema-only` branch; where that is unsupported it
  * makes a normal branch and empties every `public` table. Then migrates it (production may be a
  * migration behind) and runs the app's `db/seed.ts`: `export default async function seed(db)`.
+ *
+ * The new seed is built as `seed-next` and takes the name `seed` only once it is clean, so a
+ * failure part-way never leaves a branch holding production's data under the name every dev and
+ * preview branch is cut from; `seed-next` is deleted on any failure. Neon will not delete a branch
+ * that has children, so a seed with dev/preview branches on it is refused up front: remove them
+ * yourself (this never deletes them).
  */
 export async function neonSeed(cli: Cli): Promise<number> {
   projectId(cli.env);
-  let seed = await recreate(cli, SEED, PRODUCTION, ["--schema-only"]);
-  const schemaOnly = seed !== undefined;
-  seed ??= await recreate(cli, SEED, PRODUCTION);
-  if (!seed) throw new CliError(`could not create the ${SEED} branch from ${PRODUCTION}.`);
-  cli.log(
-    schemaOnly
-      ? `[seed] created ${SEED} (schema only)`
-      : `[seed] created ${SEED}; --schema-only is unsupported here, emptying every public table`,
-  );
-
-  const env = await branchEnv(cli, seed.id);
-  const direct = env.DATABASE_URL_UNPOOLED as string;
-  // The one destructive step below must be pointed at the seed branch, never at production.
-  if (endpointOf(direct) === endpointOf(env.PRODUCTION_DATABASE_HOST as string)) {
+  const branches = await neonJson<Branch[]>(cli, ["branches", "list"]);
+  const old = branches.find((b) => b.name === SEED);
+  const children = old ? branches.filter((b) => b.parent_id === old.id) : [];
+  if (children.length > 0) {
+    const names = children.map((b) => b.name);
     throw new CliError(
-      `the ${SEED} branch resolves to production's endpoint (${new URL(direct).hostname}); refusing to touch it.`,
+      `${SEED} has child branches (${names.join(", ")}), and Neon will not delete a branch that has children. ` +
+        `Delete them first (${names.map((n) => `\`neon branches delete ${n}\``).join(", ")}), ` +
+        `then re-run; re-cut ${PREVIEW} with \`stack neon reset-preview\` and your dev branch with \`stack dev-setup\` afterwards.`,
     );
   }
-  if (!schemaOnly) await truncateAll(cli, direct);
+  const stale = branches.find((b) => b.name === SEED_NEXT);
+  if (stale) await neonOk(cli, ["branches", "delete", stale.id]);
 
-  // The app's modules read process.env: the branch's connection wins over its `.env`.
-  Object.assign(cli.env, env);
-  loadAppEnv(cli);
-  const status = await migrate(cli, cli.env);
-  if (status !== 0) return status;
+  let next = await createBranch(cli, SEED_NEXT, PRODUCTION, ["--schema-only"]);
+  const schemaOnly = next !== undefined;
+  next ??= await createBranch(cli, SEED_NEXT, PRODUCTION);
+  if (!next) throw new CliError(`could not create the ${SEED} branch from ${PRODUCTION}.`);
 
-  const { db } = await importApp(cli, "src/lib/db.ts");
-  const seedFn = (await importApp(cli, "db/seed.ts")).default;
-  if (!db || typeof seedFn !== "function") {
-    throw new CliError(
-      "src/lib/db.ts must export `db` and db/seed.ts a default `seed(db)` function.",
+  try {
+    cli.log(
+      schemaOnly
+        ? `[seed] built ${SEED_NEXT} (schema only)`
+        : `[seed] built ${SEED_NEXT}; --schema-only is unsupported here, emptying every public table`,
     );
+    const env = await branchEnv(cli, next.id);
+    const direct = env.DATABASE_URL_UNPOOLED as string;
+    // The one destructive step below must be pointed at the new branch, never at production.
+    if (endpointOf(direct) === endpointOf(env.PRODUCTION_DATABASE_HOST as string)) {
+      throw new CliError(
+        `${SEED_NEXT} resolves to production's endpoint (${new URL(direct).hostname}); refusing to touch it.`,
+      );
+    }
+    if (!schemaOnly) await truncateAll(cli, direct);
+
+    // The app's modules read process.env: the branch's connection wins over its `.env`.
+    Object.assign(cli.env, env);
+    loadAppEnv(cli);
+    const status = await migrate(cli, cli.env);
+    if (status !== 0) {
+      await deleteQuietly(cli, next);
+      return status;
+    }
+
+    const { db } = await importApp(cli, "src/lib/db.ts");
+    const seedFn = (await importApp(cli, "db/seed.ts")).default;
+    if (!db || typeof seedFn !== "function") {
+      throw new CliError(
+        "src/lib/db.ts must export `db` and db/seed.ts a default `seed(db)` function.",
+      );
+    }
+    await seedFn(db);
+  } catch (error) {
+    await deleteQuietly(cli, next);
+    throw error;
   }
-  await seedFn(db);
+
+  // Clean: now it replaces the old seed.
+  if (old) await neonOk(cli, ["branches", "delete", old.id]);
+  await neonOk(cli, ["branches", "rename", next.id, SEED]);
   cli.log(`[seed] ${SEED} is ready`);
   return 0;
+}
+
+/** Best effort: the failure being reported matters more than a failed cleanup. */
+async function deleteQuietly(cli: Cli, branch: Branch): Promise<void> {
+  try {
+    await neon(cli, ["branches", "delete", branch.id]);
+  } catch {
+    cli.error(`[seed] could not delete ${branch.name}; delete it by hand.`);
+  }
 }
 
 /**

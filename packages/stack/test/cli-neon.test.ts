@@ -98,33 +98,53 @@ describe("stack neon seed", () => {
         ? { default: async (db: unknown) => void seeded.push(db) }
         : { db: "the-db" };
   };
+  const names = (t: ReturnType<typeof fakeCli>) => t.branches.map((b) => b.name);
+  const migrated = (t: ReturnType<typeof fakeCli>) =>
+    t.calls.some((c) => c.args.join(" ") === "exec drizzle-kit migrate");
 
-  it("cuts seed schema-only from production, migrates, then runs db/seed.ts", async () => {
+  it("builds seed-next schema-only from production, migrates, seeds, then names it seed", async () => {
     const t = fakeCli({ branches: ["production"] });
     const seeded: unknown[] = [];
     seedDeps(t, seeded);
     expect(await runCli(["neon", "seed"], t.deps)).toBe(0);
     const create = neonCalls(t.calls).find((a) => a[1] === "create");
     expect(create).toEqual(
-      expect.arrayContaining(["--name", "seed", "--parent", "production", "--schema-only"]),
+      expect.arrayContaining(["--name", "seed-next", "--parent", "production", "--schema-only"]),
     );
     expect(t.statements).toEqual([]);
-    expect(t.calls.at(-1)?.args).toEqual(["exec", "drizzle-kit", "migrate"]);
-    expect(t.deps.env.DATABASE_URL).toContain(hostOf("seed", true));
+    expect(t.deps.env.DATABASE_URL).toContain(hostOf("seed-next", true));
     expect(seeded).toEqual(["the-db"]);
+    expect(names(t)).toEqual(["production", "seed"]);
   });
 
-  it("recreates an existing seed branch", async () => {
-    const t = fakeCli({ branches: ["production", "seed"] });
+  it("replaces an existing seed that has no children", async () => {
+    const t = fakeCli({ branches: ["production", "seed"], parents: { seed: "production" } });
     seedDeps(t);
     expect(await runCli(["neon", "seed"], t.deps)).toBe(0);
     const verbs = neonCalls(t.calls)
       .map((a) => a[1])
-      .filter((v) => v === "delete" || v === "create");
-    expect(verbs).toEqual(["delete", "create"]);
+      .filter((v) => v === "delete" || v === "create" || v === "rename");
+    expect(verbs).toEqual(["create", "delete", "rename"]);
+    expect(names(t)).toEqual(["production", "seed"]);
+    expect(t.branches.find((b) => b.name === "seed")?.id).not.toBe("br-1");
   });
 
-  it("falls back to a full copy and truncates every public table when --schema-only fails", async () => {
+  it("refuses up front when seed has child branches, listing them and changing nothing", async () => {
+    const t = fakeCli({
+      branches: ["production", "seed", "dev/wc", "preview"],
+      parents: { seed: "production", "dev/wc": "seed", preview: "seed" },
+    });
+    seedDeps(t);
+    expect(await runCli(["neon", "seed"], t.deps)).not.toBe(0);
+    const message = t.err.join("\n");
+    expect(message).toContain("dev/wc");
+    expect(message).toContain("preview");
+    expect(message).toContain("neon branches delete");
+    expect(neonCalls(t.calls).map((a) => a[1])).toEqual(["list"]);
+    expect(names(t)).toEqual(["production", "seed", "dev/wc", "preview"]);
+  });
+
+  it("falls back to a full copy and empties the new branch's public tables", async () => {
     const t = fakeCli({ branches: ["production"], failSchemaOnly: true });
     seedDeps(t);
     expect(await runCli(["neon", "seed"], t.deps)).toBe(0);
@@ -135,6 +155,62 @@ describe("stack neon seed", () => {
     expect(t.statements[1]).toBe(
       'TRUNCATE TABLE "public"."app_user", "public"."x" RESTART IDENTITY CASCADE',
     );
+    expect(t.sqlUrls).toHaveLength(2);
+    for (const url of t.sqlUrls) expect(url).toContain(hostOf("seed-next", false));
+    expect(names(t)).toEqual(["production", "seed"]);
+  });
+
+  it("leaves no production-data branch when the truncate fails", async () => {
+    const t = fakeCli({
+      branches: ["production", "seed"],
+      parents: { seed: "production" },
+      failSchemaOnly: true,
+      failSql: true,
+    });
+    seedDeps(t);
+    expect(await runCli(["neon", "seed"], t.deps)).not.toBe(0);
+    expect(names(t)).toEqual(["production", "seed"]);
+    expect(t.branches.find((b) => b.name === "seed")?.id).toBe("br-1");
+    expect(migrated(t)).toBe(false);
+  });
+
+  it("deletes the new branch when the migration fails", async () => {
+    const t = fakeCli({ branches: ["production"] });
+    seedDeps(t);
+    const exec = t.deps.exec;
+    t.deps.exec = async (c, a, o) =>
+      a.includes("migrate") ? { stdout: "", code: 4 } : exec(c, a, o);
+    expect(await runCli(["neon", "seed"], t.deps)).toBe(4);
+    expect(names(t)).toEqual(["production"]);
+  });
+
+  it("deletes the new branch when db/seed.ts throws", async () => {
+    const t = fakeCli({ branches: ["production"] });
+    t.deps.importModule = async (specifier) =>
+      specifier.endsWith("db/seed.ts")
+        ? {
+            default: async () => {
+              throw new Error("bad row");
+            },
+          }
+        : { db: "the-db" };
+    expect(await runCli(["neon", "seed"], t.deps)).not.toBe(0);
+    expect(t.err.join("\n")).toContain("bad row");
+    expect(names(t)).toEqual(["production"]);
+  });
+
+  it("refuses to touch a new branch that resolves to production's endpoint", async () => {
+    const t = fakeCli({
+      branches: ["production"],
+      failSchemaOnly: true,
+      asProduction: ["seed-next"],
+    });
+    seedDeps(t);
+    expect(await runCli(["neon", "seed"], t.deps)).not.toBe(0);
+    expect(t.err.join("\n")).toContain(hostOf("production", false));
+    expect(t.statements).toEqual([]);
+    expect(migrated(t)).toBe(false);
+    expect(names(t)).toEqual(["production"]);
   });
 
   it("fails when no branch can be created", async () => {
