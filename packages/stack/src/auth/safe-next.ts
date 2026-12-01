@@ -8,7 +8,11 @@
  * - any backslash: the URL parser turns it into `/`;
  * - control characters: the URL parser strips tabs and newlines, so `/\t/host` becomes `//host`;
  * - `https:`, `javascript:` and every other scheme: they do not start with `/`.
- * Finally the path must resolve to the origin it is resolved against.
+ * Then the path is resolved as a browser would, which removes dot segments (`.`, `..`, `%2e`): it
+ * must stay on the origin it is resolved against, and its resolved path must not itself start with
+ * `//` — `/..//host` and `/%2e//host` resolve to `//host`, which a router that writes the path back
+ * would follow off-site. What is returned is that resolved path, query and fragment, so a caller
+ * only ever passes on what was checked.
  */
 export function safeNext(raw: unknown, fallback = "/"): string {
   if (typeof raw !== "string") return fallback;
@@ -17,10 +21,12 @@ export function safeNext(raw: unknown, fallback = "/"): string {
   if (/[\\\u0000-\u001f\u007f]/.test(raw)) return fallback;
 
   const base = "http://same-site.invalid";
+  let url: URL;
   try {
-    if (new URL(raw, base).origin !== base) return fallback;
+    url = new URL(raw, base);
   } catch {
     return fallback;
   }
-  return raw;
+  if (url.origin !== base || url.pathname.startsWith("//")) return fallback;
+  return `${url.pathname}${url.search}${url.hash}`;
 }
