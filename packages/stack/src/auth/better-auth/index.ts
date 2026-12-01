@@ -101,11 +101,12 @@ export function betterAuthProvider(opts: BetterAuthProviderOptions): AuthProvide
         role: { type: "string", required: false, input: false, defaultValue: "user" },
       },
       // The backstop: no OAuth sign-in ever creates a user. In 1.7.6 the id-token path of
-      // /sign-in/social honoured a caller's `requestSignUp: true` over `disableImplicitSignUp`, and
-      // ignored the provider's `disableSignUp` — so without this, anyone could POST their own
-      // Google id token and get a user. 1.7.7 fixed the ignored `disableSignUp` (the dist's
-      // sign-in route now also reads `provider.disableSignUp`); `requestSignUp` still overrides
-      // `disableImplicitSignUp` by design. Kept as defence in depth.
+      // /sign-in/social honoured a caller's `requestSignUp: true` over `disableImplicitSignUp`,
+      // and read only `provider.disableSignUp` (a property Google's provider never sets) —
+      // Google's setting lives in `provider.options.disableSignUp` — so without this, anyone
+      // could POST their own Google id token and get a user. 1.7.7 fixed that by also reading
+      // `provider.options?.disableSignUp`; `requestSignUp` still overrides `disableImplicitSignUp`
+      // by design. Kept as defence in depth: it runs inside createUser, whatever route got there.
       validateUserInfo: async ({ source }) =>
         source.method === "oauth" && source.action === "create-user"
           ? { error: "signup_disabled", errorDescription: "signup disabled" }

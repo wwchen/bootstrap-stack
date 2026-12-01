@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -127,7 +128,28 @@ describe("magic link", () => {
       .select({ identifier: verification.identifier })
       .from(verification);
     expect(rows.length).toBeGreaterThan(0);
-    expect(rows.map((row) => row.identifier)).not.toContain(token);
+    const identifiers = rows.map((row) => row.identifier);
+    // Better Auth keys the row `magic-link:<stored token>`, so a raw token shows up as a
+    // substring, never as the whole identifier: check containment, and that the hash is there.
+    expect(identifiers.filter((id) => id.includes(token))).toEqual([]);
+    const hashed = createHash("sha256").update(token).digest("base64url");
+    expect(identifiers).toContain(`magic-link:${hashed}`);
+  });
+
+  it("stops a link working after magicLinkTtlSeconds", async () => {
+    const short = h.build({ magicLinkTtlSeconds: 1 });
+    await short.users.add("ttl@example.com");
+    const before = countSinkLines(h.sink);
+    expect(await short.signIn.magicLink("ttl@example.com", "/")).toEqual({ ok: true });
+    const link = await waitForMagicLink(h.sink, before, 2_000);
+
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    const response = await short.handler(new Request(link));
+
+    expect(sessionCookie(response)).toBeUndefined();
+    expect(
+      new URL(response.headers.get("location") ?? "", link).searchParams.get("error"),
+    ).not.toBeNull();
   });
 
   it("does not let a link sent before removal sign anyone in or create a user", async () => {
@@ -315,13 +337,53 @@ describe("Google", () => {
     const asked = await idTokenSignIn(freshGoogle(), { requestSignUp: true });
 
     expect(plain.status).toBeGreaterThanOrEqual(400);
-    // Rejected by the validateUserInfo backstop. Better Auth 1.7.6 answered 403; 1.7.7+ answers
-    // 401 (OAUTH_LINK_ERROR) with the backstop's own message.
+    // Better Auth's own refusal: the provider's disableSignUp is honoured on the id-token path
+    // since 1.7.7 (401 OAUTH_LINK_ERROR "signup disabled"; 1.7.6 reached the backstop and
+    // answered 403). The validateUserInfo backstop is tested on its own in
+    // better-auth-backstop.test.ts.
     expect(asked.status).toBe(401);
     expect(await asked.clone().json()).toMatchObject({ message: "signup disabled" });
     expect(sessionCookie(plain)).toBeUndefined();
     expect(sessionCookie(asked)).toBeUndefined();
     expect(await userCount()).toBe(users);
+  });
+
+  // GHSA-965c-763c-88jm (fixed in 1.7.7): an OAuth `state` value, started with attacker-chosen
+  // additionalData, must never be accepted as a magic-link token for another user.
+  it("does not accept an OAuth state as a magic link for an added user", async () => {
+    const victim = await h.provider.users.add("ghsa-victim@example.com");
+    const start = await google.handler(
+      post("/sign-in/social", {
+        provider: "google",
+        callbackURL: "/",
+        disableRedirect: true,
+        additionalData: { type: "magic-link", email: victim.email },
+      }),
+    );
+    const { url } = (await start.json()) as { url: string };
+    const state = new URL(url).searchParams.get("state") ?? "";
+    expect(state).not.toBe("");
+
+    const { verification } = fixtureTables;
+    const identifiers = (
+      await h.database.db.select({ identifier: verification.identifier }).from(verification)
+    ).map((row) => row.identifier);
+    const candidates = new Set<string>([state]);
+    for (const id of identifiers) {
+      candidates.add(id);
+      candidates.add(id.replace(/^auth-state:/, ""));
+    }
+
+    for (const token of candidates) {
+      const response = await google.handler(
+        new Request(
+          `${BASE_URL}/api/auth/magic-link/verify?token=${encodeURIComponent(token)}&callbackURL=/&errorCallbackURL=/sign-in`,
+        ),
+      );
+      expect(sessionCookie(response)).toBeUndefined();
+      const location = new URL(response.headers.get("location") ?? "", BASE_URL);
+      expect(location.searchParams.get("error")).toBe("INVALID_TOKEN");
+    }
   });
 
   it("links Google to an added user on first sign-in and keeps none of Google's tokens", async () => {
