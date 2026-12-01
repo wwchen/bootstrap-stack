@@ -41,7 +41,7 @@ describe("published tarball", () => {
     expect(licence).toMatch(/^MIT License\n\nCopyright \(c\) \d{4} Will Chen\n/);
   });
 
-  it("contains no tests, sources, env files or logs", () => {
+  it("contains no tests, sources, source maps, env files or logs", () => {
     const stray = paths.filter(
       (p) =>
         p.startsWith("test/") ||
@@ -49,6 +49,8 @@ describe("published tarball", () => {
         /(^|\/)\.env/.test(p) ||
         p.endsWith(".log") ||
         p.endsWith(".tsbuildinfo") ||
+        // Source and declaration maps point at src/, which is not shipped.
+        p.endsWith(".map") ||
         /^dist\/.*\.test\./.test(p),
     );
     expect(stray).toEqual([]);
