@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { z } from "zod";
 import type { StackAuth } from "../src/auth/index.ts";
 import type { Session } from "../src/auth/types.ts";
@@ -7,6 +7,7 @@ import {
   apiHandler,
   NotFoundError,
   PathIdError,
+  readJson,
   requirePathId,
 } from "../src/next/index.ts";
 
@@ -165,10 +166,11 @@ describe("apiHandler", () => {
     });
   });
 
-  it("maps a failed zod parse to 422 invalid_input with the issues as details", async () => {
+  it("answers a body readJson's schema rejects with 422 invalid_input, the issues as details", async () => {
     const body = z.object({ name: z.string().min(1), tags: z.array(z.string()) });
     const handler = apiHandler({ auth: authAs(user("user")).auth, label: "p" }, async (req) => {
-      body.parse(await req.json());
+      const parsed = await readJson(req, body);
+      expectTypeOf(parsed).toEqualTypeOf<{ name: string; tags: string[] }>();
       return ok();
     });
     const res = await handler(
@@ -194,9 +196,9 @@ describe("apiHandler", () => {
     expect(text).not.toContain("hunter2");
   });
 
-  it("maps a body that is not JSON to 400 invalid_json", async () => {
+  it("answers a body readJson cannot parse as JSON with 400 invalid_json", async () => {
     const handler = apiHandler({ auth: authAs(user("user")).auth, label: "p" }, async (req) => {
-      await req.json();
+      await readJson(req);
       return ok();
     });
     const res = await handler(
@@ -208,6 +210,45 @@ describe("apiHandler", () => {
       error: { code: "invalid_json", message: expect.any(String) },
     });
   });
+
+  it("returns the parsed body, and passes on what the schema's own code throws", async () => {
+    const req = () =>
+      new Request(URL_, { method: "POST", headers: json, body: JSON.stringify({ n: 2 }) });
+    expect(await readJson(req())).toEqual({ n: 2 });
+    expect(await readJson(req(), z.object({ n: z.number() }))).toEqual({ n: 2 });
+    const broken = z.object({ n: z.number() }).transform(() => {
+      throw new Error("bug in the transform");
+    });
+    await expect(readJson(req(), broken)).rejects.toThrow("bug in the transform");
+  });
+
+  // Only the request body's own parse is the caller's fault. The same errors from the route's own
+  // code (bad stored JSON, a row that fails its schema) are bugs: logged, and an opaque 500.
+  it.each([
+    ["a SyntaxError", () => JSON.parse("{stored")],
+    ["a ZodError", () => z.object({ internalColumn: z.string() }).parse({})],
+  ])(
+    "answers %s from the route's own code with a logged 500 that leaks nothing",
+    async (_kind, fail) => {
+      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const handler = apiHandler(
+        { auth: authAs(user("user")).auth, label: "GET /own" },
+        async () => {
+          fail();
+          return ok();
+        },
+      );
+      const res = await handler(new Request(URL_), {});
+      const text = await res.text();
+      expect(res.status).toBe(500);
+      expect(JSON.parse(text)).toEqual({
+        error: { code: "internal_error", message: expect.any(String) },
+      });
+      expect(text).not.toContain("internalColumn");
+      expect(spy.mock.calls[0]?.[0]).toContain("GET /own");
+      spy.mockRestore();
+    },
+  );
 
   it("maps a NotFoundError, and a bad path id, to 404", async () => {
     const missing = apiHandler({ auth: authAs(user("user")).auth, label: "g" }, async () => {

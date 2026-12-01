@@ -7,10 +7,10 @@ import { isJsonRequest, isMutation, isSameOrigin } from "../http/guards.ts";
  * The shell every API route runs in: session, admin check, the request guards, the handler, and
  * the envelope for whatever it throws. Written once so route files cannot drift on it.
  *
- * Every failure answers `{ error: { code, message } }`. A failed zod parse is a 422
- * `invalid_input` whose `details` list each issue's path and message (never the input's values); a
- * body that is not JSON is a 400 `invalid_json`. Any other unexpected error becomes a 500 with a
- * fixed message: what was thrown is logged for the operator and never sent to the caller.
+ * Every failure answers `{ error: { code, message } }`. An `ApiError` is answered as it says; that
+ * is how `readJson` reports the request body (400 `invalid_json`, 422 `invalid_input`). Anything
+ * else is a bug, even a SyntaxError or a ZodError from the route's own code, and becomes a 500 with
+ * a fixed message: what was thrown is logged for the operator and never sent to the caller.
  *
  * `CRON_SECRET` and `HEALTH_TOKEN` are never read here. This wrapper accepts a session and nothing
  * else, so neither secret opens an API route.
@@ -22,6 +22,8 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    /** Per-field problems with the request, sent as `details`: paths and messages, never values. */
+    readonly details?: { path: string; message: string }[],
   ) {
     super(message);
     this.name = "ApiError";
@@ -75,6 +77,42 @@ function zodIssues(error: unknown): z.core.$ZodIssue[] | undefined {
     : undefined;
 }
 
+/** What parses a body: a zod schema, from whichever copy of zod the app has. */
+export type BodySchema<T> = { parse(input: unknown): T };
+
+/**
+ * The request's JSON body, parsed by `schema` when one is given. A body that is not JSON throws a
+ * 400 `invalid_json`; one the schema rejects, a 422 `invalid_input` whose `details` list each
+ * issue's path and message (never the input's values). Both are `ApiError`s for `apiHandler` to
+ * answer. Anything else thrown, by the schema's own transforms for one, passes through as a bug.
+ */
+export async function readJson(req: Request): Promise<unknown>;
+export async function readJson<T>(req: Request, schema: BodySchema<T>): Promise<T>;
+export async function readJson<T>(req: Request, schema?: BodySchema<T>): Promise<unknown> {
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      throw new ApiError(400, "invalid_json", "Send a valid JSON body.");
+    }
+    throw error;
+  }
+  if (!schema) return body;
+  try {
+    return schema.parse(body);
+  } catch (error) {
+    const issues = zodIssues(error);
+    if (!issues) throw error;
+    throw new ApiError(
+      422,
+      "invalid_input",
+      "The request is not valid.",
+      issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
+    );
+  }
+}
+
 export type ApiHandlerOptions = {
   auth: StackAuth;
   /** What a failure logs as: `"PUT /api/v1/things/:id"`. */
@@ -105,19 +143,8 @@ export function apiHandler<C = unknown>(
 
       return await fn(req, ctx, session);
     } catch (error) {
-      if (error instanceof ApiError) return apiError(error.status, error.code, error.message);
-      const issues = zodIssues(error);
-      if (issues) {
-        return apiError(
-          422,
-          "invalid_input",
-          "The request is not valid.",
-          issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
-        );
-      }
-      // `req.json()` on a body that is not JSON.
-      if (error instanceof SyntaxError) {
-        return apiError(400, "invalid_json", "Send a valid JSON body.");
+      if (error instanceof ApiError) {
+        return apiError(error.status, error.code, error.message, error.details);
       }
       console.error(`[api] ${opts.label} failed`, error);
       return apiError(500, "internal_error", "Something went wrong.");

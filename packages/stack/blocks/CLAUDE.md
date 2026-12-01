@@ -44,9 +44,10 @@ process holds that connection is refused; stop the other process first.
    it is forbidden, because those files also run as plain Node.
 2. Server components by default. `"use client"` only for state, effects or event handlers, on the
    smallest leaf. Never on a layout.
-3. Validate at the edge: every route handler parses its body with zod (`schema.parse`) before any
-   logic. `apiHandler` answers a failed parse with 422 `invalid_input` and a `details` array, and a
-   body that is not JSON with 400 `invalid_json`.
+3. Validate at the edge: every route handler reads its body with `readJson(req, schema)` (a zod
+   schema) before any logic. It answers a failed parse with 422 `invalid_input` and a `details`
+   array, and a body that is not JSON with 400 `invalid_json`. A parse error anywhere else is a bug:
+   `apiHandler` logs it and answers 500.
 4. Authorization is server-side on every request. A hidden button is not a permission. Another
    user's row answers 404, never 403.
 5. 300 lines is the component ceiling. Past that, split by responsibility.
