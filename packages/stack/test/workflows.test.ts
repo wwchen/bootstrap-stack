@@ -65,7 +65,7 @@ describe("workflows", () => {
     );
   });
 
-  it("copier-update does the whole upgrade, in order, and pushes with the bot token", () => {
+  it("copier-update does the whole upgrade, in order, and opens the PR with the bot token", () => {
     const text = read("template/.github/workflows/copier-update.yml");
     const at = (needle: string) => {
       const i = text.indexOf(needle);
@@ -81,8 +81,10 @@ describe("workflows", () => {
       "gh pr create",
     ].map(at);
     expect(steps).toEqual([...steps].sort((a, b) => a - b));
-    const checkout = text.slice(at("actions/checkout@"), at("actions/setup-node@"));
-    expect(checkout).toMatch(/token: \$\{\{ secrets\.STACK_BOT_TOKEN \}\}/);
+    expect(text.slice(at("gh pr create"))).not.toContain("secrets.");
+    expect(text.slice(at("- name: Open the PR"), at("gh pr create"))).toMatch(
+      /GH_TOKEN: \$\{\{ secrets\.STACK_BOT_TOKEN \}\}/,
+    );
   });
 
   it("copier-update flags Copier conflicts: a draft PR and a failed run", () => {

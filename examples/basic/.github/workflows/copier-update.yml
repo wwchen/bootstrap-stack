@@ -16,7 +16,9 @@
 # Needs the STACK_BOT_TOKEN secret (a GitHub App or fine-grained token with contents,
 # pull-requests and workflows write), and stops at once without it: every upgrade changes
 # .github/workflows/ci.yml, which a push with the default GITHUB_TOKEN may not do, and a PR opened
-# with GITHUB_TOKEN would not trigger CI.
+# with GITHUB_TOKEN would not trigger CI. The token reaches only the step that pushes and opens the
+# PR: the checkout does not keep it, so `pnpm install` scripts, Copier's tasks and the stack CLI
+# never see it.
 name: copier-update
 
 on:
@@ -49,8 +51,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          # The push below uses this token: the bot's, so the PR runs CI and may touch workflows.
-          token: ${{ secrets.STACK_BOT_TOKEN }}
+          # No credential left in .git/config for the steps below; the push brings its own.
+          persist-credentials: false
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -122,8 +124,11 @@ jobs:
           fi
           conflicts="$(git ls-files '*.rej'; git grep -l -e '^<<<<<<< ' -e '^>>>>>>> ' || true)"
           branch="stack/v${VERSION}"
+          # The bot token, on this command line only: never written to .git/config. Actions masks it
+          # in the log.
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           git switch -C "$branch"
-          git push --force origin "$branch"
+          git push --force "$remote" "$branch"
           body="@wwchen/stack ${VERSION} in one PR: the package and its peers, the app-ci.yml ref, \`copier update\` to v${VERSION} and \`stack sync-blocks\`. Read the release notes for anything to do by hand."
           create=(--title "chore: @wwchen/stack v${VERSION}")
           if [ -n "$conflicts" ]; then
