@@ -7,7 +7,7 @@ the repository names a project, domain or key.
 ## 1. Create an app
 
 ```sh
-uvx copier copy gh:wwchen/bootstrap-stack my-app
+uvx --from copier==9.19.1 copier copy --trust gh:wwchen/bootstrap-stack my-app
 cd my-app
 cp .env.example .env     # fill in names listed there; never commit .env
 ```

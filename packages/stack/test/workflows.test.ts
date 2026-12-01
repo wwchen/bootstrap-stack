@@ -109,6 +109,22 @@ describe("workflows", () => {
     expect(job).toMatch(/issues:\s*write/);
   });
 
+  // copier.yml has `_tasks`, which Copier runs only with --trust; Copier is pinned as CI pins it.
+  it.each(["README.md", "docs/runbook.md"])(
+    "%s's copier copy trusts the tasks and pins Copier",
+    (file) => {
+      const lines = read(file)
+        .split("\n")
+        .filter((line) => /copier copy/.test(line) && !line.startsWith("#"));
+      expect(lines.length).toBeGreaterThan(0);
+      for (const line of lines) {
+        expect(line).toContain(
+          "uvx --from copier==9.19.1 copier copy --trust gh:wwchen/bootstrap-stack",
+        );
+      }
+    },
+  );
+
   it("every workflow file in the repo is covered by the pin check", () => {
     const onDisk = readdirSync(fileURLToPath(new URL(".github/workflows", repoRoot)));
     for (const name of onDisk) expect(workflows).toContain(`.github/workflows/${name}`);

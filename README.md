@@ -15,12 +15,13 @@ differs, so the template cannot drift from a working app.
 ## Start an app
 
 ```sh
-uvx copier copy gh:wwchen/bootstrap-stack my-app
+uvx --from copier==9.19.1 copier copy --trust gh:wwchen/bootstrap-stack my-app
 cd my-app
 ```
 
 Copier asks for the app's name, whether to offer Google sign-in, and whether to add a scheduled-job
-route, then installs dependencies and writes the stack blocks. Then follow `docs/runbook.md` to
+route, then installs dependencies and writes the stack blocks (the template's tasks, which is why it
+needs `--trust`). Then follow `docs/runbook.md` to
 create the Neon project, seed it, and wire Vercel.
 
 ## Keep an app current
