@@ -92,6 +92,11 @@ try {
       "--trust",
       "--skip-tasks",
       "--quiet",
+      // The working tree, not a release. Without it Copier renders the latest `v*` tag once one
+      // exists (and includes uncommitted changes only for HEAD), so a template change made after a
+      // release would never reach the comparison and the check would pass on a stale example.
+      "--vcs-ref",
+      "HEAD",
       "--data-file",
       answersFile(scratch),
       ".",
@@ -126,8 +131,8 @@ try {
     console.error(`check-example: examples/basic is not what the template generates:`);
     for (const problem of problems.sort()) console.error(`  ${problem}`);
     console.error(
-      "Fix the template, or regenerate the example: copier copy --trust --skip-tasks --overwrite " +
-        "--defaults --data app_name=Basic --data stack_version='workspace:*' . examples/basic, " +
+      "Fix the template, or regenerate the example: copier copy --vcs-ref HEAD --trust --skip-tasks " +
+        "--overwrite --defaults --data app_name=Basic --data stack_version='workspace:*' . examples/basic, " +
         "then `pnpm install` and `pnpm --filter basic exec stack sync-blocks`.",
     );
     // Not process.exit: the scratch directory is removed below first.

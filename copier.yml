@@ -30,6 +30,9 @@ _skip_if_exists:
   - drizzle.config.ts
   - postcss.config.mjs
   - next.config.app.ts
+  # The app's: its crons are the app's own schedules (src/jobs.ts). Keep the stack's installCommand
+  # and buildCommand (`pnpm exec stack vercel-build`, which migrates before building) as scaffolded.
+  - vercel.json
   - .claude/launch.json
   - drizzle
   - drizzle/**

@@ -2,6 +2,10 @@
 
 <!-- What this app is and its own rules go here, outside the stack block. -->
 
+`vercel.json` is this app's file: add a cron per scheduled job there. Keep its `installCommand` and
+`buildCommand` (`pnpm exec stack vercel-build`, which migrates the deployment's database before
+`next build`) as the template wrote them.
+
 <!-- BEGIN:stack -->
 <!-- Owned by @wwchen/stack: `stack sync-blocks` rewrites everything between these markers. Put your own text outside them. -->
 

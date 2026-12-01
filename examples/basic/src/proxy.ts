@@ -8,8 +8,8 @@ import { sessionProxy } from "@wwchen/stack/auth/proxy";
 export const proxy = sessionProxy();
 
 // Next reads the matcher statically at build time, so it is written out here rather than imported;
-// `test/proxy.test.ts` checks it equals the stack's `proxyMatcher`. Page routes only: `/api` answers
-// its own 401s.
+// `tests/unit/proxy.test.ts` checks it equals the stack's `proxyMatcher`. Page routes only: `/api`
+// answers its own 401s.
 export const config = {
   matcher: [
     "/((?!api(?:/|$)|sign-in(?:/|$)|_next/|favicon\\.ico$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|txt|xml|webmanifest)$).*)",

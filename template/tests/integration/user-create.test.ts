@@ -64,9 +64,18 @@ describe("stack user:create", () => {
   });
 
   it("refuses the same person twice", async () => {
-    const result = await stack(["user:create", "new.person@example.com"], database.url);
+    // Its own user, so it does not lean on the test above.
+    const first = await stack(["user:create", "twice@example.com"], database.url);
+    expect(first.code).toBe(0);
+
+    const result = await stack(["user:create", " Twice@Example.com "], database.url);
 
     expect(result.code).toBe(1);
     expect(result.stderr).toContain("already exists");
+    const rows = await database.db
+      .select({ email: schema.appUser.email })
+      .from(schema.appUser)
+      .where(eq(schema.appUser.email, "twice@example.com"));
+    expect(rows).toHaveLength(1);
   });
 });
