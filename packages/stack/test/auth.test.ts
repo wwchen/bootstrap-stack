@@ -204,6 +204,10 @@ describe("handler", () => {
     ["POST", "/api/auth/sign-in/email/"],
     ["POST", "/api/auth/sign-in/email?x=1"],
     ["POST", "/api/auth/sign-in/%65mail"],
+    ["POST", "/api/auth/change-password"],
+    ["POST", "/api/auth/Change-Password/"],
+    ["POST", "/api/auth/verify-password"],
+    ["POST", "/api/auth/verify-password?x=1"],
   ])("answers 404 for %s %s", async (method, path) => {
     const response = await auth().handler(
       new Request(`${BASE_URL}${path}`, {

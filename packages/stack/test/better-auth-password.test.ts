@@ -117,6 +117,32 @@ describe("emailAndPassword (opt-in)", () => {
     );
     expect(response.status).toBe(404);
   });
+
+  // Each would be a second password door over HTTP, outside the app's own budget.
+  it.each([
+    ["/api/auth/change-password", { currentPassword: PASSWORD, newPassword: `${PASSWORD}!` }],
+    ["/api/auth/verify-password", { password: PASSWORD }],
+  ])("does not serve %s over HTTP, even to a signed-in user", async (path, body) => {
+    const email = `served-${path.split("/").at(-1)}@example.com`;
+    const provider = await userWithPassword(email);
+    const cookie = await signInByMagicLink(provider, h.sink, email);
+    const auth = createAuth({ provider, rateLimitPerHour: Infinity });
+    const response = await auth.handler(
+      new Request(`${BASE_URL}${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: BASE_URL, cookie },
+        body: JSON.stringify(body),
+      }),
+    );
+    expect(response.status).toBe(404);
+    // Still there in-process, for the app's own server action.
+    await expect(
+      provider.instance.api.verifyPassword({
+        body: { password: PASSWORD },
+        headers: headersWith(cookie),
+      }),
+    ).resolves.toBeTruthy();
+  });
 });
 
 describe("without emailAndPassword", () => {

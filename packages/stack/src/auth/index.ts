@@ -73,13 +73,18 @@ const navigation = () => import("next/navigation");
 const SIGN_IN_BUDGET_PATH = "/api/auth/sign-in/magic-link";
 
 /**
- * Better Auth's own email-and-password sign-in. Passwords are off unless an app opts in with
+ * Better Auth's password routes. Passwords are off unless an app opts in with
  * `betterAuthProvider({ emailAndPassword })` (as cc needs); it then calls
- * `provider.instance.api.signInEmail` in-process from its own server action, with a budget of its
- * own. Served here too, it would be a second door with its own budget, doubling the guesses an
- * attacker gets.
+ * `provider.instance.api.signInEmail / changePassword / verifyPassword` in-process from its own
+ * server action, with a budget of its own. Served here too, each would be a second door with its
+ * own budget, multiplying the guesses an attacker gets. Answered 404 whether or not the option is
+ * on (off, Better Auth refuses them anyway).
  */
-const NOT_SERVED = "/api/auth/sign-in/email";
+const NOT_SERVED: ReadonlySet<string> = new Set([
+  "/api/auth/sign-in/email",
+  "/api/auth/change-password",
+  "/api/auth/verify-password",
+]);
 
 export function createAuth(opts: CreateAuthOptions): StackAuth {
   const { provider } = opts;
@@ -144,7 +149,7 @@ export function createAuth(opts: CreateAuthOptions): StackAuth {
 
     async handler(req) {
       const path = routePath(req);
-      if (path === NOT_SERVED || path.startsWith(`${NOT_SERVED}/`)) {
+      if (NOT_SERVED.has(path) || [...NOT_SERVED].some((route) => path.startsWith(`${route}/`))) {
         return Response.json(
           { error: { code: "not_found", message: "Not found." } },
           { status: 404 },
@@ -161,7 +166,7 @@ export function createAuth(opts: CreateAuthOptions): StackAuth {
 /**
  * The request's path in one canonical spelling: percent-decoded, lower-cased, without repeated or
  * trailing slashes. Better Auth routes none of the other spellings, so this is a backstop: if
- * a router ever does, `/api/auth/sign-in/%65mail/` is still the path that is not served, and a
+ * a router ever does, `/api/auth/sign-in/%65mail/` is still a path that is not served, and a
  * spelling of the sign-in path is not a fresh budget.
  */
 function routePath(req: Request): string {

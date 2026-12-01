@@ -20,9 +20,10 @@ import { createUsers, normaliseEmail } from "./users.ts";
  *
  * Invite-only throughout: no sign-in path creates a user. Off unless the app opts in —
  * - `emailAndPassword`: passwords, for an app that keeps one (cc does). Sign-up is forced off, and
- *   the HTTP sign-in route stays unserved (`createAuth`'s handler answers 404): the app calls
- *   `provider.instance.api.signInEmail / setPassword / changePassword` from its own server action,
- *   behind a budget of its own.
+ *   the HTTP password routes stay unserved (`createAuth`'s handler answers 404 for sign-in/email,
+ *   change-password and verify-password): the app calls `provider.instance.api.signInEmail /
+ *   setPassword / changePassword / verifyPassword` from its own server action, behind a budget of
+ *   its own.
  * Deliberately absent —
  * - the generic OAuth plugin: it registers its providers as first-class social sign-in providers,
  *   reachable through /sign-in/social and /sign-in/oauth2, outside the Google settings below;

@@ -62,7 +62,8 @@ export const auth = createAuth({ provider: authProvider /* ... */ });
 ```
 
 - Sign-up stays off (`disableSignUp` is forced): a password belongs to a user who was added.
-- `/api/auth/sign-in/email` stays unserved (404). cc's server action calls
+- `/api/auth/sign-in/email`, `/api/auth/change-password` and `/api/auth/verify-password` stay
+  unserved (404). cc's server action calls
   `authProvider.instance.api.signInEmail` in-process, behind its own budget (`rateLimit` from
   `@wwchen/stack/auth` with a path of its own), as `src/lib/auth-password.ts` does today.
   `setPassword` and `changePassword` go through `authProvider.instance.api` the same way.
