@@ -3,6 +3,7 @@ import { createAuth } from "../src/auth/index.ts";
 import type { AuthProvider } from "../src/auth/types.ts";
 import { resetRateLimits } from "../src/http/rate-limit.ts";
 import { countSinkLines, waitForMagicLink } from "../src/mail/index.ts";
+import { inServerAction, thrownBy } from "../src/testing/next.ts";
 import {
   type AuthHarness,
   BASE_URL,
@@ -12,7 +13,6 @@ import {
   startAuth,
 } from "./helpers/auth.ts";
 import { GOOGLE } from "./helpers/google.ts";
-import { inServerAction, thrownBy } from "../src/testing/next.ts";
 
 /**
  * `createAuth` over the Better Auth provider and a throwaway database, with the sign-in functions
