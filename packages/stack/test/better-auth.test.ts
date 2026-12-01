@@ -315,7 +315,10 @@ describe("Google", () => {
     const asked = await idTokenSignIn(freshGoogle(), { requestSignUp: true });
 
     expect(plain.status).toBeGreaterThanOrEqual(400);
-    expect(asked.status).toBe(403);
+    // Rejected by the validateUserInfo backstop. Better Auth 1.7.6 answered 403; 1.7.7+ answers
+    // 401 (OAUTH_LINK_ERROR) with the backstop's own message.
+    expect(asked.status).toBe(401);
+    expect(await asked.clone().json()).toMatchObject({ message: "signup disabled" });
     expect(sessionCookie(plain)).toBeUndefined();
     expect(sessionCookie(asked)).toBeUndefined();
     expect(await userCount()).toBe(users);

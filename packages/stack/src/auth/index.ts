@@ -158,7 +158,7 @@ export function createAuth(opts: CreateAuthOptions): StackAuth {
 
 /**
  * The request's path in one canonical spelling: percent-decoded, lower-cased, without repeated or
- * trailing slashes. Better Auth 1.7.6 routes none of the other spellings, so this is a backstop: if
+ * trailing slashes. Better Auth routes none of the other spellings, so this is a backstop: if
  * a router ever does, `/api/auth/sign-in/%65mail/` is still the path that is not served, and a
  * spelling of the sign-in path is not a fresh budget.
  */

@@ -55,7 +55,7 @@ sync over years is the point; a one-time starter that drifts is a failure.
   Hobby allowances, and Resend's free plan allows few sending domains, so all apps send from one
   verified domain. The runbook keeps a running budget per app.
 - Versions (from cc-rewards-tracker, the working reference): Node 24, pnpm 12.14, Next 16.4,
-  React 19.3, TypeScript 6, Tailwind 4.3, Better Auth 1.7.6, drizzle-orm 0.45, pg 8.23, zod 4,
+  React 19.3, TypeScript 6, Tailwind 4.3, Better Auth 1.7.29, drizzle-orm 0.45, pg 8.23, zod 4,
   Vitest 5, Playwright 1.64, Storybook 10, Biome 2.5, `@lew-ds/lds` 1.2.0 /
   `@lew-ds/lds-react` 2.0.0 / `@lew-ds/open-icons` 1.1.0 (exact pins).
 - Next 16 specifics: `src/proxy.ts` (not middleware); the Next agent-rules block in `AGENTS.md`.

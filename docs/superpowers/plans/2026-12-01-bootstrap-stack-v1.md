@@ -6,7 +6,7 @@
 
 **Architecture:** A pnpm workspace repo: `packages/stack` (the published package, TypeScript compiled to `dist/`), `template/` (Copier), `examples/basic` (generated from the template, consumes the package through `workspace:*`), `.github/workflows` (this repo's CI, the reusable `app-ci.yml`, release). Most package code is extracted from cc-rewards-tracker (`~/code/wwchen/cc-rewards-tracker`, "cc" below); each task names its cc source files. Copy behaviour and tests from cc, generalise configuration, and drop anything cc-specific.
 
-**Tech Stack:** Node 24, pnpm 12.14, TypeScript 6, Next.js 16.4, React 19.3, Better Auth 1.7.6, drizzle-orm 0.45 / drizzle-kit 0.31, pg 8.23, zod 4, Vitest 5, Biome 2.5, PGlite 0.5, Tailwind 4.3, `@lew-ds/lds` 1.2.0 / `@lew-ds/lds-react` 2.0.0 / `@lew-ds/open-icons` 1.1.0, Copier, release-please.
+**Tech Stack:** Node 24, pnpm 12.14, TypeScript 6, Next.js 16.4, React 19.3, Better Auth 1.7.29, drizzle-orm 0.45 / drizzle-kit 0.31, pg 8.23, zod 4, Vitest 5, Biome 2.5, PGlite 0.5, Tailwind 4.3, `@lew-ds/lds` 1.2.0 / `@lew-ds/lds-react` 2.0.0 / `@lew-ds/open-icons` 1.1.0, Copier, release-please.
 
 **Spec:** `docs/superpowers/specs/2026-12-01-bootstrap-stack-design.md` (approved 2026-12-01). Read it before starting; this plan implements its "v1 scope" section. `/connections`, the new-failures alert helper, observability/Sentry, and Storybook/Playwright presets are **1.1, not in this plan**.
 
@@ -14,8 +14,8 @@
 
 - Package name `@wwchen/stack`, public on npm; repo public on GitHub.
 - `engines.node: "24.x"`, `.nvmrc` `24`, `packageManager: "pnpm@12.14.0"`.
-- Pinned dependencies (exact): `better-auth@1.7.6`, `pg@8.23.1`, `zod@4.6.7`.
-- Peer dependencies (exact): `next@16.4.2`, `react@19.3.1`, `react-dom@19.3.1`, `drizzle-orm@0.45.4`, `@lew-ds/lds@1.2.0`, `@lew-ds/lds-react@2.0.0`, `@lew-ds/open-icons@1.1.0`. Optional peers: `@electric-sql/pglite`, `@electric-sql/pglite-socket`.
+- Pinned dependencies (exact): `better-auth@1.7.29`, `pg@8.23.1`, `zod@4.6.7`.
+- Peer dependencies (exact): `next@16.4.6`, `react@19.3.1`, `react-dom@19.3.1`, `drizzle-orm@0.45.4`, `@lew-ds/lds@1.2.0`, `@lew-ds/lds-react@2.0.0`, `@lew-ds/open-icons@1.1.0`. Optional peers: `@electric-sql/pglite`, `@electric-sql/pglite-socket`.
 - Package code reads `process.env` only inside `src/env/` (and the CLI entry, which passes `process.env` in).
 - No `"use server"` module in the package; no Tailwind utility classes in package UI.
 - No secrets, deployment domains, or Neon project ids in the repo; `NEON_PROJECT_ID` comes from the environment.
@@ -86,8 +86,8 @@ test("node, pnpm and engines agree", () => {
   expect(stackPkg.engines.node).toBe("24.x");
 });
 test("pinned and peer dependencies match the spec exactly", () => {
-  expect(stackPkg.dependencies).toEqual({ "better-auth": "1.7.6", pg: "8.23.1", zod: "4.6.7" });
-  expect(stackPkg.peerDependencies).toMatchObject({ next: "16.4.2", react: "19.3.1", "react-dom": "19.3.1",
+  expect(stackPkg.dependencies).toEqual({ "better-auth": "1.7.29", pg: "8.23.1", zod: "4.6.7" });
+  expect(stackPkg.peerDependencies).toMatchObject({ next: "16.4.6", react: "19.3.1", "react-dom": "19.3.1",
     "drizzle-orm": "0.45.4", "@lew-ds/lds": "1.2.0", "@lew-ds/lds-react": "2.0.0", "@lew-ds/open-icons": "1.1.0" });
 });
 test("every exports entry points into dist", () => {

@@ -17,13 +17,13 @@ describe("toolchain", () => {
 
   it("pinned and peer dependencies match the spec exactly", () => {
     expect(stackPkg.dependencies).toEqual({
-      "@vercel/functions": "3.9.10",
-      "better-auth": "1.7.6",
+      "@vercel/functions": "3.12.0",
+      "better-auth": "1.7.29",
       pg: "8.23.1",
       zod: "4.6.7",
     });
     expect(stackPkg.peerDependencies).toMatchObject({
-      next: "16.4.2",
+      next: "16.4.6",
       react: "19.3.1",
       "react-dom": "19.3.1",
       "drizzle-orm": "0.45.4",
