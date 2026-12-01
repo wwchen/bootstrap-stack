@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import type { StackAuth } from "../src/auth/index.ts";
 import type { Session } from "../src/auth/types.ts";
 import {
@@ -161,6 +162,50 @@ describe("apiHandler", () => {
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({
       error: { code: "conflict", message: "That name is taken." },
+    });
+  });
+
+  it("maps a failed zod parse to 422 invalid_input with the issues as details", async () => {
+    const body = z.object({ name: z.string().min(1), tags: z.array(z.string()) });
+    const handler = apiHandler({ auth: authAs(user("user")).auth, label: "p" }, async (req) => {
+      body.parse(await req.json());
+      return ok();
+    });
+    const res = await handler(
+      new Request(URL_, {
+        method: "POST",
+        headers: json,
+        body: JSON.stringify({ name: "", tags: ["a", 7], secret: "hunter2" }),
+      }),
+      {},
+    );
+    expect(res.status).toBe(422);
+    const text = await res.text();
+    expect(JSON.parse(text)).toEqual({
+      error: {
+        code: "invalid_input",
+        message: expect.any(String),
+        details: [
+          { path: "name", message: expect.any(String) },
+          { path: "tags.1", message: expect.any(String) },
+        ],
+      },
+    });
+    expect(text).not.toContain("hunter2");
+  });
+
+  it("maps a body that is not JSON to 400 invalid_json", async () => {
+    const handler = apiHandler({ auth: authAs(user("user")).auth, label: "p" }, async (req) => {
+      await req.json();
+      return ok();
+    });
+    const res = await handler(
+      new Request(URL_, { method: "POST", headers: json, body: "{not json" }),
+      {},
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({
+      error: { code: "invalid_json", message: expect.any(String) },
     });
   });
 

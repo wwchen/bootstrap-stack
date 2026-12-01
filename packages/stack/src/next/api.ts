@@ -7,7 +7,9 @@ import { isJsonRequest, isMutation, isSameOrigin } from "../http/guards.ts";
  * The shell every API route runs in: session, admin check, the request guards, the handler, and
  * the envelope for whatever it throws. Written once so route files cannot drift on it.
  *
- * Every failure answers `{ error: { code, message } }`. An unexpected error becomes a 500 with a
+ * Every failure answers `{ error: { code, message } }`. A failed zod parse is a 422
+ * `invalid_input` whose `details` list each issue's path and message (never the input's values); a
+ * body that is not JSON is a 400 `invalid_json`. Any other unexpected error becomes a 500 with a
  * fixed message: what was thrown is logged for the operator and never sent to the caller.
  *
  * `CRON_SECRET` and `HEALTH_TOKEN` are never read here. This wrapper accepts a session and nothing
@@ -55,8 +57,22 @@ export function requirePathId(value: string): string {
   return value;
 }
 
-export function apiError(status: number, code: string, message: string): Response {
-  return Response.json({ error: { code, message } }, { status });
+export function apiError(
+  status: number,
+  code: string,
+  message: string,
+  details?: { path: string; message: string }[],
+): Response {
+  return Response.json({ error: { code, message, ...(details ? { details } : {}) } }, { status });
+}
+
+/** A zod parse failure, by class or by shape: the app's zod may be another copy of the package. */
+function zodIssues(error: unknown): z.core.$ZodIssue[] | undefined {
+  if (error instanceof z.ZodError) return error.issues;
+  const candidate = error as { name?: unknown; issues?: unknown } | null;
+  return candidate?.name === "ZodError" && Array.isArray(candidate.issues)
+    ? (candidate.issues as z.core.$ZodIssue[])
+    : undefined;
 }
 
 export type ApiHandlerOptions = {
@@ -90,6 +106,19 @@ export function apiHandler<C = unknown>(
       return await fn(req, ctx, session);
     } catch (error) {
       if (error instanceof ApiError) return apiError(error.status, error.code, error.message);
+      const issues = zodIssues(error);
+      if (issues) {
+        return apiError(
+          422,
+          "invalid_input",
+          "The request is not valid.",
+          issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
+        );
+      }
+      // `req.json()` on a body that is not JSON.
+      if (error instanceof SyntaxError) {
+        return apiError(400, "invalid_json", "Send a valid JSON body.");
+      }
       console.error(`[api] ${opts.label} failed`, error);
       return apiError(500, "internal_error", "Something went wrong.");
     }

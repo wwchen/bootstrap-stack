@@ -103,7 +103,7 @@ export async function migrate(cli: Cli, env: Env): Promise<number> {
  * `.env`: the connection strings and production's host come from the Neon CLI on every run.
  *
  * Steps aside, and runs the command untouched, when something else already says where the database
- * is: DATABASE_URL in the environment (Vercel, an e2e run, the offline PGlite fallback), ENV_FILE
+ * is: DATABASE_URL in the environment (Vercel, an e2e run, a local Postgres), ENV_FILE
  * (a deliberate production command). A `.env` never decides: what this sets wins over it, in Next
  * and in `loadEnvFile` alike.
  */

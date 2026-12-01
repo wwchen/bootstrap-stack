@@ -34,8 +34,8 @@ the shared code, configs and CLI.
 fixture data. `stack with-neon` reads the branch's connection strings on every run and refuses the
 production database. Check the `[neon] <branch>` line it prints before running a database command.
 
-**One connection on PGlite.** The tests, and the offline fallback, run on PGlite: a single backend.
-A script run while another process holds that connection is refused; stop the other process first.
+**One connection on PGlite.** The tests run on PGlite: a single backend. A script run while another
+process holds that connection is refused; stop the other process first.
 
 ## Code rules
 
@@ -44,8 +44,9 @@ A script run while another process holds that connection is refused; stop the ot
    it is forbidden, because those files also run as plain Node.
 2. Server components by default. `"use client"` only for state, effects or event handlers, on the
    smallest leaf. Never on a layout.
-3. Validate at the edge: every route handler parses its body with zod before any logic, and answers
-   422 with a `details` array on failure.
+3. Validate at the edge: every route handler parses its body with zod (`schema.parse`) before any
+   logic. `apiHandler` answers a failed parse with 422 `invalid_input` and a `details` array, and a
+   body that is not JSON with 400 `invalid_json`.
 4. Authorization is server-side on every request. A hidden button is not a permission. Another
    user's row answers 404, never 403.
 5. 300 lines is the component ceiling. Past that, split by responsibility.
