@@ -214,6 +214,10 @@ const connections = createConnections({
   half-built branch never holds production data under the name everything is cut from. A `seed` with
   child branches is refused up front, listing them (Neon cannot delete a parent); the command never
   deletes dev or preview branches.
+  *Changed during build (ruling R28):* however `seed-next` was created (schema-only or a full copy),
+  every non-system schema on it is dropped (`public`, drizzle's journal, `neon_auth`; Postgres's own
+  and the Data API's `auth`/`pgrst` stay), `public` is recreated and the migrations run from
+  nothing, so `seed` is exactly the migrations plus `db/seed.ts`.
 - Previews get one branch each, parented on `seed`. If the Neon↔Vercel integration can't use a
   non-default parent, `stack vercel-build` creates/reset the preview branch from `seed` itself via
   the Neon API (builder verifies which).
