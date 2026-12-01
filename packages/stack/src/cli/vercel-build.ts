@@ -3,7 +3,7 @@
 //
 // - Preview: migrates the one shared `preview` branch (see `stack neon reset-preview`), which lacks
 //   this PR's new migrations. Refuses if any of its database URLs turns out to be production.
-// - Production: migrates `production`, then builds. A failed migration fails the build, so the new
+// - Production: migrates production's database, then builds. A failed migration fails the build, so the new
 //   code never goes live on a schema it was not built for. The old deployment keeps serving while
 //   this runs, which is why every migration must be expand-then-contract.
 // - Anything else (a local run): only builds.

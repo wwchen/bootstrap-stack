@@ -14,7 +14,10 @@ cp .env.example .env     # fill in names listed there; never commit .env
 
 ## 2. Neon: project, `seed` branch, shared `preview` branch
 
-1. Create a Neon project for the app. Production lives on its default branch.
+1. Create a Neon project for the app. Production lives on its default branch, whatever it is
+   named (Neon calls a new project's `main`): every `stack` command that means production (the
+   parent of `seed`, the host `with-neon` and `dev-setup` refuse) finds it by Neon's default flag,
+   never by name.
 2. Set `NEON_PROJECT_ID` in your shell, and `PRODUCTION_DATABASE_HOST` (production's direct host,
    without `-pooler`) so local tooling and `stack vercel-build` can refuse it.
 3. `pnpm db:seed` (`stack neon seed`) builds the **`seed` branch**. Dev and preview branches are cut
@@ -90,7 +93,8 @@ Protection), so previews are not publicly reachable.
 Sign-in never creates users, so production's first admin is added from your machine, on purpose:
 
 ```sh
-printf 'DATABASE_URL=%s\n' "$(neon connection-string production --project-id "$NEON_PROJECT_ID")" > .env.production-admin
+# With no branch named, `neon connection-string` uses the default branch: production.
+printf 'DATABASE_URL=%s\n' "$(neon connection-string --project-id "$NEON_PROJECT_ID")" > .env.production-admin
 ENV_FILE=.env.production-admin pnpm exec stack user:create you@example.com --admin
 rm .env.production-admin
 ```

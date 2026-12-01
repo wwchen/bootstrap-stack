@@ -25,6 +25,19 @@ describe("stack with-neon", () => {
     expect(run?.options?.env?.DATABASE_URL).not.toContain("production");
   });
 
+  it("takes production's host from the default branch, whatever it is named", async () => {
+    const t = fakeCli({ branches: ["main", "dev/wc"], defaultBranch: "main" });
+    expect(await runCli(["with-neon", "pnpm", "dev"], t.deps)).toBe(0);
+    expect(t.calls.at(-1)?.options?.env?.PRODUCTION_DATABASE_HOST).toBe(hostOf("main", false));
+  });
+
+  it("refuses a default branch named main", async () => {
+    const t = fakeCli({ defaultBranch: "main", env: { NEON_DEV_BRANCH: "main" } });
+    expect(await runCli(["with-neon", "echo"], t.deps)).not.toBe(0);
+    expect(t.err.join("\n")).toContain("main is production");
+    expect(t.calls.some((c) => c.command === "echo")).toBe(false);
+  });
+
   it("refuses a branch that is the default", async () => {
     const t = fakeCli({ env: { NEON_DEV_BRANCH: "production" } });
     expect(await runCli(["with-neon", "echo"], t.deps)).not.toBe(0);
@@ -85,6 +98,12 @@ describe("stack dev-setup", () => {
     expect(t.err.join("\n")).toContain("stack neon seed");
   });
 
+  it("arms the guard with the default branch's host when it is named main", async () => {
+    const t = fakeCli({ branches: ["main", "seed"], defaultBranch: "main" });
+    expect(await runCli(["dev-setup"], t.deps)).toBe(0);
+    expect(t.calls.at(-1)?.options?.env?.PRODUCTION_DATABASE_HOST).toBe(hostOf("main", false));
+  });
+
   it("refuses to use production as the dev branch", async () => {
     const t = fakeCli({ branches: ["production", "seed"], env: { NEON_DEV_BRANCH: "production" } });
     expect(await runCli(["dev-setup"], t.deps)).not.toBe(0);
@@ -120,6 +139,21 @@ describe("stack neon seed", () => {
     expect(t.deps.env.DATABASE_URL).toContain(hostOf("seed-next", true));
     expect(seeded).toEqual(["the-db"]);
     expect(names(t)).toEqual(["production", "seed"]);
+  });
+
+  // Neon names a new project's default branch `main`; production is the default, not a name.
+  it("seeds from the default branch when it is named main", async () => {
+    const t = fakeCli({ branches: ["main"], defaultBranch: "main" });
+    const seeded: unknown[] = [];
+    seedDeps(t, seeded);
+    expect(await runCli(["neon", "seed"], t.deps)).toBe(0);
+    const create = neonCalls(t.calls).find((a) => a[1] === "create");
+    expect(create).toEqual(
+      expect.arrayContaining(["--name", "seed-next", "--parent", "main", "--schema-only"]),
+    );
+    expect(t.deps.env.PRODUCTION_DATABASE_HOST).toBe(hostOf("main", false));
+    expect(seeded).toEqual(["the-db"]);
+    expect(names(t)).toEqual(["main", "seed"]);
   });
 
   it("replaces an existing seed that has no children", async () => {
@@ -288,6 +322,29 @@ describe("stack neon seed", () => {
     expect(t.statements).toEqual([]);
     expect(migrated(t)).toBe(false);
     expect(names(t)).toEqual(["production"]);
+  });
+
+  it("refuses a new branch that resolves to the endpoint of a default branch named main", async () => {
+    const t = fakeCli({
+      branches: ["main"],
+      defaultBranch: "main",
+      failSchemaOnly: true,
+      asProduction: ["seed-next"],
+    });
+    seedDeps(t);
+    expect(await runCli(["neon", "seed"], t.deps)).not.toBe(0);
+    expect(t.err.join("\n")).toContain(hostOf("main", false));
+    expect(t.statements).toEqual([]);
+    expect(migrated(t)).toBe(false);
+    expect(names(t)).toEqual(["main"]);
+  });
+
+  it("refuses a project with no default branch, creating nothing", async () => {
+    const t = fakeCli({ branches: ["seed"], defaultBranch: "none" });
+    seedDeps(t);
+    expect(await runCli(["neon", "seed"], t.deps)).not.toBe(0);
+    expect(t.err.join("\n")).toContain("default branch");
+    expect(neonCalls(t.calls).map((a) => a[1])).toEqual(["list"]);
   });
 
   it("fails when no branch can be created", async () => {

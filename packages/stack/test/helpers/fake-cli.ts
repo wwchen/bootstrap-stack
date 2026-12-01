@@ -27,12 +27,15 @@ export function fakeCli(
     schemas?: Record<string, string[]>;
     /** Branches whose connection strings the fake answers with production's endpoint. */
     asProduction?: string[];
+    /** The project's default branch, production; Neon names it `main` on a new project. */
+    defaultBranch?: string;
   } = {},
 ) {
-  const branches: Branch[] = (opts.branches ?? ["production"]).map((name, i) => ({
+  const defaultBranch = opts.defaultBranch ?? "production";
+  const branches: Branch[] = (opts.branches ?? [defaultBranch]).map((name, i) => ({
     id: `br-${i}`,
     name,
-    default: name === "production",
+    default: name === defaultBranch,
   }));
   for (const b of branches) {
     const parent = branches.find((p) => p.name === opts.parents?.[b.name]);
@@ -101,7 +104,7 @@ export function fakeCli(
         const ref = args[1] as string;
         const name = branches.find((b) => b.id === ref || b.name === ref)?.name ?? ref;
         if (opts.asProduction?.includes(name)) {
-          return { stdout: `${urlOf("production", args.includes("--pooled"))}\n`, code: 0 };
+          return { stdout: `${urlOf(defaultBranch, args.includes("--pooled"))}\n`, code: 0 };
         }
         return { stdout: `${urlOf(name, args.includes("--pooled"))}\n`, code: 0 };
       }

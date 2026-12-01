@@ -5,13 +5,13 @@
 //
 // Runs before any database is set, so it reads its own `deps.env`, never the app's validated env.
 //
-// The branch tree: `production` -> `seed` (the app's migrations and seed rows, no production data)
+// The branch tree: production -> `seed` (the app's migrations and seed rows, no production data)
 // -> `dev/<user>` for each developer and one shared `preview`. Nothing local or preview is ever
-// cut from production, so production's data never leaves it.
+// cut from production, so production's data never leaves it. Production is the project's default
+// branch, whatever it is named (Neon calls a new project's `main`): `defaultBranch`.
 import { endpointOf } from "../db/index.ts";
 import { type Cli, CliError, type Env, importApp, loadAppEnv } from "./context.ts";
 
-export const PRODUCTION = "production";
 export const SEED = "seed";
 export const PREVIEW = "preview";
 
@@ -50,22 +50,43 @@ async function neonJson<T>(cli: Cli, args: string[]): Promise<T> {
   return JSON.parse(await neonOk(cli, [...args, "--output", "json"])) as T;
 }
 
+const listBranches = (cli: Cli): Promise<Branch[]> => neonJson<Branch[]>(cli, ["branches", "list"]);
+
 export async function findBranch(cli: Cli, name: string): Promise<Branch | undefined> {
-  return (await neonJson<Branch[]>(cli, ["branches", "list"])).find((b) => b.name === name);
+  return (await listBranches(cli)).find((b) => b.name === name);
 }
 
-/** What `.env` used to carry for local work. */
-export async function branchEnv(cli: Cli, branch: string): Promise<Record<string, string>> {
-  const [pooled, direct, production] = await Promise.all([
+/** Production: the project's default branch (Neon's `default` flag), not a branch name. */
+export function defaultBranch(branches: Branch[]): Branch {
+  const production = branches.find((b) => b.default);
+  if (!production) {
+    throw new CliError(
+      "the Neon project has no default branch, so there is no production to tell apart; set one in the Neon console.",
+    );
+  }
+  return production;
+}
+
+/**
+ * What `.env` used to carry for local work: `branch`'s URLs, and the host of production (the
+ * default branch; `production` when the caller already has it, else listed).
+ */
+export async function branchEnv(
+  cli: Cli,
+  branch: string,
+  production?: Branch,
+): Promise<Record<string, string>> {
+  const productionId = (production ?? defaultBranch(await listBranches(cli))).id;
+  const [pooled, direct, productionUrl] = await Promise.all([
     neonOk(cli, ["connection-string", branch, "--pooled"]),
     neonOk(cli, ["connection-string", branch]),
-    neonOk(cli, ["connection-string", PRODUCTION]),
+    neonOk(cli, ["connection-string", productionId]),
   ]);
   return {
     DATABASE_URL: pooled,
     DATABASE_URL_UNPOOLED: direct,
     // Keeps assertDevDatabase armed: it refuses this host and allows the dev branch.
-    PRODUCTION_DATABASE_HOST: new URL(production).hostname,
+    PRODUCTION_DATABASE_HOST: new URL(productionUrl).hostname,
   };
 }
 
@@ -127,7 +148,7 @@ export async function devBranchEnv(cli: Cli): Promise<Record<string, string>> {
   if (!branch) {
     throw new CliError(`no branch ${name} yet; run \`stack dev-setup\` once.`);
   }
-  if (branch.default || name === PRODUCTION) {
+  if (branch.default) {
     throw new CliError(
       `${name} is production; production commands use ENV_FILE=.env.neon, not with-neon.`,
     );
@@ -147,7 +168,7 @@ export async function devBranchEnv(cli: Cli): Promise<Record<string, string>> {
 export async function devSetup(cli: Cli): Promise<number> {
   const name = devBranchName(cli);
   let branch = await findBranch(cli, name);
-  if (branch?.default || name === PRODUCTION || name === SEED) {
+  if (branch?.default || name === SEED) {
     throw new CliError(`${name} is not a dev branch; set NEON_DEV_BRANCH to a dev branch.`);
   }
   if (branch) {
@@ -202,8 +223,8 @@ export async function emptyDatabase(
 
 /**
  * `stack neon seed` — (re)creates the `seed` branch: exactly the app's migrations plus its seed
- * rows, and none of production's data. Tries Neon's `--schema-only` branch (a normal branch where
- * that is unsupported), empties it of every non-system schema either way (`emptyDatabase`), migrates
+ * rows, and none of production's data. Cuts it from production (the project's default branch) as
+ * Neon's `--schema-only` branch (a normal branch where that is unsupported), empties it of every non-system schema either way (`emptyDatabase`), migrates
  * it from nothing and runs the app's `db/seed.ts`: `export default async function seed(db)`.
  *
  * The new seed is built as `seed-next` and takes the name `seed` only once it is clean, so a
@@ -214,7 +235,8 @@ export async function emptyDatabase(
  */
 export async function neonSeed(cli: Cli): Promise<number> {
   projectId(cli.env);
-  const branches = await neonJson<Branch[]>(cli, ["branches", "list"]);
+  const branches = await listBranches(cli);
+  const production = defaultBranch(branches);
   const old = branches.find((b) => b.name === SEED);
   const children = old ? branches.filter((b) => b.parent_id === old.id) : [];
   if (children.length > 0) {
@@ -228,10 +250,10 @@ export async function neonSeed(cli: Cli): Promise<number> {
   const stale = branches.find((b) => b.name === SEED_NEXT);
   if (stale) await neonOk(cli, ["branches", "delete", stale.id]);
 
-  let next = await createBranch(cli, SEED_NEXT, PRODUCTION, ["--schema-only"]);
+  let next = await createBranch(cli, SEED_NEXT, production.name, ["--schema-only"]);
   const schemaOnly = next !== undefined;
-  next ??= await createBranch(cli, SEED_NEXT, PRODUCTION);
-  if (!next) throw new CliError(`could not create the ${SEED} branch from ${PRODUCTION}.`);
+  next ??= await createBranch(cli, SEED_NEXT, production.name);
+  if (!next) throw new CliError(`could not create the ${SEED} branch from ${production.name}.`);
 
   try {
     cli.log(
@@ -239,7 +261,7 @@ export async function neonSeed(cli: Cli): Promise<number> {
         ? `[seed] built ${SEED_NEXT} (schema only)`
         : `[seed] built ${SEED_NEXT}; --schema-only is unsupported here, so it is a full copy`,
     );
-    const env = await branchEnv(cli, next.id);
+    const env = await branchEnv(cli, next.id, production);
     const direct = env.DATABASE_URL_UNPOOLED as string;
     // The destructive step below must be pointed at the new branch, never at production.
     if (endpointOf(direct) === endpointOf(env.PRODUCTION_DATABASE_HOST as string)) {
