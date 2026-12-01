@@ -164,6 +164,7 @@ describe("stack neon seed", () => {
       expect.stringContaining("FROM pg_class"),
       "SELECT nspname FROM pg_namespace",
       'DROP SCHEMA "public", "drizzle" CASCADE',
+      "SELECT lo_unlink(oid) FROM pg_largeobject_metadata",
       "CREATE SCHEMA public",
       "GRANT USAGE ON SCHEMA public TO PUBLIC",
     ]);
@@ -222,7 +223,7 @@ describe("stack neon seed", () => {
     expect(creates).toHaveLength(2);
     expect(creates[1]).not.toContain("--schema-only");
     expect(t.statements[2]).toBe('DROP SCHEMA "public", "drizzle" CASCADE');
-    expect(t.sqlUrls).toHaveLength(5);
+    expect(t.sqlUrls).toHaveLength(6);
     for (const url of t.sqlUrls) expect(url).toContain(hostOf("seed-next", false));
     expect(names(t)).toEqual(["production", "seed"]);
   });

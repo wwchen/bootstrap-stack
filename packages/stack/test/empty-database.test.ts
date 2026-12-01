@@ -48,6 +48,23 @@ describe("emptyDatabase", () => {
     expect(journal[0]?.n).toBe(1);
   });
 
+  // Large objects belong to the database, not to any schema: DROP SCHEMA leaves them, and a full
+  // copy of production carries production's.
+  it("unlinks every large object", async () => {
+    const t = await startTestDatabase({ schema, migrationsFolder });
+    stops.push(t.stop);
+    const run = async (statement: string) =>
+      (await t.db.execute(sql.raw(statement))).rows as Record<string, unknown>[];
+    await run("SELECT lo_from_bytea(0, 'a friend''s scanned card'::bytea)");
+    await run("SELECT lo_from_bytea(0, 'another'::bytea)");
+    const count = async () =>
+      (await run("SELECT count(*)::int AS n FROM pg_largeobject_metadata"))[0]?.n;
+    expect(await count()).toBe(2);
+
+    await emptyDatabase(run);
+    expect(await count()).toBe(0);
+  });
+
   // `auth` and `pgrst` are kept by name, as Neon's. An app's own table in one would carry
   // production's rows into the seed, so a relation there stops it before anything is dropped.
   it.each([

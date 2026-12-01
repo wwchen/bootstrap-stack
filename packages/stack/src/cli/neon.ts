@@ -228,7 +228,8 @@ const quoteLiteral = (value: string) => `'${value.replaceAll("'", "''")}'`;
  * everything in them — tables, rows, drizzle's journal, Neon Auth's users. Then the migrations
  * run from nothing, as on a new database. A schema-only branch needs this as much as a full copy:
  * it keeps drizzle's journal *table* but not its rows, so migrate would re-run 0000 into tables
- * that already exist.
+ * that already exist. Large objects belong to the database rather than to a schema, so no drop
+ * removes them: every one is unlinked too.
  *
  * Neon's schemas are kept by name, so first it checks they hold what Neon puts there: functions and
  * settings, no rows. A table, partitioned table, materialized view or sequence in one (an app's
@@ -253,6 +254,7 @@ export async function emptyDatabase(
   const rows = await sql("SELECT nspname FROM pg_namespace");
   const dropped = rows.map((r) => String(r.nspname)).filter((name) => !isKept(name));
   if (dropped.length > 0) await sql(`DROP SCHEMA ${dropped.map(quoteIdent).join(", ")} CASCADE`);
+  await sql("SELECT lo_unlink(oid) FROM pg_largeobject_metadata");
   await sql("CREATE SCHEMA public");
   await sql("GRANT USAGE ON SCHEMA public TO PUBLIC");
   return dropped;

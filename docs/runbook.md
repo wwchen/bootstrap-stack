@@ -25,8 +25,9 @@ cp .env.example .env     # fill in names listed there; never commit .env
    - It builds the new seed as `seed-next` (a schema-only branch of production when Neon supports
      it, else a normal branch) and empties it: every schema except Postgres's own and the Data
      API's `auth`/`pgrst` is dropped with everything in it (`public`, drizzle's journal, Neon Auth's
-     `neon_auth` users). Then it migrates from nothing, runs the app's `db/seed.ts`, and only then
-     swaps `seed-next` in for `seed`. So `seed` is exactly the migrations plus the fixtures.
+     `neon_auth` users), and every large object is unlinked. Then it migrates from nothing, runs
+     the app's `db/seed.ts`, and only then swaps `seed-next` in for `seed`. So `seed` is exactly
+     the migrations plus the fixtures.
    - `auth` and `pgrst` are kept by name, so it refuses if either holds a table, sequence or
      materialized view: keep the app's own tables out of those two schemas.
    - On any failure before the swap, `seed-next` is deleted, so a half-built branch never holds
