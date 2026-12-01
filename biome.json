@@ -17,6 +17,7 @@
       "!.venv",
       "!docs",
       "!**/test/fixtures/drizzle",
+      "!**/test/fixtures/consumer",
       "!**/test/fixtures/user-table/drizzle"
     ]
   },
