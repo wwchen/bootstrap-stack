@@ -17,6 +17,7 @@ describe("toolchain", () => {
 
   it("pinned and peer dependencies match the spec exactly", () => {
     expect(stackPkg.dependencies).toEqual({
+      "@vercel/functions": "3.9.10",
       "better-auth": "1.7.6",
       pg: "8.23.1",
       zod: "4.6.7",
