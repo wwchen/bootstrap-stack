@@ -50,7 +50,7 @@ describe("stackVitestConfig", () => {
   it("merges overrides instead of replacing setupFiles, env and include", () => {
     const base = stackVitestConfig().test;
     const { test, resolve } = stackVitestConfig({
-      resolve: { alias: { "@": "/app/src" } },
+      resolve: { alias: { "~": "/app/src" } },
       test: {
         setupFiles: ["tests/setup.ts"],
         env: { EXTRA: "1", TZ: "Europe/Paris" },
@@ -66,7 +66,22 @@ describe("stackVitestConfig", () => {
     });
     expect(test?.include).toEqual([...(base?.include ?? []), "custom/**/*.test.ts"]);
     expect(test?.testTimeout).toBe(5000);
-    expect(resolve?.alias).toEqual({ "@": "/app/src" });
+    expect(resolve?.alias).toMatchObject({ "~": "/app/src" });
+  });
+
+  it("aliases @ to <root>/src, defaulting to the working directory", () => {
+    expect(stackVitestConfig({}, { root: "/app" }).resolve?.alias).toEqual({ "@": "/app/src" });
+    expect(stackVitestConfig().resolve?.alias).toEqual({ "@": `${process.cwd()}/src` });
+  });
+
+  it("merges an override alias with the @ alias", () => {
+    const { resolve } = stackVitestConfig(
+      { resolve: { alias: { "~": "/x", "@": "/custom" } } },
+      { root: "/app" },
+    );
+    expect(resolve?.alias).toEqual({ "~": "/x", "@": "/custom" });
+    const merged = stackVitestConfig({ resolve: { alias: { "~": "/x" } } }, { root: "/app" });
+    expect(merged.resolve?.alias).toEqual({ "@": "/app/src", "~": "/x" });
   });
 
   it("accepts a single-string setupFiles override", () => {

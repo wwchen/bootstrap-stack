@@ -1,3 +1,4 @@
+import { resolve as resolvePath } from "node:path";
 import type { ViteUserConfig as UserConfig } from "vitest/config";
 
 type TestOptions = NonNullable<UserConfig["test"]>;
@@ -8,12 +9,27 @@ const toArray = (value: string | string[] | undefined): string[] =>
 // Vitest settings shared by every app, ported from cc-rewards-tracker's vitest.config.ts.
 // `overrides` is merged, not substituted: an app's `setupFiles`, `include`, `exclude` and `env`
 // are added to the preset's, and any other key the app sets wins.
-export function stackVitestConfig(overrides: UserConfig = {}): UserConfig {
-  const { test: appTest = {}, ...appRest } = overrides;
+export function stackVitestConfig(
+  overrides: UserConfig = {},
+  options: { root?: string } = {},
+): UserConfig {
+  const { test: appTest = {}, resolve: appResolve, ...appRest } = overrides;
+  const { root = process.cwd() } = options;
+  const alias = { "@": resolvePath(root, "src") };
+  const appAlias = appResolve?.alias;
   const { setupFiles, include, exclude, env, ...appTestRest } = appTest as TestOptions;
 
   return {
     ...appRest,
+    resolve: {
+      ...appResolve,
+      // The `@/` alias exists for app and test code, matching `paths` in tsconfig.next.json.
+      // Worker, lib, db, server and script modules use relative `.ts` specifiers instead.
+      // `root` is the consuming project (default: the working directory Vitest runs from).
+      alias: Array.isArray(appAlias)
+        ? [{ find: "@", replacement: alias["@"] }, ...appAlias]
+        : { ...alias, ...appAlias },
+    },
     test: {
       environment: "node",
       globals: false,
