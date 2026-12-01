@@ -12,7 +12,7 @@ import {
   startAuth,
 } from "./helpers/auth.ts";
 import { GOOGLE } from "./helpers/google.ts";
-import { inServerAction, thrownBy } from "./helpers/next-request.ts";
+import { inServerAction, thrownBy } from "../src/testing/next.ts";
 
 /**
  * `createAuth` over the Better Auth provider and a throwaway database, with the sign-in functions

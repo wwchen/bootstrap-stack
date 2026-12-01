@@ -1,3 +1,6 @@
+// `@wwchen/stack/testing/next`: test helpers, for a stack app's tests and the package's own. Not
+// for app code. Built on Next's internals, which move with the exact `next` the stack pins, so they
+// ship here and an app takes a fix with the stack rather than keeping a copy.
 import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external.js";
 import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external.js";
 import { createRequestStoreForAPI } from "next/dist/server/async-storage/request-store.js";

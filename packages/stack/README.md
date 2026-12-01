@@ -23,6 +23,7 @@ Requires Node 24. The peer dependencies are exact pins: `next`, `react`, `react-
 | `@wwchen/stack/next` | `withStack(appConfig)` for `next.config.ts`, `apiHandler`, `cronRoute` and `healthRoute` |
 | `@wwchen/stack/ui`, `/ui/icons`, `/ui/globals.css`, `/ui/app.css` | lew-ds wiring, theme cookie, icon sprite and its usage check, and the CSS partials |
 | `@wwchen/stack/configs/tsconfig.next.json`, `/configs/biome.json`, `/configs/vitest` | shared tool configs, consumed with `extends` or an import |
+| `@wwchen/stack/testing/next` | tests only: `inServerAction` runs a function in a real Next server-action scope, `thrownBy` reads a `redirect()`/`notFound()` |
 
 Sign-in never creates users: every user is added first (`stack user:create`), has an email, and the
 email is unique, trimmed and lower-cased.

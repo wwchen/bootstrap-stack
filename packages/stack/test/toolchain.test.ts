@@ -39,6 +39,23 @@ describe("toolchain", () => {
     }
   });
 
+  // Built on Next's internals, which move with the pinned `next`: shipped in the package so an
+  // app's tests take the fix with the stack, never as a scaffold-once copy in the app.
+  it("the Next request-scope test helper is a package export, not a template file", async () => {
+    expect(stackPkg.exports["./testing/next"]).toEqual({
+      types: "./dist/testing/next.d.ts",
+      default: "./dist/testing/next.js",
+    });
+    const helper = await import("../src/testing/next.ts");
+    expect(typeof helper.inServerAction).toBe("function");
+    expect(typeof helper.thrownBy).toBe("function");
+    const template = fileURLToPath(new URL("template/tests/helpers/next-request.ts", repoRoot));
+    expect(() => readFileSync(template)).toThrow();
+    expect(read("template/tests/integration/routes.test.ts.jinja")).toContain(
+      'from "@wwchen/stack/testing/next"',
+    );
+  });
+
   // `next` has no exports map, so plain Node (the `stack` CLI loading an app's src/lib/auth.ts)
   // resolves `next/headers.js` but not `next/headers`. Bundlers accept both.
   it("package source imports next subpaths by file", () => {

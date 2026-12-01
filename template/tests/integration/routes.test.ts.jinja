@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { startTestDatabase, type TestDatabase } from "@wwchen/stack/db/testing";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as schema from "@/db/schema";
-import { inServerAction, thrownBy } from "../helpers/next-request.ts";
+import { inServerAction, thrownBy } from "@wwchen/stack/testing/next";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const stackBin = join(root, "node_modules", "@wwchen", "stack", "dist", "cli", "index.js");

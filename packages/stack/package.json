@@ -77,6 +77,10 @@
       "types": "./dist/configs/vitest.d.ts",
       "default": "./dist/configs/vitest.js"
     },
+    "./testing/next": {
+      "types": "./dist/testing/next.d.ts",
+      "default": "./dist/testing/next.js"
+    },
     "./blocks/*": "./blocks/*"
   },
   "scripts": {
