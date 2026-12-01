@@ -39,16 +39,47 @@ describe("workflows", () => {
     expect(text).toMatch(/stack sync-blocks --check/);
   });
 
-  it("the template's renovate.json groups the stack with its workflow ref", () => {
+  // R30: one PR per stack release, made by copier-update. Renovate moving any of these on its
+  // own would put the package, the workflow and the template on different versions.
+  it("the template's renovate.json leaves the stack, its peers and stack-owned workflows alone", () => {
     const renovate = JSON.parse(read("template/renovate.json"));
-    const rule = renovate.packageRules.find(
-      (r: { groupName: string }) => r.groupName === "@wwchen/stack",
+    expect(renovate.customManagers ?? []).toEqual([]);
+    const peers = Object.keys(JSON.parse(read("packages/stack/package.json")).peerDependencies);
+    const off = renovate.packageRules.filter((r: { enabled?: boolean }) => r.enabled === false);
+    const names = off.flatMap((r: { matchPackageNames?: string[] }) => r.matchPackageNames ?? []);
+    expect(names).toEqual(expect.arrayContaining(["@wwchen/stack", ...peers]));
+    const files = off.flatMap((r: { matchFileNames?: string[] }) => r.matchFileNames ?? []);
+    expect(files).toEqual(
+      expect.arrayContaining([".github/workflows/ci.yml", ".github/workflows/copier-update.yml"]),
     );
-    expect(rule.matchPackageNames).toContain("@wwchen/stack");
-    const manager = renovate.customManagers[0];
-    expect(manager.depNameTemplate).toBe("@wwchen/stack");
-    expect(manager.matchStrings[0]).toContain("wwchen/bootstrap-stack");
-    expect(manager.matchStrings[0]).toContain("app-ci");
+  });
+
+  it("copier-update does the whole upgrade, in order, and pushes with the bot token", () => {
+    const text = read("template/.github/workflows/copier-update.yml");
+    const at = (needle: string) => {
+      const i = text.indexOf(needle);
+      expect(i, needle).toBeGreaterThan(-1);
+      return i;
+    };
+    const steps = [
+      'pkg.dependencies["@wwchen/stack"] = version',
+      "app-ci\\.yml@)v",
+      "pnpm install --no-frozen-lockfile",
+      "copier update --trust --defaults --vcs-ref",
+      "pnpm exec stack sync-blocks",
+      "gh pr create",
+    ].map(at);
+    expect(steps).toEqual([...steps].sort((a, b) => a - b));
+    const checkout = text.slice(at("actions/checkout@"), at("actions/setup-node@"));
+    expect(checkout).toMatch(/token: \$\{\{ secrets\.STACK_BOT_TOKEN \|\| github\.token \}\}/);
+  });
+
+  it("copier-update flags Copier conflicts: a draft PR and a failed run", () => {
+    const text = read("template/.github/workflows/copier-update.yml");
+    expect(text).toContain("git ls-files '*.rej'");
+    expect(text).toContain("git grep -l -e '^<<<<<<< '");
+    expect(text).toContain("create+=(--draft)");
+    expect(text).toMatch(/Copier left conflicts in:[\s\S]*exit 1/);
   });
 
   it("release-please keeps one version for the package, template and workflows", () => {

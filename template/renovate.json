@@ -2,22 +2,9 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
   "rangeStrategy": "pin",
-  "customManagers": [
-    {
-      "description": "The shared CI workflow is pinned to the release tag that matches @wwchen/stack.",
-      "customType": "regex",
-      "managerFilePatterns": ["/^\\.github/workflows/ci\\.yml$/"],
-      "matchStrings": [
-        "uses: wwchen/bootstrap-stack/\\.github/workflows/app-ci\\.yml@v(?<currentValue>\\d+\\.\\d+\\.\\d+)"
-      ],
-      "depNameTemplate": "@wwchen/stack",
-      "datasourceTemplate": "npm"
-    }
-  ],
   "packageRules": [
     {
-      "description": "The stack, its peers and its workflow move together, in one PR.",
-      "groupName": "@wwchen/stack",
+      "description": "A stack release arrives as one copier-update PR (package, peers, workflow ref, template files); Renovate moving any of them alone would split the versions.",
       "matchPackageNames": [
         "@wwchen/stack",
         "next",
@@ -26,8 +13,16 @@
         "drizzle-orm",
         "@lew-ds/lds",
         "@lew-ds/lds-react",
-        "@lew-ds/open-icons"
-      ]
+        "@lew-ds/open-icons",
+        "@electric-sql/pglite",
+        "@electric-sql/pglite-socket"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Stack-owned workflows: copier update rewrites them, action SHAs included.",
+      "matchFileNames": [".github/workflows/ci.yml", ".github/workflows/copier-update.yml"],
+      "enabled": false
     }
   ]
 }

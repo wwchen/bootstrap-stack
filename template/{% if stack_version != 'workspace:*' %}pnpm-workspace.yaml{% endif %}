@@ -9,7 +9,10 @@ allowBuilds:
   core-js: false
   sharp: false
   unrs-resolver: false
+# pnpm holds back a version for a day after it is published (minimumReleaseAge). The stack is
+# exempt so the copier-update PR can install a release on the day it ships.
 minimumReleaseAgeExclude:
+  - "@wwchen/stack"
   - "@lew-ds/lds-react@2.0.0"
   - "@lew-ds/lds@1.2.0"
   - "@lew-ds/open-icons@1.1.0"

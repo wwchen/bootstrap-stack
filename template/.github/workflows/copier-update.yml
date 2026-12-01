@@ -1,18 +1,31 @@
 # Owned by @wwchen/stack: `copier update` rewrites this file.
 #
-# Weekly: brings this app's template files up to the template release that matches the
-# @wwchen/stack version in package.json, refreshes the stack blocks, and opens a PR when anything
-# changed. Merge the Renovate PR that bumps the package first; this then follows it.
+# One PR per stack release, the whole upgrade in it (docs/upgrading.md in bootstrap-stack): weekly,
+# or by hand from the Actions tab, it takes this app to the latest @wwchen/stack release (or the
+# `version` given), in this order:
+#   1. sets @wwchen/stack in package.json to that exact version, and the stack's peers (next, react,
+#      drizzle-orm, the lew-ds packages) to the exact versions it names;
+#   2. points .github/workflows/ci.yml at the matching `app-ci.yml@vX.Y.Z`;
+#   3. `pnpm install`;
+#   4. `copier update --vcs-ref vX.Y.Z` (the template files of that release);
+#   5. `stack sync-blocks`, then commits and opens `stack/vX.Y.Z`.
+# Renovate leaves @wwchen/stack, its peers and this file alone, so CI on the PR sees package,
+# workflow and template at one version. A PR with Copier conflicts (`.rej` files or conflict
+# markers) is opened as a draft and this run fails, so a person resolves it.
 #
-# PRs opened with the default GITHUB_TOKEN do not trigger CI. Set the STACK_BOT_TOKEN secret (a
-# GitHub App or fine-grained token with contents and pull-requests write) so they do; without it,
-# re-run CI on the PR by hand.
+# PRs opened with the default GITHUB_TOKEN do not trigger CI, and a push with it cannot change
+# workflow files. Set the STACK_BOT_TOKEN secret (a GitHub App or fine-grained token with contents,
+# pull-requests and workflows write) so both work; without it, re-run CI on the PR by hand.
 name: copier-update
 
 on:
   schedule:
     - cron: "0 6 * * 1"
   workflow_dispatch:
+    inputs:
+      version:
+        description: "The @wwchen/stack version to move to (default: the latest release)"
+        required: false
 
 permissions:
   contents: write
@@ -26,6 +39,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          # The push below uses this token: the bot's, so the PR runs CI and may touch workflows.
+          token: ${{ secrets.STACK_BOT_TOKEN || github.token }}
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -36,29 +51,82 @@ jobs:
 
       - run: pipx install copier==9.19.1
 
-      - name: Update from the template
-        id: update
+      - name: Pick the release
+        id: release
+        env:
+          REQUESTED: ${{ inputs.version }}
         run: |
-          version="$(node -p "require('./package.json').dependencies['@wwchen/stack']")"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          copier update --trust --defaults --vcs-ref "v${version}" --data "stack_version=${version}"
+          version="${REQUESTED:-$(npm view @wwchen/stack version)}"
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "Not a release version: ${version}" >&2
+            exit 1
+          fi
           echo "version=${version}" >> "$GITHUB_OUTPUT"
 
-      - name: Open a PR when anything changed
+      - name: Bump the package, its peers and the workflow ref
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          npm view "@wwchen/stack@${VERSION}" peerDependencies --json > "${RUNNER_TEMP}/peers.json"
+          node --input-type=module -e '
+            import { readFileSync, writeFileSync } from "node:fs";
+            const [version, peersFile] = process.argv.slice(1);
+            const peers = JSON.parse(readFileSync(peersFile, "utf8"));
+            const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+            pkg.dependencies["@wwchen/stack"] = version;
+            for (const section of [pkg.dependencies, pkg.devDependencies]) {
+              for (const name of Object.keys(section ?? {})) {
+                if (name in peers) section[name] = peers[name];
+              }
+            }
+            writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+          ' "$VERSION" "${RUNNER_TEMP}/peers.json"
+          sed -i -E "s#(wwchen/bootstrap-stack/\.github/workflows/app-ci\.yml@)v[0-9]+\.[0-9]+\.[0-9]+#\1v${VERSION}#" .github/workflows/ci.yml
+          pnpm install --no-frozen-lockfile
+          # Copier updates only a clean tree.
+          if [ -n "$(git status --porcelain)" ]; then
+            git commit -am "chore: bump @wwchen/stack to ${VERSION}"
+          fi
+
+      - name: Update from the template
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          copier update --trust --defaults --vcs-ref "v${VERSION}" --data "stack_version=${VERSION}"
+          pnpm exec stack sync-blocks
+
+      - name: Open the PR
         env:
           GH_TOKEN: ${{ secrets.STACK_BOT_TOKEN || github.token }}
-          VERSION: ${{ steps.update.outputs.version }}
+          VERSION: ${{ steps.release.outputs.version }}
         run: |
-          if [ -z "$(git status --porcelain)" ]; then
-            echo "The template files are current."
+          git add -A
+          if [ -n "$(git status --porcelain)" ]; then
+            git commit -m "chore: update template files to @wwchen/stack v${VERSION}"
+          fi
+          if [ -z "$(git log --oneline "origin/${GITHUB_REF_NAME}..HEAD")" ]; then
+            echo "Already on @wwchen/stack ${VERSION}."
             exit 0
           fi
-          branch="stack/template-v${VERSION}"
+          conflicts="$(git ls-files '*.rej'; git grep -l -e '^<<<<<<< ' -e '^>>>>>>> ' || true)"
+          branch="stack/v${VERSION}"
           git switch -C "$branch"
-          git add -A
-          git commit -m "chore: update template files to @wwchen/stack v${VERSION}"
           git push --force origin "$branch"
-          gh pr view "$branch" > /dev/null 2>&1 || gh pr create \
-            --title "chore: update template files to @wwchen/stack v${VERSION}" \
-            --body "\`copier update\` to the template release that matches @wwchen/stack ${VERSION}, then \`stack sync-blocks\`. Review any \`.rej\` file or conflict marker before merging."
+          body="@wwchen/stack ${VERSION} in one PR: the package and its peers, the app-ci.yml ref, \`copier update\` to v${VERSION} and \`stack sync-blocks\`. Read the release notes for anything to do by hand."
+          create=(--title "chore: @wwchen/stack v${VERSION}")
+          if [ -n "$conflicts" ]; then
+            body="${body}
+
+          **Copier left conflicts to resolve before merging:**
+
+          $(printf '%s\n' "$conflicts" | sed 's/^/- /')"
+            create+=(--draft)
+          fi
+          gh pr view "$branch" > /dev/null 2>&1 || gh pr create "${create[@]}" --body "$body"
+          if [ -n "$conflicts" ]; then
+            echo "Copier left conflicts in:" >&2
+            printf '%s\n' "$conflicts" >&2
+            exit 1
+          fi

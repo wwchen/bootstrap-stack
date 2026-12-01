@@ -26,8 +26,9 @@ create the Neon project, seed it, and wire Vercel.
 ## Keep an app current
 
 A release publishes the package, tags `vX.Y.Z`, and moves the template and the shared CI workflow to
-that tag. Renovate bumps `@wwchen/stack` and the workflow ref in one PR; a weekly workflow then opens
-the matching `copier update` PR. See `docs/upgrading.md`.
+that tag. Each app's weekly `copier-update` workflow then opens one PR with the whole upgrade: the
+package and its peers, the workflow ref, `copier update` and `stack sync-blocks`. Renovate keeps the
+app's other dependencies. See `docs/upgrading.md`.
 
 ## Work on this repository
 

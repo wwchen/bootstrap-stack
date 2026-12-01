@@ -102,6 +102,8 @@ release PR on `main`, merging it tags `vX.Y.Z`, and `release.yml` publishes `@ww
 `npm publish --provenance --access public` from `packages/stack`, through npm trusted publishing
 (OIDC, no stored token). `copier.yml`'s `stack_version` default is bumped in the same PR, so the
 template, `@v{{stack_version}}` workflow pin and `copier update`'s `v${version}` ref all agree.
+Apps pick a release up through their `copier-update` workflow, one PR per release
+(`docs/upgrading.md`).
 
 ### First publish (manual, by Will)
 
@@ -131,8 +133,12 @@ with no checks and a required `ci-passed` would block it. Create a GitHub App (o
 token) with contents and pull-requests write on the repositories involved and store it as:
 
 - `RELEASE_PLEASE_TOKEN` in this repository: used by `release.yml`, so the release PR runs CI;
-- `STACK_BOT_TOKEN` in every app: used by `copier-update.yml`, so the template PR runs CI;
-- Renovate: install the Renovate GitHub App (its PRs are opened as the app and do trigger CI).
+- `STACK_BOT_TOKEN` in every app: used by `copier-update.yml` to push and open the upgrade PR, so
+  it runs CI. It also needs **workflows** write: the upgrade PR changes `.github/workflows/`, which
+  `GITHUB_TOKEN` may not push;
+- Renovate: install the Renovate GitHub App (its PRs are opened as the app and do trigger CI). It
+  manages an app's other dependencies; the stack, its peers and the stack-owned workflows move
+  only in the `copier-update` PR (`docs/upgrading.md`).
 
 Each workflow falls back to `GITHUB_TOKEN` when the secret is missing; then re-run CI on the PR by
 hand (close and reopen it, or push an empty commit).
