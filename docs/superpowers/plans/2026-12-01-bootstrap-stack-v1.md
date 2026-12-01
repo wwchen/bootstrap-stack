@@ -351,6 +351,7 @@ test("custom user table name is honoured", async () => { /* authTables({ userTab
   - `type Theme = "light" | "dark"`, `THEME_COOKIE = "theme"`, `htmlClassName(theme: Theme, extra?: string): string` (returns `theme-product mode-${theme}`, plus `extra`), `resolveTheme(): Promise<Theme>` (cookie, default `"light"`).
   - `StackRoot(props: { icons: readonly string[]; children: ReactNode })`: renders the inline `IconSprite` (the app icons; LDS adds its component icons) before `children`. The layout puts it inside `<body>`.
   - `checkIcons(opts: { srcDir: string; appIcons: readonly string[] }): { unknown: string[]; unused: string[]; notInOpenIcons: string[] }`. It scans `.tsx` for `icon`, `iconStart`, `iconEnd`, and `name` on `<Icon>`.
+  - **Changed during build (ruling R18):** the app's `src/app/globals.css` imports `@wwchen/stack/ui/globals.css` first, then `tailwindcss`; `next build` of the example is the Tailwind-compile check.
   - `@wwchen/stack/ui/globals.css`: the layer order, the lew-ds imports in `layer(lds)`, the `theme-product` theme, `app.css`, `@custom-variant dark`, and `@theme inline` tokens (`--color-bg`, `--color-fg`, `--color-fg-subdued`, `--color-border`, `--text-copy`, `--text-headline`, `--spacing`, `--radius-card`, `--shadow-panel`).
 
 - [ ] **Step 1: Failing tests:**
@@ -373,6 +374,7 @@ test("custom user table name is honoured", async () => { /* authTables({ userTab
 **Interfaces:**
 - Produces:
   - `configs/tsconfig.next.json`: cc's compiler options plus the `next` plugin and `paths: { "@/*": ["./src/*"] }`.
+    **Changed during build (rulings R21, R21'):** a relative `paths` target resolves against the config that declares it, so the shared file uses `"${configDir}/src/*"` (TypeScript 5.5+); Turbopack does not support `${configDir}`, so the template's own `tsconfig.json` declares `paths` itself.
   - `configs/biome.json`: cc's formatter and linter settings, ignoring `.next`, `drizzle`, `dist` and `coverage`.
   - `stackVitestConfig(overrides?: UserConfig): UserConfig`, built from cc's settings:
     - node environment, `pool: "forks"`, 60 s timeouts;
@@ -391,6 +393,8 @@ test("custom user table name is honoured", async () => { /* authTables({ userTab
 **Files:**
 - Create: `src/cli/index.ts`, `src/cli/neon.ts`, `src/cli/vercel-build.ts`, `src/cli/user-create.ts`; Test: `test/cli-neon.test.ts`, `test/vercel-build.test.ts`, `test/user-create.test.ts`
 - Source: cc `scripts/lib/neon-dev.ts`, `scripts/with-neon.ts`, `scripts/dev-setup.ts`, `scripts/vercel-build.ts`, `scripts/create-user.ts`
+
+**Changed during build (ruling R23):** `stack neon seed` builds `seed-next`, cleans/migrates/seeds it, then swaps it in for `seed`; it deletes `seed-next` on failure and refuses (listing them) when `seed` has child branches. **Changed during build (ruling R16'):** `next/headers.js` and `next/server.js` keep the `.js` suffix; `next/navigation` is imported bare and lazily (its `.js` file is Next's client module and the bundler picks the server variant; the CLI never reaches it). **Changed during build (ruling R25):** pins are `better-auth@1.7.29`, `next@16.4.6` and `@vercel/functions@3.12.0` (security; see the spec).
 
 **Decision (refines the spec's preview fallback):** a build step cannot change the `DATABASE_URL` a preview deployment uses at runtime, so v1 uses **one shared `preview` branch** cut from `seed`. Its URL is set once as a Preview-scoped Vercel env var. `stack vercel-build` migrates it, and `stack neon reset-preview` re-cuts it from `seed`. Per-PR preview branches parented on `seed` are a later improvement once the Neon–Vercel integration's parent-branch support is confirmed. `docs/runbook.md` (Task 14) records this.
 
@@ -476,7 +480,7 @@ test("--check reports stale files without writing", async () => {});
     - `src/app/(auth)/actions.ts` (`"use server"` wrappers around `auth.requestMagicLink`, `auth.startGoogleSignIn` and `auth.signOut`);
     - `src/app/api/health/route.ts`;
     - `src/app/api/cron/[job]/route.ts` (when `cron_route`);
-    - `vercel.json` (`installCommand`: `npm install -g pnpm@12.14.0 && pnpm install --frozen-lockfile`; `buildCommand`: `pnpm exec stack vercel-build`);
+    - ~~`vercel.json`~~ **Changed during build (ruling R27): scaffold-once**, listed under `_skip_if_exists` (an app owns its crons) (`installCommand`: `npm install -g pnpm@12.14.0 && pnpm install --frozen-lockfile`; `buildCommand`: `pnpm exec stack vercel-build`);
     - `.github/workflows/ci.yml` and `copier-update.yml`;
     - `renovate.json`;
     - `.claude/rules/stack-ui.md` and `stack-database.md`.
@@ -531,6 +535,7 @@ test("--check reports stale files without writing", async () => {});
     Every `uses:` is pinned to a commit SHA, with the version in a comment.
   - **This repo's `ci.yml`:** package lint, build and test; the example build and test; `check-example.mjs` (installs `uv`); `actionlint`.
   - **`release.yml`:** release-please creates a single version and tag `vX.Y.Z` for the package, template and workflow together. Publishing runs `npm publish --provenance --access public` from `packages/stack` with `id-token: write` (trusted publishing).
+    **Changed during build (ruling R26 and the Task 14 decisions):** tags are plain `vX.Y.Z` (`include-component-in-tag: false`), one `"."` release-please package of type `simple` whose `extra-files` bump `packages/stack/package.json` and `copier.yml`'s `stack_version` default (`x-release-please-version`); the first release is pinned with `release-as: 1.0.0` until it ships; the first publish is manual (`docs/runbook.md`).
   - **Template `renovate.json`:** groups `@wwchen/stack`, its peer dependencies, and `wwchen/bootstrap-stack` workflow refs into one PR. A custom regex manager handles `uses: wwchen/bootstrap-stack/.github/workflows/app-ci.yml@vX.Y.Z`.
   - **`docs/runbook.md`** covers:
     - creating the Neon project and running `stack neon seed`;

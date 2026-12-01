@@ -1,0 +1,138 @@
+# Runbook
+
+Operating the stack: standing up an app's database and Vercel project, and releasing the stack
+itself. Commands assume `NEON_PROJECT_ID` is exported (Neon console, Project settings). Nothing in
+the repository names a project, domain or key.
+
+## 1. Create an app
+
+```sh
+uvx copier copy gh:wwchen/bootstrap-stack my-app
+cd my-app
+cp .env.example .env     # fill in names listed there; never commit .env
+```
+
+## 2. Neon: project, `seed` branch, shared `preview` branch
+
+1. Create a Neon project for the app. Production lives on its default branch.
+2. Set `NEON_PROJECT_ID` in your shell, and `PRODUCTION_DATABASE_HOST` (production's direct host,
+   without `-pooler`) so local tooling and `stack vercel-build` can refuse it.
+3. `pnpm db:seed` (`stack neon seed`) builds the **`seed` branch**. Dev and preview branches are cut
+   from `seed`, never from production, so other people's data never reaches a laptop or a preview.
+   - It builds the new seed as `seed-next`: a schema-only branch of production when Neon supports
+     it, else a normal branch with every `public` table truncated. It migrates, runs the app's
+     `db/seed.ts`, and only then swaps `seed-next` in for `seed`. On any failure `seed-next` is
+     deleted, so a half-built branch never holds production data under the name `seed`.
+   - Neon will not delete a branch that has children. If `seed` has dev or preview branches, the
+     command lists them and stops. Delete them (`neon branches delete <name>`), re-run, then
+     re-create them (`stack dev-setup`, `stack neon reset-preview`). It never deletes them itself.
+4. `stack dev-setup` creates your `dev/<os-user>` branch from `seed` and migrates it.
+   `stack with-neon <command>` runs a command against it and refuses the default branch.
+
+### The shared `preview` branch
+
+A build step cannot change the `DATABASE_URL` a preview deployment uses at runtime, so v1 uses **one
+shared `preview` branch**, cut from `seed`, for every preview deployment.
+
+1. `stack neon reset-preview` (re)creates `preview` from `seed` and prints its pooled URL.
+2. In Vercel, add that URL as `DATABASE_URL` scoped to **Preview** only (and its direct URL as
+   `DATABASE_URL_UNPOOLED`). Never give Preview the production URL.
+3. `stack vercel-build` migrates `preview` at build time. It refuses when a preview's
+   `DATABASE_URL` points at production's endpoint, pooled or direct host.
+4. Re-run `stack neon reset-preview` to throw away preview data and start from `seed` again.
+
+## 3. Vercel: environments and secrets
+
+Production variables are the names in `.env.example`: `DATABASE_URL`, `DATABASE_URL_UNPOOLED`,
+`PRODUCTION_DATABASE_HOST`, `APP_URL`, `BETTER_AUTH_SECRET`, `RESEND_API_KEY`, `EMAIL_FROM`,
+`CRON_SECRET`, `HEALTH_TOKEN`, plus `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` when the app offers
+Google sign-in. `vercel.json` is the app's: keep its `installCommand` and `buildCommand`
+(`pnpm exec stack vercel-build`), and add a cron per scheduled job.
+
+**Preview gets its own secrets**, so a preview can never write to real people's calendars or decrypt
+production tokens:
+
+- its own `TOKEN_ENCRYPTION_KEY` (the key an app uses to encrypt third-party tokens at rest; never
+  production's), and its own `BETTER_AUTH_SECRET`;
+- **no production third-party keys**: no Google service account, no provider OAuth secrets. Vercel
+  previews run with `NODE_ENV=production`, so the mailer needs Resend there too: give Preview its
+  own Resend API key (on the shared domain), not production's;
+- Preview `DATABASE_URL` pointing at the `preview` branch only.
+
+**Deployment Protection**: keep it on for Preview deployments (Project settings, Deployment
+Protection), so previews are not publicly reachable.
+
+## 4. Email: the shared Resend domain
+
+Resend's free plan allows few sending domains, so every app sends from one verified domain. Set
+`EMAIL_FROM` to an address on that domain (for example `My App <login@mail.example.com>`); Resend
+rejects a sender on an unverified domain. Add the app's name to the display name, not a new domain.
+
+## 5. Scheduled jobs: UptimeRobot and `CRON_SECRET`
+
+Vercel Hobby crons run at most daily. For anything more frequent, point an UptimeRobot monitor at
+the job route with the header `Authorization: Bearer <CRON_SECRET>`. Jobs answer only that bearer
+secret (set `CRON_SECRET` in Vercel; Vercel's own cron sends it too). The health route
+`/api/health` never wakes the database unless called with `HEALTH_TOKEN` as the bearer.
+
+## 6. Shared free-plan budgets
+
+Every app on the Vercel Hobby account draws on the same allowances; Neon's free plan is per
+project but also limited in compute hours. Keep this table current when an app is added:
+
+| App | Vercel crons | Function time | Neon project | Sends mail |
+|---|---|---|---|---|
+| (add a row per app) | | | | |
+
+Hobby: daily cron schedules only, 60s function limit. If a new app pushes the account past a
+limit, move its schedule to UptimeRobot or retire an app's cron first.
+
+## 7. Releases
+
+One version covers the package, the template and the shared workflow: release-please opens a
+release PR on `main`, merging it tags `vX.Y.Z`, and `release.yml` publishes `@wwchen/stack` with
+`npm publish --provenance --access public` from `packages/stack`, through npm trusted publishing
+(OIDC, no stored token). `copier.yml`'s `stack_version` default is bumped in the same PR, so the
+template, `@v{{stack_version}}` workflow pin and `copier update`'s `v${version}` ref all agree.
+
+### First publish (manual, by Will)
+
+Trusted publishing can only be configured on a package that already exists, so the first version is
+published by hand.
+
+1. Merge the first release-please PR. `release-please-config.json` carries `"release-as": "1.0.0"`
+   so the first release is 1.0.0. The tag `v1.0.0` is created and the `publish` job runs; it will
+   fail at `npm publish` because no trusted publisher exists yet. That is expected.
+2. Locally, on the tagged commit:
+   ```sh
+   git checkout v1.0.0
+   pnpm install --frozen-lockfile && pnpm --filter @wwchen/stack build
+   npm login
+   cd packages/stack && npm publish --access public
+   ```
+   (Provenance needs CI, so the first publish has none.)
+3. On npmjs.com, open the package, Settings, Trusted publisher, and add the GitHub Actions
+   publisher: owner `wwchen`, repository `bootstrap-stack`, workflow `release.yml`.
+4. Remove `"release-as": "1.0.0"` from `release-please-config.json` in a PR, so later versions
+   follow the commits. From the next release on, CI publishes.
+
+### A GitHub App or token, so bot PRs trigger CI
+
+PRs opened with the default `GITHUB_TOKEN` do not trigger other workflows, so a bot PR would sit
+with no checks and a required `ci-passed` would block it. Create a GitHub App (or a fine-grained
+token) with contents and pull-requests write on the repositories involved and store it as:
+
+- `RELEASE_PLEASE_TOKEN` in this repository: used by `release.yml`, so the release PR runs CI;
+- `STACK_BOT_TOKEN` in every app: used by `copier-update.yml`, so the template PR runs CI;
+- Renovate: install the Renovate GitHub App (its PRs are opened as the app and do trigger CI).
+
+Each workflow falls back to `GITHUB_TOKEN` when the secret is missing; then re-run CI on the PR by
+hand (close and reopen it, or push an empty commit).
+
+### Release notes: magic links across the better-auth upgrade
+
+The better-auth bump to 1.7.29 (ruling R25, a critical OAuth-state advisory) and the stack's switch
+to storing magic-link tokens hashed change how a link is looked up. **Magic links issued before the upgrade is deployed are refused
+after it**; people who requested one just before the deploy must ask for a new link. The window is
+at most 15 minutes (the link lifetime). Mention this in the release notes of the first release
+that carries the bump, and prefer deploying outside busy hours.
