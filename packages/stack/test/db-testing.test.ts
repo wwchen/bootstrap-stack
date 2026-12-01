@@ -32,21 +32,25 @@ describe("startTestDatabase", () => {
     expect(t.url).not.toBe(process.env.DATABASE_URL);
   });
 
-  it("stop() releases the server: the port refuses connections afterwards", async () => {
-    const t = await startTestDatabase({ schema, migrationsFolder });
-    const { hostname, port } = new URL(t.url);
-    await t.stop();
-    const { createConnection } = await import("node:net");
-    const refused = await new Promise<boolean>((resolve) => {
-      const socket = createConnection({ host: hostname, port: Number(port) });
-      socket.once("error", () => resolve(true));
-      socket.once("connect", () => {
-        socket.destroy();
-        resolve(false);
+  // PGlite only: with TEST_DATABASE_URL the server is shared and keeps listening.
+  it.skipIf(Boolean(process.env.TEST_DATABASE_URL))(
+    "stop() releases the server: the port refuses connections afterwards",
+    async () => {
+      const t = await startTestDatabase({ schema, migrationsFolder });
+      const { hostname, port } = new URL(t.url);
+      await t.stop();
+      const { createConnection } = await import("node:net");
+      const refused = await new Promise<boolean>((resolve) => {
+        const socket = createConnection({ host: hostname, port: Number(port) });
+        socket.once("error", () => resolve(true));
+        socket.once("connect", () => {
+          socket.destroy();
+          resolve(false);
+        });
       });
-    });
-    expect(refused).toBe(true);
-  });
+      expect(refused).toBe(true);
+    },
+  );
 
   it.skipIf(!process.env.TEST_DATABASE_URL)(
     "uses a fresh t_<hex> database on TEST_DATABASE_URL and drops it on stop",
