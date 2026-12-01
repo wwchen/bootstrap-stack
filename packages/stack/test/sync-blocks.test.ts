@@ -92,11 +92,14 @@ describe("syncBlocks", () => {
     expect(read(".gitignore").startsWith("mine\n# BEGIN:stack\n")).toBe(true);
   });
 
-  test("markers match at column 0 only", async () => {
-    write("AGENTS.md", "  <!-- BEGIN:stack -->\nquoted\n");
-    await syncBlocks(dir);
-    const out = read("AGENTS.md");
-    expect(out.startsWith("  <!-- BEGIN:stack -->\nquoted\n\n<!-- BEGIN:stack -->\n")).toBe(true);
+  test.each([
+    ["indented", "  <!-- BEGIN:stack -->\nquoted\n"],
+    ["trailing whitespace on both", "<!-- BEGIN:stack --> \nold\n<!-- END:stack -->\t\n"],
+  ])("near-miss markers (%s) refuse instead of appending a second block", async (_n, text) => {
+    write("AGENTS.md", text);
+    await expect(syncBlocks(dir)).rejects.toThrow(/AGENTS\.md/);
+    expect(read("AGENTS.md")).toBe(text);
+    expect(tryRead("CLAUDE.md")).toBeNull();
   });
 
   test("the env example lists names with empty values and no secrets", async () => {

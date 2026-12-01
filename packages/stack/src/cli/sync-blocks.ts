@@ -42,6 +42,16 @@ function apply(file: string, source: string, body: string[], style: Style): stri
   const eol = source.includes("\r\n") ? "\r\n" : "\n";
   const block = body.map((line) => line + eol).join("");
   const lines = linesOf(source);
+  const near = lines.find(
+    (l) =>
+      (l.text.trim() === style.begin && l.text !== style.begin) ||
+      (l.text.trim() === style.end && l.text !== style.end),
+  );
+  if (near) {
+    throw new CliError(
+      `${file}: marker "${near.text.trim()}" has leading or trailing whitespace. Fix the markers by hand; nothing was changed.`,
+    );
+  }
   const begins = lines.filter((l) => l.text === style.begin);
   const ends = lines.filter((l) => l.text === style.end);
 
