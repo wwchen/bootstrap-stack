@@ -23,8 +23,13 @@ const hostOf = (url: string): string => {
 function migrationUrl(cli: Cli, environment: string): string {
   const url = cli.env.DATABASE_URL_UNPOOLED || cli.env.DATABASE_URL;
   if (!url) {
+    // Not the Neon integration: its preview branches are cut from production, with its data.
+    const where =
+      environment === "Preview"
+        ? "the `preview` branch's URL from `stack neon reset-preview`, scoped to Preview"
+        : "production's URL, scoped to Production";
     throw new CliError(
-      `[build] ${environment} deployment with no DATABASE_URL: is the Neon integration connected for ${environment}?`,
+      `[build] ${environment} deployment with no DATABASE_URL: set it in Vercel (${where}).`,
     );
   }
   if (!cli.env.DATABASE_URL_UNPOOLED) {
@@ -42,12 +47,17 @@ export async function vercelBuild(cli: Cli): Promise<number> {
     if (environment === "preview") {
       // A backstop for a mis-scoped variable: a preview must never migrate production. Pooled and
       // direct hosts of one endpoint compare equal (endpointOf), whichever form each variable holds.
+      // Not optional: without production's host there is nothing to check against, and the host is
+      // not a secret, so it is set for every environment.
       const productionHost = cli.env.PRODUCTION_DATABASE_HOST ?? "";
       if (productionHost.trim() === "") {
-        cli.error(
-          "[build] PRODUCTION_DATABASE_HOST is not set on Preview; skipping the production check.",
+        throw new CliError(
+          "[build] PRODUCTION_DATABASE_HOST is not set on Preview, so this build cannot tell the " +
+            "preview database from production. Set it in Vercel for all environments " +
+            "(production's direct host, not a secret); see the runbook.",
         );
-      } else if (endpointOf(url) === endpointOf(productionHost)) {
+      }
+      if (endpointOf(url) === endpointOf(productionHost)) {
         throw new CliError(
           `[build] This preview's database (${hostOf(url)}) is production (${productionHost.trim()}). Refusing to migrate it.`,
         );

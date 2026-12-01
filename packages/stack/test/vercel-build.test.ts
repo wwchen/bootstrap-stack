@@ -74,10 +74,22 @@ describe("stack vercel-build", () => {
     expect(message).not.toContain("s3cret");
   });
 
-  it("warns and carries on when a preview has no PRODUCTION_DATABASE_HOST", async () => {
-    const t = fakeCli({ env: { VERCEL_ENV: "preview", DATABASE_URL: url(DEV) } });
-    expect(await runCli(["vercel-build"], t.deps)).toBe(0);
-    expect(t.err.join("\n")).toContain("PRODUCTION_DATABASE_HOST");
+  it("refuses a preview with no PRODUCTION_DATABASE_HOST: the backstop is not optional", async () => {
+    for (const host of [undefined, "  "]) {
+      const t = fakeCli({
+        env: { VERCEL_ENV: "preview", DATABASE_URL: url(DEV), PRODUCTION_DATABASE_HOST: host },
+      });
+      expect(await runCli(["vercel-build"], t.deps)).not.toBe(0);
+      expect(t.calls).toEqual([]);
+      expect(t.err.join("\n")).toContain("PRODUCTION_DATABASE_HOST");
+    }
+  });
+
+  it("does not suggest the Neon integration when a deployment has no DATABASE_URL", async () => {
+    const t = fakeCli({ env: { VERCEL_ENV: "preview" } });
+    expect(await runCli(["vercel-build"], t.deps)).not.toBe(0);
+    expect(t.err.join("\n")).not.toMatch(/integration/i);
+    expect(t.err.join("\n")).toContain("reset-preview");
   });
 
   it("builds without migrating for any other environment", async () => {

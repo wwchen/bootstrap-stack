@@ -49,7 +49,8 @@ shared `preview` branch**, cut from `seed`, for every preview deployment.
 2. In Vercel, add that URL as `DATABASE_URL` scoped to **Preview** only (and its direct URL as
    `DATABASE_URL_UNPOOLED`). Never give Preview the production URL.
 3. `stack vercel-build` migrates `preview` at build time. It refuses when a preview's
-   `DATABASE_URL` points at production's endpoint, pooled or direct host.
+   `DATABASE_URL` points at production's endpoint, pooled or direct host, and refuses any preview
+   build where `PRODUCTION_DATABASE_HOST` is not set (§3).
 4. Re-run `stack neon reset-preview` to throw away preview data and start from `seed` again.
 
 ## 3. Vercel: environments and secrets
@@ -59,6 +60,16 @@ Production variables are the names in `.env.example`: `DATABASE_URL`, `DATABASE_
 `CRON_SECRET`, `HEALTH_TOKEN`, plus `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` when the app offers
 Google sign-in. `vercel.json` is the app's: keep its `installCommand` and `buildCommand`
 (`pnpm exec stack vercel-build`), and add a cron per scheduled job.
+
+**`PRODUCTION_DATABASE_HOST` goes in all environments** (Production, Preview and Development):
+production's direct host, without `-pooler`. It is not a secret. It is what lets
+`stack vercel-build` refuse a preview whose database is production, and a preview build with it
+unset is refused.
+
+**Don't use the Neon Vercel integration's preview branches.** The integration creates a branch for
+each preview from production, so it copies production's data into it, and sets the preview's
+`DATABASE_URL` to that branch. Set Preview's `DATABASE_URL` yourself, from
+`stack neon reset-preview` (§2).
 
 **Preview gets its own secrets**, so a preview can never write to real people's calendars or decrypt
 production tokens:
