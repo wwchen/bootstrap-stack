@@ -41,6 +41,17 @@ describe("workflows", () => {
 
   // R30: one PR per stack release, made by copier-update. Renovate moving any of these on its
   // own would put the package, the workflow and the template on different versions.
+  // Every app's required integration job runs on Postgres (TEST_DATABASE_URL); so must this repo.
+  it("this repository's CI runs the tests on Postgres too, as part of ci-passed", () => {
+    const text = read(".github/workflows/ci.yml");
+    const job = text.slice(text.indexOf("\n  postgres:"), text.indexOf("\n  actionlint:"));
+    expect(job).toMatch(/image: postgres:18/);
+    expect(job).toMatch(/TEST_DATABASE_URL: postgres:\/\//);
+    expect(job).toMatch(/run: pnpm test/);
+    const gate = text.slice(text.indexOf("\n  ci-passed:"));
+    expect(gate).toMatch(/needs:\s*\[[^\]]*\bpostgres\b[^\]]*\]/);
+  });
+
   it("the template's renovate.json leaves the stack, its peers and stack-owned workflows alone", () => {
     const renovate = JSON.parse(read("template/renovate.json"));
     expect(renovate.customManagers ?? []).toEqual([]);
