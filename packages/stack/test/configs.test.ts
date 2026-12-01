@@ -19,7 +19,13 @@ describe("shared configs", () => {
   });
 
   it("the consumer resolves @/ against its own src, not the package's configs folder", () => {
-    const res = run(`${pkgRoot}node_modules/.bin/tsc`, ["--noEmit", "-p", "tsconfig.json"]);
+    const res = run(`${pkgRoot}node_modules/.bin/tsc`, [
+      "--noEmit",
+      "--incremental",
+      "false",
+      "-p",
+      "tsconfig.json",
+    ]);
     expect(res.status, res.stdout + res.stderr).toBe(0);
   });
 
