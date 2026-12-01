@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { clientIp } from "../src/http/client-ip.ts";
-import { rateLimit, rateLimitStoreSize, resetRateLimits } from "../src/http/rate-limit.ts";
+import {
+  RATE_LIMIT_SWEEP_AT,
+  rateLimit,
+  rateLimitStoreSize,
+  resetRateLimits,
+} from "../src/http/rate-limit.ts";
 
 const xff = (value: string) => new Headers({ "x-forwarded-for": value });
 
@@ -83,5 +88,37 @@ describe("rateLimit", () => {
       expect(limit("1.1.1.1", 0, { limit: Number.POSITIVE_INFINITY })).toBeNull();
     }
     expect(rateLimitStoreSize()).toBe(0);
+  });
+});
+
+// Every /api/auth/<anything> a caller invents gets a bucket, so the store must not only grow.
+describe("rateLimit store", () => {
+  const HOUR = 60 * 60 * 1000;
+  const knock = (path: string, now: number) =>
+    rateLimit({ path, headers: xff("1.1.1.1"), limit: 5, trustedProxyHops: 0, now });
+
+  beforeEach(() => resetRateLimits());
+
+  it("sweeps expired buckets once it passes RATE_LIMIT_SWEEP_AT", () => {
+    for (let i = 0; i < RATE_LIMIT_SWEEP_AT; i++) knock(`/api/auth/x${i}`, 0);
+    expect(rateLimitStoreSize()).toBe(RATE_LIMIT_SWEEP_AT);
+
+    knock("/api/auth/later", HOUR + 1);
+    expect(rateLimitStoreSize()).toBe(1);
+  });
+
+  it("keeps live buckets through a sweep, so a sweep is never a fresh budget", () => {
+    for (let i = 0; i < 5; i++) knock("/api/auth/sign-in/magic-link", HOUR);
+    for (let i = 0; i < RATE_LIMIT_SWEEP_AT; i++) knock(`/api/auth/x${i}`, 0);
+
+    knock("/api/auth/later", HOUR + 1);
+    expect(rateLimitStoreSize()).toBe(2);
+    expect(knock("/api/auth/sign-in/magic-link", HOUR + 2)?.status).toBe(429);
+  });
+
+  it("does not sweep below the cap", () => {
+    knock("/api/auth/old", 0);
+    knock("/api/auth/new", HOUR + 1);
+    expect(rateLimitStoreSize()).toBe(2);
   });
 });
