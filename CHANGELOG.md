@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.4](https://github.com/wwchen/bootstrap-stack/compare/v0.6.3...v0.6.4) (2026-12-02)
+
+
+### Bug Fixes
+
+* ship the template's unwrapped comments and fail lint on hard-wrapped prose ([06faeee](https://github.com/wwchen/bootstrap-stack/commit/06faeee4d70bf6272e75ae28df978dbd14c39024))
+
 ## [0.6.3](https://github.com/wwchen/bootstrap-stack/compare/v0.6.2...v0.6.3) (2026-12-02)
 
 
