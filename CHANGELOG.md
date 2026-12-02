@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/wwchen/bootstrap-stack/compare/v0.3.0...v0.4.0) (2026-12-02)
+
+
+### Features
+
+* **cli:** user:create --preview adds your own email to the shared preview branch ([#19](https://github.com/wwchen/bootstrap-stack/issues/19)) ([50c7202](https://github.com/wwchen/bootstrap-stack/commit/50c7202a8f346a6a8182f738500a53d6ed8e2d39))
+
 ## [0.3.0](https://github.com/wwchen/bootstrap-stack/compare/v0.2.2...v0.3.0) (2026-12-02)
 
 
