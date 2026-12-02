@@ -21,7 +21,7 @@ describe("sessionProxy", () => {
 
   it("redirects a request with no session cookie to sign-in, keeping where it was going", () => {
     expect(redirectedTo(proxy(request("/dashboard")))).toBe("/sign-in?next=%2Fdashboard");
-    expect(redirectedTo(proxy(request("/cards?x=1")))).toBe("/sign-in?next=%2Fcards%3Fx%3D1");
+    expect(redirectedTo(proxy(request("/things?x=1")))).toBe("/sign-in?next=%2Fthings%3Fx%3D1");
   });
 
   it("lets through a request carrying either Better Auth session cookie", () => {
@@ -65,7 +65,7 @@ describe("proxyMatcher", () => {
   const matches = (path: string) => proxyMatcher.some((m) => new RegExp(`^${m}$`).test(path));
 
   it("matches pages", () => {
-    for (const path of ["/", "/dashboard", "/cards/1", "/apis", "/sign-in-help"]) {
+    for (const path of ["/", "/dashboard", "/things/1", "/apis", "/sign-in-help"]) {
       expect(matches(path), path).toBe(true);
     }
   });

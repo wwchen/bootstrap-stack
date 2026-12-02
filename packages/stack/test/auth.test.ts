@@ -67,12 +67,12 @@ describe("sign-in functions pass only a safe next to the provider", () => {
     const auth = createAuth({ provider });
 
     await asAction(() => auth.requestMagicLink({ email: "pat@example.com", next: "//evil.com" }));
-    await asAction(() => auth.requestMagicLink({ email: "pat@example.com", next: "/cards?x=1" }));
+    await asAction(() => auth.requestMagicLink({ email: "pat@example.com", next: "/things?x=1" }));
     await asAction(() => auth.requestMagicLink({ email: "pat@example.com" }));
 
     expect(vi.mocked(provider.signIn.magicLink).mock.calls).toEqual([
       ["pat@example.com", "/"],
-      ["pat@example.com", "/cards?x=1"],
+      ["pat@example.com", "/things?x=1"],
       ["pat@example.com", "/"],
     ]);
   });
@@ -85,12 +85,12 @@ describe("sign-in functions pass only a safe next to the provider", () => {
       ok: true,
       redirect: "https://idp.example/authorize",
     });
-    await asAction(() => auth.startGoogleSignIn("/cards"));
+    await asAction(() => auth.startGoogleSignIn("/things"));
     await asAction(() => auth.startGoogleSignIn());
 
     expect(vi.mocked(provider.signIn.oauth).mock.calls).toEqual([
       ["google", "/"],
-      ["google", "/cards"],
+      ["google", "/things"],
       ["google", "/"],
     ]);
   });
@@ -172,7 +172,7 @@ describe("startGoogleSignIn with Better Auth", () => {
     const auth = createAuth({ provider: h.build({ google: GOOGLE }) });
 
     const { result, setCookies } = await inServerAction({ "x-forwarded-for": freshIp() }, () =>
-      auth.startGoogleSignIn("/cards"),
+      auth.startGoogleSignIn("/things"),
     );
 
     expect(result.ok).toBe(true);
@@ -232,12 +232,12 @@ describe("handler", () => {
   it("serves a magic link's verification", async () => {
     await h.provider.users.add("route@example.com");
     const before = countSinkLines(h.sink);
-    expect(await h.provider.signIn.magicLink("route@example.com", "/cards")).toEqual({ ok: true });
+    expect(await h.provider.signIn.magicLink("route@example.com", "/things")).toEqual({ ok: true });
     const link = await waitForMagicLink(h.sink, before, 2_000);
 
     const response = await auth().handler(new Request(link));
     expect(response.status).toBe(302);
-    expect(response.headers.get("location")).toBe(`${BASE_URL}/cards`);
+    expect(response.headers.get("location")).toBe(`${BASE_URL}/things`);
     expect(sessionCookie(response)).toBeDefined();
   });
 });
@@ -269,11 +269,11 @@ describe("sessions", () => {
   it("requireSession returns the session, or redirects to sign-in with a safe next", async () => {
     const auth = createAuth({ provider: h.provider });
 
-    const session = await asAction(() => auth.requireSession("/cards"), { cookie: userCookie });
+    const session = await asAction(() => auth.requireSession("/things"), { cookie: userCookie });
     expect(session.user.email).toBe("member@example.com");
 
-    expect(await asAction(() => thrownBy(() => auth.requireSession("/cards?x=1")), {})).toBe(
-      "redirect:/sign-in?next=%2Fcards%3Fx%3D1",
+    expect(await asAction(() => thrownBy(() => auth.requireSession("/things?x=1")), {})).toBe(
+      "redirect:/sign-in?next=%2Fthings%3Fx%3D1",
     );
     expect(await asAction(() => thrownBy(() => auth.requireSession()), {})).toBe(
       "redirect:/sign-in?next=%2F",

@@ -62,7 +62,7 @@ describe("emptyDatabase", () => {
     stops.push(t.stop);
     const run = async (statement: string) =>
       (await t.db.execute(sql.raw(statement))).rows as Record<string, unknown>[];
-    await run("SELECT lo_from_bytea(0, 'a friend''s scanned card'::bytea)");
+    await run("SELECT lo_from_bytea(0, 'a stored file'::bytea)");
     await run("SELECT lo_from_bytea(0, 'another'::bytea)");
     const count = async () =>
       (await run("SELECT count(*)::int AS n FROM pg_largeobject_metadata"))[0]?.n;
