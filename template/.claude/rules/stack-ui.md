@@ -15,6 +15,7 @@ paths:
 - **Icons:** a glyph the app names must be in `APP_ICONS` (`src/components/app-icons.ts`); only those, plus what LDS's components draw, are inlined into the page by `StackRoot`. The icons test (`checkIcons`) keeps the list exact.
 - **Dark mode** is `theme-product mode-dark` on `<html>`, written by the server from the theme cookie in the first response (`resolveTheme`, `htmlClassName`). No client-side theme fix-up. The Tailwind `dark:` variant keys on `.mode-dark`.
 - Every list and async surface specifies loading, empty and error. The empty state names the next action, never "No data".
+- **Storybook** shows every UI state from fixtures: stories sit beside their component as `*.stories.tsx` and render the real components, never a hand-built look. A design change lands in the component and its stories (narrow and wide) in the same change. Check a changed story wide and narrow (`PHONE` and `SMALL_PHONE` from `@wwchen/stack/storybook`), in light and dark; CI's `pnpm storybook:build` only proves every story compiles.
 - Server components by default; `"use client"` on the smallest leaf that needs state or an event handler, never on a layout.
 - Content: sentence case, specific verbs on actions, errors that state the fix.
 - `font-variant-numeric: tabular-nums` (`data-numeric`) on every money and count figure.

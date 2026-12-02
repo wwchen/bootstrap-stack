@@ -15,7 +15,9 @@
         "@lew-ds/lds-react",
         "@lew-ds/open-icons",
         "@electric-sql/pglite",
-        "@electric-sql/pglite-socket"
+        "@electric-sql/pglite-socket",
+        "storybook",
+        "@storybook/nextjs-vite"
       ],
       "enabled": false
     },

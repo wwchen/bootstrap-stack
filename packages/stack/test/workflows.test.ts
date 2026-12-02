@@ -72,6 +72,60 @@ describe("workflows", () => {
     expect(text).toMatch(/stack sync-blocks --check/);
   });
 
+  describe("app-ci.yml's Storybook step, run as Actions runs it", () => {
+    const gate = () => {
+      const text = read(".github/workflows/app-ci.yml");
+      return text.slice(text.indexOf("\n  gate:"), text.indexOf("\n  integration:"));
+    };
+
+    /** Runs the step in an app holding `scripts`, with a `pnpm` that records its arguments and exits `exit`. */
+    function buildStorybook(scripts: Record<string, string>, exit = 0) {
+      const dir = mkdtempSync(join(tmpdir(), "app-ci-storybook-"));
+      try {
+        writeFileSync(join(dir, "package.json"), JSON.stringify({ scripts }));
+        mkdirSync(join(dir, "bin"));
+        writeFileSync(
+          join(dir, "bin/pnpm"),
+          `#!/bin/sh\necho "pnpm $*" >> pnpm.log\nexit ${exit}\n`,
+          {
+            mode: 0o755,
+          },
+        );
+        const script = `PATH="${join(dir, "bin")}:$PATH"\n${runBlock(gate(), "Build Storybook", 10)}`;
+        const result = runShell(script, {}, dir);
+        let pnpm = "";
+        try {
+          pnpm = readFileSync(join(dir, "pnpm.log"), "utf8");
+        } catch {}
+        return { status: result.status, pnpm };
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+
+    it("builds every story when the app has a storybook:build script, so a broken story fails CI", () => {
+      expect(buildStorybook({ "storybook:build": "storybook build" })).toEqual({
+        status: 0,
+        pnpm: "pnpm storybook:build\n",
+      });
+    });
+
+    it("fails the job when the Storybook build fails", () => {
+      expect(buildStorybook({ "storybook:build": "storybook build" }, 1).status).not.toBe(0);
+    });
+
+    it("skips an app with no Storybook", () => {
+      expect(buildStorybook({ test: "vitest run" })).toEqual({ status: 0, pnpm: "" });
+    });
+
+    it("runs in the gate job, after the tests", () => {
+      const text = gate();
+      expect(text.indexOf("- name: Build Storybook")).toBeGreaterThan(
+        text.indexOf("run: pnpm test"),
+      );
+    });
+  });
+
   // One PR per stack release, made by copier-update. Renovate moving any of these on its
   // own would put the package, the workflow and the template on different versions.
   // Every app's required integration job runs on Postgres (TEST_DATABASE_URL); so must this repo.

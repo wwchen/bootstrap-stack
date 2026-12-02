@@ -46,6 +46,51 @@ describe("toolchain", () => {
     });
   });
 
+  // `@wwchen/stack/storybook` is built on Storybook's API: an optional peer, pinned exactly, which copier-update moves with the stack and the template installs at the same version.
+  it("Storybook is an optional exact peer, and the template pins the same versions", () => {
+    const storybook = { "@storybook/nextjs-vite": "10.6.2", storybook: "10.6.2" };
+    expect(stackPkg.peerDependencies).toMatchObject(storybook);
+    for (const name of Object.keys(storybook)) {
+      expect(stackPkg.peerDependenciesMeta[name], name).toEqual({ optional: true });
+    }
+    const template = read("template/package.json.jinja");
+    for (const [name, version] of Object.entries(storybook)) {
+      expect(template).toContain(`"${name}": "${version}"`);
+    }
+    expect(template).toContain('"storybook:build": "storybook build"');
+  });
+
+  // A second Vercel project rooted at storybook-deploy/: it must not inherit the root vercel.json (the migrating build and the crons), and installs pnpm as the app's own project does.
+  it("the template's Storybook project builds from the repo root with the pinned pnpm", () => {
+    const config = JSON.parse(read("template/storybook-deploy/vercel.json"));
+    expect(config.framework).toBeNull();
+    expect(config.installCommand).toBe(
+      `cd .. && npm install -g ${rootPkg.packageManager} && pnpm install --frozen-lockfile`,
+    );
+    expect(config.buildCommand).toBe(
+      "cd .. && pnpm storybook:build --output-dir storybook-deploy/storybook-static",
+    );
+    expect(config.outputDirectory).toBe("storybook-static");
+    expect(config.crons).toBeUndefined();
+    // Against the commit last deployed on this branch, so a push whose last commit is backend-only still builds when an earlier one changed the UI.
+    expect(config.ignoreCommand).toMatch(
+      /^git diff --quiet \$\{VERCEL_GIT_PREVIOUS_SHA:-HEAD\^\} HEAD -- \. /,
+    );
+    for (const path of [
+      "../src",
+      "../.storybook",
+      "../public",
+      "../package.json",
+      "../pnpm-lock.yaml",
+      "../next.config.ts",
+      "../next.config.app.ts",
+      "../postcss.config.mjs",
+      "../tsconfig.json",
+    ]) {
+      expect(config.ignoreCommand.split(" ")).toContain(path);
+    }
+  });
+
   it("every exports entry points into dist", () => {
     for (const [key, target] of Object.entries(stackPkg.exports)) {
       expect(JSON.stringify(target), key).toMatch(/"\.\/(dist|configs|blocks)\//);
@@ -86,6 +131,15 @@ describe("toolchain", () => {
 
   // The app's name lands in TypeScript source: a quote or backslash would break the string, a
   // brace or angle bracket the JSX text it also appears in.
+  it("copier.yml adds the example component and its story to a new app only, never on update", () => {
+    const excludes = read("copier.yml").split("\n_exclude:")[1]?.split("\n_subdirectory:")[0] ?? "";
+    for (const file of ["src/components/welcome.tsx", "src/components/welcome.stories.tsx"]) {
+      expect(excludes).toContain(`"{% if _copier_operation == 'update' %}${file}{% endif %}"`);
+    }
+    // Copier's own excludes stay: setting _exclude replaces its defaults.
+    for (const pattern of ["copier.yml", ".git", "~*"]) expect(excludes).toContain(pattern);
+  });
+
   it("copier.yml refuses app names that would break the source they render into", () => {
     const validator = read("copier.yml").split("\napp_name:")[1]?.split("\napp_slug:")[0] ?? "";
     expect(validator).toContain("regex_search('[\"\\\\\\\\{}<>]')");

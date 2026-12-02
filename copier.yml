@@ -11,6 +11,18 @@
 # - scaffold once: written for a new app and never touched again (`_skip_if_exists`).
 
 _min_copier_version: "9.19.1"
+# Copier's own excludes, plus the example component and its story on update: they are for a new app, and an existing app may not have Storybook's packages yet.
+_exclude:
+  - copier.yaml
+  - copier.yml
+  - "~*"
+  - "*.py[co]"
+  - __pycache__
+  - .git
+  - .DS_Store
+  - .svn
+  - "{% if _copier_operation == 'update' %}src/components/welcome.tsx{% endif %}"
+  - "{% if _copier_operation == 'update' %}src/components/welcome.stories.tsx{% endif %}"
 _subdirectory: template
 _templates_suffix: .jinja
 _answers_file: .copier-answers.yml
@@ -34,6 +46,10 @@ _skip_if_exists:
   # and buildCommand (`pnpm exec stack vercel-build`, which migrates before building) as scaffolded.
   - vercel.json
   - .claude/launch.json
+  # The app's Storybook: its preview imports the app's own stylesheet, font and icons, and the second Vercel project's config is the app's (runbook: "Storybook previews").
+  - .storybook/main.ts
+  - .storybook/preview.tsx
+  - storybook-deploy/vercel.json
   - drizzle
   - drizzle/**
   - db/seed.ts
@@ -43,6 +59,8 @@ _skip_if_exists:
   - src/app/(app)/layout.tsx
   - src/app/(app)/page.tsx
   - src/components/app-icons.ts
+  - src/components/welcome.tsx
+  - src/components/welcome.stories.tsx
   - src/db/schema.ts
   - src/jobs.ts
   - src/lib/env.ts

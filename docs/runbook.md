@@ -93,6 +93,25 @@ rm .env.production-admin
 
 `ENV_FILE` is the deliberate opt-in: local tooling refuses production's database without it, and with it `user:create` uses that file instead of your dev branch. `.env*` is git-ignored; delete the file anyway. Everyone else is added the same way, or by an admin through the app.
 
+### Storybook previews: a second Vercel project
+
+Every app has a Storybook (`pnpm storybook` locally, on port 6006), and the shared CI builds every story (`pnpm storybook:build`), so a broken story fails the PR. Every pull request can also carry a live Storybook beside the app's preview: a **second Vercel project** on the same repository, which the Vercel bot adds as its own row in the PR comment it already posts.
+
+Its config is `storybook-deploy/vercel.json`, not the root one. A project rooted at the repository root would inherit the root `vercel.json`: the framework preset, `stack vercel-build` (which migrates a database) and the crons. From its own folder it installs and builds at the repository root (`cd ..`), writes the static build to `storybook-deploy/storybook-static`, uses no framework preset and registers no cron. Its `ignoreCommand` skips a build when nothing Storybook reads changed since the commit last deployed on the branch (`VERCEL_GIT_PREVIOUS_SHA`, else the previous commit): `src/`, `.storybook/`, `public/`, `package.json`, `pnpm-lock.yaml`, the Next and PostCSS configs, `tsconfig.json` or the folder itself. It builds whenever git cannot tell. Storybook reads no environment variable and no database: every story renders from fixture data, and the stack's preview logs a navigation instead of making it.
+
+Set it up once, in the Vercel dashboard:
+
+- [ ] **Add New → Project**, import the app's repository again, and give the project its own name.
+- [ ] **Root Directory**: `storybook-deploy`. Leave **Include files outside the root directory in the Build Step** on: the build needs the whole repository.
+- [ ] Leave the Framework, Build, Output and Install settings on their defaults: `storybook-deploy/vercel.json` overrides them.
+- [ ] **Node.js Version**: the app's (`.nvmrc`, `engines`). This project has no `package.json` of its own, so Vercel uses the project setting.
+- [ ] Add **no environment variables** and **not the Neon integration**. Nothing in Storybook needs them, and a credential there would only be a leak. `stack doctor` audits the app's project, not this one.
+- [ ] **Deployment Protection**: keep Vercel Authentication on for previews unless you are content for anyone with the URL to see every story and its fixtures. Fixtures are fake data, like `seed`; never put real people's data in one.
+- [ ] Leave the Vercel bot's **PR comments** on, so the Storybook link appears on every PR.
+- [ ] Hobby's build minutes and concurrent builds are shared across both projects (and every other app on the account, §7): a PR now queues two builds, and the ignore step is what keeps a backend-only commit from paying twice.
+
+**An app made before Storybook was in the template.** `copier update` adds `.storybook/` and `storybook-deploy/vercel.json` (not the example component and story, which are for a new app), and never touches `package.json` or `tsconfig.json`. To turn Storybook on, add the `storybook` and `storybook:build` scripts and the `storybook`, `@storybook/nextjs-vite` and `vite` devDependencies at the template's versions (`template/package.json.jinja`), add `".storybook/**/*.ts"` and `".storybook/**/*.tsx"` to `tsconfig.json`'s `include` (`**` skips dot-folders), then `pnpm install` and write the first story. CI builds Storybook only once the `storybook:build` script exists; until then the added files change nothing.
+
 ## 4. Moving an existing app onto the stack
 
 An app that already runs in production keeps its Vercel project and its Neon project, and moves over in this order:
