@@ -3,7 +3,7 @@
 The shared stack for Will's small apps: Next.js 16, Neon Postgres, Better Auth (magic links), Resend, and lew-ds, shipped as two things that move together under one version:
 
 - **`@wwchen/stack`** (`packages/stack`): the npm package. Env validation, the database client and migrations check, test databases (PGlite, or Postgres through `TEST_DATABASE_URL`), the auth module, mail, the Next.js integration, the lew-ds wiring, shared tool configs, and the `stack` CLI.
-- **A Copier template** (`template/`, with `copier.yml` at the repository root): a new app, ready to deploy, plus the CI, Renovate and `copier update` workflows that keep it current.
+- **A Copier template** (`template/`, with `copier.yml` at the repository root): a new app, ready to deploy, with a Storybook (built in CI, and deployable as a second Vercel project), plus the CI, Renovate and `copier update` workflows that keep it current.
 
 `examples/basic` is the template rendered once. This repository's CI regenerates it and fails if it differs, so the template cannot drift from a working app.
 

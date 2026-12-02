@@ -39,6 +39,15 @@ jobs:
 
       - run: pnpm test
 
+      # Every story compiles, so a broken story fails CI. An app with no `storybook:build` script skips it.
+      - name: Build Storybook
+        run: |
+          if node -e 'process.exit(require("./package.json").scripts?.["storybook:build"] ? 0 : 1)'; then
+            pnpm storybook:build
+          else
+            echo "No storybook:build script: skipping Storybook."
+          fi
+
       # Fails when AGENTS.md, CLAUDE.md, .gitignore or .env.example lag the stack blocks.
       - run: pnpm exec stack sync-blocks --check
 

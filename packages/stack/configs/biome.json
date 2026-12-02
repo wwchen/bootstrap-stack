@@ -14,7 +14,8 @@
       "!**/.vercel",
       "!**/drizzle",
       "!**/dist",
-      "!**/coverage"
+      "!**/coverage",
+      "!**/storybook-static"
     ]
   },
   "formatter": {

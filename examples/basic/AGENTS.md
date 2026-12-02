@@ -20,6 +20,7 @@
 | Typecheck | `pnpm typecheck` |
 | Lint / format | `pnpm lint` · `pnpm lint:fix` |
 | Tests | `pnpm test` · one file: `pnpm test tests/unit/<name>.test.ts` |
+| Storybook | `pnpm storybook` (http://localhost:6006) · every story built, as CI does: `pnpm storybook:build` |
 | Migrate | `pnpm db:migrate` (your dev branch) |
 | Rebuild the `seed` branch (fake data; every dev and preview branch is cut from it) | `pnpm exec stack neon seed` |
 | Add a user | `stack user:create <email> [--admin]` (on your dev branch; production: the runbook's "First admin") |
@@ -52,7 +53,8 @@ The design system is LDS (Lew Design System), product theme: `@lew-ds/lds`, `@le
 - Never hand-roll a pill, button, input, table or banner. If LDS lacks something, fix it upstream in LDS, never at a call site.
 - LDS paints through its own class names; the app never restyles them. The app's own `app.css` is the only place it fills a gap.
 - Tailwind is for layout only. Its colour, type, radius and shadow utilities resolve to LDS roles through the stack's `globals.css`. No raw hex or px in a component.
-- A design change lands in the component and its stories in the same change.
+- A design change lands in the component and its stories (narrow and wide) in the same change, and carries to every component that shows the same thing.
+- Stories live beside their component as `*.stories.tsx` and render the real components from fixture data; a story never hand-builds a look. `PHONE` (390px) and `SMALL_PHONE` (320px) from `@wwchen/stack/storybook` open a story narrow, and the toolbar switches light and dark.
 
 ## Database
 

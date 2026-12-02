@@ -19,6 +19,7 @@
 | Typecheck | `pnpm typecheck` |
 | Lint / format | `pnpm lint` · `pnpm lint:fix` |
 | Tests | `pnpm test` · one file: `pnpm test tests/unit/<name>.test.ts` |
+| Storybook | `pnpm storybook` (http://localhost:6006) · every story built, as CI does: `pnpm storybook:build` |
 | DB generate / apply migration | `pnpm db:generate` · `pnpm db:migrate` |
 | Seed the shared `seed` branch | `stack neon seed` (runs the app's `db/seed.ts`) |
 | Reset the shared preview branch | `stack neon reset-preview` (`--set-vercel` also writes its URLs into Vercel's Preview variables) |
@@ -61,6 +62,7 @@ The design system is LDS (Lew Design System), product theme: `@lew-ds/lds`, `@le
 - Layouts respond to the width a component has (container queries), never to the device.
 - Theme is a cookie (`theme-product mode-*`) read and written through the stack's `/ui` helpers.
 - A design change lands in the component and its stories (narrow and wide) in the same change, and carries to every component that shows the same thing.
+- Stories live beside their component as `*.stories.tsx` and render the real components from fixture data; a story never hand-builds a look. `PHONE` (390px) and `SMALL_PHONE` (320px) from `@wwchen/stack/storybook` open a story narrow, and the toolbar switches light and dark.
 
 ## Database rules
 

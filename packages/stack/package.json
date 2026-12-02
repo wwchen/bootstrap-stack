@@ -79,6 +79,10 @@
     },
     "./ui/globals.css": "./dist/ui/globals.css",
     "./ui/app.css": "./dist/ui/app.css",
+    "./storybook": {
+      "types": "./dist/storybook/index.d.ts",
+      "default": "./dist/storybook/index.js"
+    },
     "./configs/tsconfig.next.json": "./configs/tsconfig.next.json",
     "./configs/biome.json": "./configs/biome.json",
     "./configs/vitest": {
@@ -108,10 +112,12 @@
     "@lew-ds/lds": "1.2.0",
     "@lew-ds/lds-react": "2.0.0",
     "@lew-ds/open-icons": "1.1.0",
+    "@storybook/nextjs-vite": "10.6.2",
     "drizzle-orm": "0.45.4",
     "next": "16.4.6",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "storybook": "10.6.2"
   },
   "peerDependenciesMeta": {
     "@electric-sql/pglite": {
@@ -119,16 +125,24 @@
     },
     "@electric-sql/pglite-socket": {
       "optional": true
+    },
+    "@storybook/nextjs-vite": {
+      "optional": true
+    },
+    "storybook": {
+      "optional": true
     }
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.5.10",
     "@electric-sql/pglite-socket": "0.2.13",
+    "@storybook/nextjs-vite": "10.6.2",
     "@types/node": "^24.19.2",
     "@types/pg": "^8.23.1",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "drizzle-kit": "0.31.11",
+    "storybook": "10.6.2",
     "tailwindcss": "4.3.3",
     "typescript": "~6.0.3",
     "vitest": "5.0.5"

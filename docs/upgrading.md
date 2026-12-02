@@ -13,6 +13,8 @@ Renovate does not touch `@wwchen/stack`, its peers, or the stack-owned workflows
 
 If a release adds an environment variable, it appears in the `.env.example` block: set it in Vercel (Production, and Preview with a preview-only value) before deploying.
 
+If a release adds a scaffold-once file the app does not have yet, `copier update` writes it, but what it needs in `package.json` or `tsconfig.json` is a step by hand. Storybook is one: see the runbook's "Storybook previews: a second Vercel project".
+
 To upgrade by hand instead, do the same steps in the same order on a clean branch:
 
 ```sh

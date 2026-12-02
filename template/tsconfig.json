@@ -10,6 +10,9 @@
     "**/*.ts",
     "**/*.tsx",
     "**/*.mts",
+    // `**` skips dot-folders, so Storybook's config is named.
+    ".storybook/**/*.ts",
+    ".storybook/**/*.tsx",
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts"
   ],
