@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { exec } from "../src/cli/index.ts";
 
 const built = fileURLToPath(new URL("../dist/cli/index.js", import.meta.url));
 
@@ -26,5 +27,17 @@ describe("the stack bin", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("exec", () => {
+  // How `reset-preview --set-vercel` hands a URL to `vercel env add`: never in an argument.
+  it("hands `input` to the child's stdin, whole", async () => {
+    const value = "postgres://fake:fake@ep-fake-1.example/db";
+    const echo =
+      "process.stdin.setEncoding('utf8');let s='';process.stdin.on('data',d=>s+=d);process.stdin.on('end',()=>process.stdout.write(String(s.length)))";
+    const { stdout, code } = await exec(process.execPath, ["-e", echo], { input: value });
+    expect(code).toBe(0);
+    expect(stdout).toBe(String(value.length));
   });
 });

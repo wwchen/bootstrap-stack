@@ -13,14 +13,18 @@
 | Install | `pnpm install --frozen-lockfile` |
 | Dev server | `pnpm dev` (http://localhost:3000) |
 | Local database | Your own Neon dev branch: `stack dev-setup` once, then `stack with-neon <command>` |
+| No Neon at hand | `stack dev --pglite`: PGlite in `.local-db/`, migrated and seeded, then `next dev` |
+| Run an app script | `stack run <script> [args]` (your dev branch and `.env`, like `with-neon`) |
 | Build | `pnpm build` · on Vercel: `stack vercel-build` (migrates the deployment's own database first) |
 | Typecheck | `pnpm typecheck` |
 | Lint / format | `pnpm lint` · `pnpm lint:fix` |
 | Tests | `pnpm test` · one file: `pnpm test tests/unit/<name>.test.ts` |
 | DB generate / apply migration | `pnpm db:generate` · `pnpm db:migrate` |
 | Seed the shared `seed` branch | `stack neon seed` (runs the app's `db/seed.ts`) |
-| Reset the shared preview branch | `stack neon reset-preview` |
+| Reset the shared preview branch | `stack neon reset-preview` (`--set-vercel` also writes its URLs into Vercel's Preview variables) |
+| Check the Vercel project's setup | `stack doctor` (read-only; exits 1 on an error) |
 | Add a user / an admin | `stack user:create <email> [--admin]` (on your dev branch; production: the runbook's "First admin") |
+| Change a user's role | `stack user:role <email> <admin\|user>` (keeps at least one admin) |
 | Refresh the stack blocks in this file | `stack sync-blocks` (`--check` in CI) |
 
 **Gate:** `pnpm typecheck && pnpm lint && pnpm test` must pass before any task is marked done. Never mark a task done with a failing gate command.
