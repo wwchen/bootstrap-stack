@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/wwchen/bootstrap-stack/compare/v0.4.0...v0.5.0) (2026-12-02)
+
+
+### Features
+
+* Storybook for every app, locally, in CI, and as a second Vercel project ([#22](https://github.com/wwchen/bootstrap-stack/issues/22)) ([88ff9c9](https://github.com/wwchen/bootstrap-stack/commit/88ff9c97ecd070d97a1c4ccefa1cbf2218feaaec))
+
 ## [0.4.0](https://github.com/wwchen/bootstrap-stack/compare/v0.3.0...v0.4.0) (2026-12-02)
 
 

@@ -104,4 +104,4 @@ cron_route:
 stack_version:
   type: str
   help: The @wwchen/stack release to depend on (and the CI workflow tag to call)
-  default: "0.4.0" # x-release-please-version
+  default: "0.5.0" # x-release-please-version
