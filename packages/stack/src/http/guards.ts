@@ -18,6 +18,18 @@ export function isJsonRequest(request: Request): boolean {
   return type === "application/json";
 }
 
+/**
+ * A request that carries no body: no `Content-Type`, and no `Content-Length` (or `0`) and no chunked
+ * transfer. `fetch(url, { method: "DELETE" })` sends exactly that. A browser form always sends a
+ * `Content-Type`, so a body-less request can never be a cross-site form post.
+ */
+export function hasNoBody(request: Request): boolean {
+  if (request.headers.get("content-type") !== null) return false;
+  if (request.headers.get("transfer-encoding") !== null) return false;
+  const length = request.headers.get("content-length");
+  return length === null || length.trim() === "0";
+}
+
 function hostOf(origin: string | null): string | null {
   if (origin === null) return null;
   try {

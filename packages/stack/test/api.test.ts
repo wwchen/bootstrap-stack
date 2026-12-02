@@ -78,6 +78,31 @@ describe("apiHandler", () => {
     expect(fn).not.toHaveBeenCalled();
   });
 
+  it("accepts a same-origin mutation with no body at all, such as a plain DELETE", async () => {
+    const del = (headers: Record<string, string>) =>
+      new Request(URL_, { method: "DELETE", headers });
+    const fn = vi.fn(ok);
+    const handler = apiHandler({ auth: authAs(user("user")).auth, label: "d" }, fn);
+    expect((await handler(del({ origin: "https://app.test" }), {})).status).toBe(200);
+    expect(
+      (await handler(del({ origin: "https://app.test", "content-length": "0" }), {})).status,
+    ).toBe(200);
+    // Still same-origin only.
+    expect((await handler(del({ origin: "https://evil.test" }), {})).status).toBe(403);
+    // A body that isn't JSON is still refused, with or without a declared type.
+    expect(
+      (await handler(del({ origin: "https://app.test", "content-type": "text/plain" }), {})).status,
+    ).toBe(415);
+    expect(
+      (await handler(del({ origin: "https://app.test", "content-length": "5" }), {})).status,
+    ).toBe(415);
+    expect(
+      (await handler(del({ origin: "https://app.test", "transfer-encoding": "chunked" }), {}))
+        .status,
+    ).toBe(415);
+    expect(fn).toHaveBeenCalledTimes(2);
+  });
+
   it("accepts JSON with a charset parameter", async () => {
     const res = await apiHandler({ auth: authAs(user("user")).auth, label: "p" }, ok)(
       post({ "content-type": "application/json; charset=utf-8", origin: "https://app.test" }),

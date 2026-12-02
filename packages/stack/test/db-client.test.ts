@@ -27,6 +27,17 @@ describe("createDb", () => {
     expect(db).toBeDefined();
   });
 
+  it("spells out Neon's sslmode=require as the verify-full pg already applies", () => {
+    const { pool } = make({
+      url: "postgresql://u:p%40ss@ep-x-pooler.neon.tech/db?sslmode=require&channel_binding=require",
+      schema,
+    });
+    const url = new URL(String(pool.options.connectionString));
+    expect(url.searchParams.get("sslmode")).toBe("verify-full");
+    expect(url.searchParams.get("channel_binding")).toBe("require");
+    expect(url.password).toBe("p%40ss");
+  });
+
   it("honours max for Neon", () => {
     expect(make({ url: NEON, schema, max: 2 }).pool.options.max).toBe(2);
   });

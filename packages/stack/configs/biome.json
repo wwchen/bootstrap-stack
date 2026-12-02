@@ -7,7 +7,15 @@
     "useIgnoreFile": false
   },
   "files": {
-    "includes": ["**", "!**/*.svg", "!**/.next", "!**/drizzle", "!**/dist", "!**/coverage"]
+    "includes": [
+      "**",
+      "!**/*.svg",
+      "!**/.next",
+      "!**/.vercel",
+      "!**/drizzle",
+      "!**/dist",
+      "!**/coverage"
+    ]
   },
   "formatter": {
     "enabled": true,

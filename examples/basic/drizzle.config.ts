@@ -1,4 +1,4 @@
-import { assertDevDatabase, isLoopbackUrl } from "@wwchen/stack/db";
+import { assertDevDatabase, explicitSslMode, isLoopbackUrl } from "@wwchen/stack/db";
 import { loadEnvFile } from "@wwchen/stack/env";
 import { defineConfig } from "drizzle-kit";
 
@@ -27,7 +27,8 @@ export default defineConfig({
   schema: "./src/db/schema.ts",
   out: "./drizzle",
   schemaFilter: ["public"],
-  ...(url ? { dbCredentials: { url } } : {}),
+  // `sslmode=require` spelled out as the `verify-full` pg already applies, without its warning.
+  ...(url ? { dbCredentials: { url: explicitSslMode(url) } } : {}),
   strict: true,
   verbose: true,
 });

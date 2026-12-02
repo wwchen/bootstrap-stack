@@ -17,7 +17,7 @@
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "stack with-neon drizzle-kit migrate",
-    "db:seed": "stack neon seed"
+    "neon:seed": "stack neon seed"
   },
   "dependencies": {
     "@lew-ds/lds": "1.2.0",

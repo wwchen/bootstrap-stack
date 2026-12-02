@@ -2,6 +2,7 @@ import { userInfo } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import pg from "pg";
+import { explicitSslMode } from "../db/ssl.ts";
 import { loadEnvFile } from "../env/index.ts";
 
 export type Env = Record<string, string | undefined>;
@@ -41,7 +42,7 @@ export function resolveDeps(deps: CliDeps): Cli {
     username: userInfo().username,
     importModule: (specifier) => import(specifier),
     sql: async (url, statement) => {
-      const client = new pg.Client({ connectionString: url });
+      const client = new pg.Client({ connectionString: explicitSslMode(url) });
       await client.connect();
       try {
         return (await client.query(statement)).rows;
