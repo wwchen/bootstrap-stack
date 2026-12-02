@@ -40,8 +40,8 @@ describe("toolchain", () => {
       react: "19.3.1",
       "react-dom": "19.3.1",
       "drizzle-orm": "0.45.4",
-      "@lew-ds/lds": "1.2.0",
-      "@lew-ds/lds-react": "2.0.0",
+      "@lew-ds/lds": "1.3.0",
+      "@lew-ds/lds-react": "2.1.0",
       "@lew-ds/open-icons": "1.1.0",
     });
   });

@@ -13,6 +13,6 @@ allowBuilds:
 # exempt so the copier-update PR can install a release on the day it ships.
 minimumReleaseAgeExclude:
   - "@wwchen/stack"
-  - "@lew-ds/lds-react@2.0.0"
-  - "@lew-ds/lds@1.2.0"
+  - "@lew-ds/lds-react@2.1.0"
+  - "@lew-ds/lds@1.3.0"
   - "@lew-ds/open-icons@1.1.0"
