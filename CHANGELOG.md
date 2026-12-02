@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.0](https://github.com/wwchen/bootstrap-stack/compare/v0.1.0...v0.2.0) (2026-12-02)
+
+
+### Features
+
+* connected accounts (/connections) and new-failure alerts for multi-person jobs (/jobs) ([#4](https://github.com/wwchen/bootstrap-stack/issues/4)) ([9b82339](https://github.com/wwchen/bootstrap-stack/commit/9b8233948d6313c23eb46d99588eac94a8ce9aeb))
+
 ## 0.1.0 (2026-12-02)
 
 
