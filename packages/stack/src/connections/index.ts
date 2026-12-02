@@ -281,5 +281,5 @@ export function createConnections(opts: ConnectionsOptions): Connections {
 }
 
 export { decryptToken, encryptToken, parseEncryptionKey, TokenKeyError } from "./crypto.ts";
-export { type ConnectionProvider, FOURSQUARE_API_VERSION, foursquare } from "./providers.ts";
+export type { ConnectionProvider } from "./providers.ts";
 export { type ConnectionTable, connectionTable } from "./table.ts";

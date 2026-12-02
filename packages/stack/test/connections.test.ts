@@ -7,7 +7,6 @@ import {
   createConnections,
   decryptToken,
   encryptToken,
-  foursquare,
   parseEncryptionKey,
   TokenKeyError,
 } from "../src/connections/index.ts";
@@ -328,62 +327,5 @@ describe("the connect flow", () => {
     await finish(pat, begin(pat));
     expect(await h.provider.users.list()).toEqual(before);
     expect(await h.database.db.select().from(fixtureTables.session)).toEqual([]);
-  });
-});
-
-describe("the Foursquare provider", () => {
-  const fsq = foursquare({ clientId: "cid", clientSecret: "csecret" });
-
-  it("sends people to Foursquare's authenticate page with the state", () => {
-    const url = new URL(fsq.authorizeUrl({ redirectUri: `${BASE}/cb`, state: "s.sig" }));
-    expect(url.origin + url.pathname).toBe("https://foursquare.com/oauth2/authenticate");
-    expect(Object.fromEntries(url.searchParams)).toEqual({
-      client_id: "cid",
-      response_type: "code",
-      redirect_uri: `${BASE}/cb`,
-      state: "s.sig",
-    });
-  });
-
-  it("exchanges the code and reads who connected", async () => {
-    const seen: string[] = [];
-    const fetchImpl = (async (input: string | URL | Request) => {
-      const url = String(input);
-      seen.push(url);
-      if (url.includes("/oauth2/access_token")) {
-        return Response.json({ access_token: "fsq-token" });
-      }
-      return Response.json({
-        response: { user: { id: "123", firstName: "Pat", lastName: "Lee" } },
-      });
-    }) as typeof fetch;
-    const account = await fsq.exchange({
-      code: "c0de",
-      redirectUri: `${BASE}/cb`,
-      fetch: fetchImpl,
-    });
-    expect(account).toEqual({ token: "fsq-token", subject: "123", name: "Pat Lee" });
-    const exchange = new URL(seen[0] ?? "");
-    expect(exchange.searchParams.get("grant_type")).toBe("authorization_code");
-    expect(exchange.searchParams.get("client_secret")).toBe("csecret");
-    expect(new URL(seen[1] ?? "").pathname).toBe("/v2/users/self");
-  });
-
-  it("fails without echoing the code or token when no token comes back", async () => {
-    const fetchImpl = (async () =>
-      Response.json({ error: "invalid_grant" }, { status: 400 })) as unknown as typeof fetch;
-    await expect(
-      fsq.exchange({ code: "c0de", redirectUri: `${BASE}/cb`, fetch: fetchImpl }),
-    ).rejects.toThrow(/^Foursquare token exchange failed \(HTTP 400\): invalid_grant$/);
-  });
-
-  it("fails without echoing the token when Foursquare does not say who connected", async () => {
-    const fetchImpl = (async (input: string | URL | Request) =>
-      String(input).includes("access_token")
-        ? Response.json({ access_token: "fsq-token" })
-        : Response.json({}, { status: 401 })) as typeof fetch;
-    const failure = fsq.exchange({ code: "c", redirectUri: `${BASE}/cb`, fetch: fetchImpl });
-    await expect(failure).rejects.toThrow(/did not say who connected \(HTTP 401\)/);
-    await expect(failure).rejects.not.toThrow(/fsq-token/);
   });
 });
