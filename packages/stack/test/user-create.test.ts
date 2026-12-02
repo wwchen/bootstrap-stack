@@ -7,7 +7,7 @@ const LOCAL = { DATABASE_URL: "postgres://u:p@127.0.0.1:5432/app" };
 
 function withAuth(
   add: (email: string, role?: string) => Promise<unknown>,
-  opts: { env?: Env; branches?: string[]; defaultBranch?: string } = { env: LOCAL },
+  opts: Parameters<typeof fakeCli>[0] = { env: LOCAL },
 ) {
   const t = fakeCli(opts);
   const imported: string[] = [];
@@ -100,6 +100,86 @@ describe("stack user:create", () => {
       await runCli(["user:create", "a@b.co"], t.deps);
       expect(t.calls.filter((c) => c.command === "neon")).toEqual([]);
     }
+  });
+
+  // A preview runs on the shared `preview` branch, which holds only the seed's fake users, and an
+  // unknown email gets no link: a developer adds their own email there to sign in on a preview.
+  describe("--preview", () => {
+    const SHARED = ["production", "seed", "preview", "dev/wc"];
+
+    it("adds the user on the shared preview branch, not your dev branch", async () => {
+      const added: unknown[][] = [];
+      const t = withAuth(
+        async (...args) => {
+          added.push(args);
+          return { email: "me@example.com" };
+        },
+        { branches: SHARED },
+      );
+      expect(await runCli(["user:create", "--preview", "me@example.com", "--admin"], t.deps)).toBe(
+        0,
+      );
+      expect(added).toEqual([["me@example.com", "admin"]]);
+      expect(t.databaseUrls[0]).toContain(hostOf("preview", true));
+      expect(t.deps.env.DATABASE_URL_UNPOOLED).toContain(hostOf("preview", false));
+      expect(t.deps.env.PRODUCTION_DATABASE_HOST).toBe(hostOf("production", false));
+      expect(t.err.join("\n")).toContain("[neon] preview");
+      expect(t.out.join("\n")).toContain("stack neon reset-preview");
+    });
+
+    it("ignores NEON_DEV_BRANCH", async () => {
+      const t = withAuth(async () => ({ email: "me@example.com" }), {
+        branches: SHARED,
+        env: { NEON_DEV_BRANCH: "dev/other" },
+      });
+      expect(await runCli(["user:create", "me@example.com", "--preview"], t.deps)).toBe(0);
+      expect(t.databaseUrls[0]).toContain(hostOf("preview", true));
+    });
+
+    it("refuses when DATABASE_URL or ENV_FILE also names a database, adding no one", async () => {
+      for (const env of [LOCAL, { ENV_FILE: "/nonexistent/.env.production" }]) {
+        const t = withAuth(async () => ({ email: "me@example.com" }), { env, branches: SHARED });
+        expect(await runCli(["user:create", "me@example.com", "--preview"], t.deps)).toBe(1);
+        expect(t.err.join("\n")).toContain("unset DATABASE_URL and ENV_FILE");
+        expect(t.imported).toEqual([]);
+      }
+    });
+
+    it("points at reset-preview when there is no preview branch yet", async () => {
+      const t = withAuth(async () => ({ email: "me@example.com" }), {
+        branches: ["production", "seed"],
+      });
+      expect(await runCli(["user:create", "me@example.com", "--preview"], t.deps)).toBe(1);
+      expect(t.err.join("\n")).toContain("stack neon reset-preview");
+      expect(t.imported).toEqual([]);
+    });
+
+    it("refuses a preview branch that is production's endpoint", async () => {
+      const t = withAuth(async () => ({ email: "me@example.com" }), {
+        branches: SHARED,
+        asProduction: ["preview"],
+      });
+      expect(await runCli(["user:create", "me@example.com", "--preview"], t.deps)).toBe(1);
+      expect(t.err.join("\n")).toContain("production's database");
+      expect(t.imported).toEqual([]);
+    });
+
+    it("refuses a preview branch that is the default branch", async () => {
+      const t = withAuth(async () => ({ email: "me@example.com" }), {
+        branches: ["preview", "seed"],
+        defaultBranch: "preview",
+      });
+      expect(await runCli(["user:create", "me@example.com", "--preview"], t.deps)).toBe(1);
+      expect(t.err.join("\n")).toContain("production's database");
+      expect(t.imported).toEqual([]);
+    });
+
+    it("refuses a second email in the arguments", async () => {
+      const t = withAuth(async () => ({}), { branches: SHARED });
+      expect(await runCli(["user:create", "a@b.co", "c@d.co", "--preview"], t.deps)).toBe(2);
+      expect(t.err.join("\n")).toContain("usage");
+      expect(t.imported).toEqual([]);
+    });
   });
 
   it("fails clearly when the app has no auth export", async () => {
@@ -203,6 +283,13 @@ describe("stack user:role", () => {
     const t = withUsers(people(), { env: { NEON_DEV_BRANCH: "production" } });
     expect(await runCli(["user:role", "member@example.com", "admin"], t.deps)).toBe(1);
     expect(t.imported).toEqual([]);
+  });
+
+  it("--preview changes the role on the shared preview branch", async () => {
+    const t = withUsers(people(), { branches: ["production", "seed", "preview"] });
+    expect(await runCli(["user:role", "member@example.com", "--preview", "admin"], t.deps)).toBe(0);
+    expect(t.setRoles).toEqual([["u2", "admin"]]);
+    expect(t.deps.env.DATABASE_URL).toContain(hostOf("preview", true));
   });
 
   it("uses ENV_FILE, the production opt-in, without asking Neon", async () => {

@@ -17,7 +17,8 @@
 | Seed the shared `seed` branch | `stack neon seed` (runs the app's `db/seed.ts`) |
 | Reset the shared preview branch | `stack neon reset-preview` (`--set-vercel` also writes its URLs into Vercel's Preview variables) |
 | Check the Vercel project's setup | `stack doctor` (read-only; exits 1 on an error) |
-| Add a user / an admin | `stack user:create <email> [--admin]` (on your dev branch; production: the runbook's "First admin"; a preview: the runbook's "Signing in on a preview") |
+| Add a user / an admin | `stack user:create <email> [--admin]` (on your dev branch; production: the runbook's "First admin") |
+| Sign in on a preview | `stack user:create <your email> --admin --preview` (your own email only; `stack neon reset-preview` drops it) |
 | Change a user's role | `stack user:role <email> <admin\|user>` (keeps at least one admin) |
 | Refresh the stack blocks in this file | `stack sync-blocks` (`--check` in CI) |
 

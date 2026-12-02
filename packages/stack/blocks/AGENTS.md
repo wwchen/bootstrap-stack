@@ -15,7 +15,8 @@
 | Tests | `pnpm test` · one file: `pnpm test tests/unit/<name>.test.ts` |
 | Migrate | `pnpm db:migrate` (your dev branch) |
 | Rebuild the `seed` branch (fake data; every dev and preview branch is cut from it) | `pnpm exec stack neon seed` |
-| Add a user | `stack user:create <email> [--admin]` (on your dev branch; production: the runbook's "First admin"; a preview: the runbook's "Signing in on a preview") |
+| Add a user | `stack user:create <email> [--admin]` (on your dev branch; production: the runbook's "First admin") |
+| Sign in on a preview | `stack user:create <your email> --admin --preview` (your own email only; `stack neon reset-preview` drops it) |
 | Change a user's role | `stack user:role <email> <admin\|user>` |
 | Check the Vercel project's setup | `stack doctor` (read-only; exits 1 on an error) |
 | Refresh the stack blocks in this file | `stack sync-blocks` (`--check` in CI) |
