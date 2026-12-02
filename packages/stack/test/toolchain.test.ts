@@ -7,6 +7,12 @@ const read = (path: string) => readFileSync(fileURLToPath(new URL(path, repoRoot
 
 const rootPkg = JSON.parse(read("package.json"));
 const stackPkg = JSON.parse(read("packages/stack/package.json"));
+/** The template's package.json, its two answers filled in. */
+const templatePkg = JSON.parse(
+  read("template/package.json.jinja")
+    .replace("{{ app_slug }}", "app")
+    .replace("{{ stack_version }}", "0.0.0"),
+);
 
 /** Every package source file as [path under src/, code with comments removed]. */
 function sourceFiles(): [string, string][] {
@@ -28,36 +34,67 @@ describe("toolchain", () => {
     expect(stackPkg.engines.node).toBe("24.x");
   });
 
-  it("pinned and peer dependencies match the spec exactly", () => {
-    expect(stackPkg.dependencies).toEqual({
-      "@vercel/functions": "3.12.0",
-      "better-auth": "1.7.29",
-      pg: "8.23.1",
-      zod: "4.6.7",
-    });
-    expect(stackPkg.peerDependencies).toMatchObject({
-      next: "16.4.6",
-      react: "19.3.1",
-      "react-dom": "19.3.1",
-      "drizzle-orm": "0.45.4",
-      "@lew-ds/lds": "1.3.0",
-      "@lew-ds/lds-react": "2.1.0",
-      "@lew-ds/open-icons": "1.1.0",
-    });
+  it("the stack names its dependencies and peers at exact versions", () => {
+    expect(Object.keys(stackPkg.dependencies).sort()).toEqual([
+      "@vercel/functions",
+      "better-auth",
+      "pg",
+      "zod",
+    ]);
+    expect(Object.keys(stackPkg.peerDependencies).sort()).toEqual([
+      "@electric-sql/pglite",
+      "@electric-sql/pglite-socket",
+      "@lew-ds/lds",
+      "@lew-ds/lds-react",
+      "@lew-ds/open-icons",
+      "@storybook/nextjs-vite",
+      "drizzle-orm",
+      "next",
+      "react",
+      "react-dom",
+      "storybook",
+    ]);
+    for (const [name, version] of Object.entries({
+      ...stackPkg.dependencies,
+      ...stackPkg.peerDependencies,
+    })) {
+      expect(version, name).toMatch(/^\d+\.\d+\.\d+$/);
+    }
   });
 
-  // `@wwchen/stack/storybook` is built on Storybook's API: an optional peer, pinned exactly, which copier-update moves with the stack and the template installs at the same version.
-  it("Storybook is an optional exact peer, and the template pins the same versions", () => {
-    const storybook = { "@storybook/nextjs-vite": "10.6.2", storybook: "10.6.2" };
-    expect(stackPkg.peerDependencies).toMatchObject(storybook);
-    for (const name of Object.keys(storybook)) {
+  // The stack's package.json is the one place these versions are edited; `pnpm sync-pins` writes them into the template and the example.
+  it("the template and the example pin every package they share with the stack at the stack's version", () => {
+    const pins: Record<string, string> = { ...stackPkg.dependencies, ...stackPkg.peerDependencies };
+    const example = JSON.parse(read("examples/basic/package.json"));
+    for (const [file, pkg] of [
+      ["template", templatePkg],
+      ["example", example],
+    ] as const) {
+      const installed: Record<string, string> = { ...pkg.dependencies, ...pkg.devDependencies };
+      for (const [name, version] of Object.entries(installed)) {
+        if (name in pins) expect(version, `${file}: ${name} (run pnpm sync-pins)`).toBe(pins[name]);
+      }
+    }
+  });
+
+  // `@wwchen/stack/storybook` is built on Storybook's API: an optional peer, which copier-update moves with the stack.
+  it("Storybook is an optional peer the template installs", () => {
+    for (const name of ["@storybook/nextjs-vite", "storybook"]) {
       expect(stackPkg.peerDependenciesMeta[name], name).toEqual({ optional: true });
+      expect(templatePkg.devDependencies[name], name).toBeDefined();
     }
-    const template = read("template/package.json.jinja");
-    for (const [name, version] of Object.entries(storybook)) {
-      expect(template).toContain(`"${name}": "${version}"`);
-    }
-    expect(template).toContain('"storybook:build": "storybook build"');
+    expect(templatePkg.scripts["storybook:build"]).toBe("storybook build");
+  });
+
+  // An app's Renovate leaves the stack and its peers to the copier-update PR, so the list names exactly those.
+  it("the template's Renovate leaves exactly the stack and its peers to copier-update", () => {
+    const renovate = JSON.parse(read("template/renovate.json"));
+    const rule = renovate.packageRules.find((r: { description: string }) =>
+      r.description.includes("copier-update"),
+    );
+    expect([...rule.matchPackageNames].sort()).toEqual(
+      ["@wwchen/stack", ...Object.keys(stackPkg.peerDependencies)].sort(),
+    );
   });
 
   // Storybook's Vite runs Tailwind as a Vite plugin (`.storybook/main.ts`), at the version of `tailwindcss` the template installs.

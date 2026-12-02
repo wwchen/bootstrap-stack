@@ -13,7 +13,7 @@ allowBuilds:
   core-js: false
   sharp: false
   unrs-resolver: false
+# LDS is exempt from pnpm's one-day hold on new versions, by scope: the stack pins it exactly, so a
+# release can take an LDS version on the day it ships.
 minimumReleaseAgeExclude:
-  - "@lew-ds/lds-react@2.1.0"
-  - "@lew-ds/lds@1.3.0"
-  - "@lew-ds/open-icons@1.1.0"
+  - "@lew-ds/*"
