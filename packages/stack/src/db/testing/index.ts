@@ -7,17 +7,13 @@ import { createDb } from "../index.ts";
 import { startPgliteServer } from "./pglite.ts";
 
 /**
- * A throwaway Postgres per test file, migrated from the app's committed migrations with the
- * programmatic migrator.
+ * A throwaway Postgres per test file, migrated from the app's committed migrations with the programmatic migrator.
  *
  * Two engines, one helper:
  * - default: an in-memory PGlite served over the wire protocol (no Docker, no image pull);
- * - `TEST_DATABASE_URL` set (a CI job with real Postgres): a fresh `t_<hex>` database on that
- *   server, dropped on `stop()`.
+ * - `TEST_DATABASE_URL` set (a CI job with real Postgres): a fresh `t_<hex>` database on that server, dropped on `stop()`.
  *
- * **Never the development database.** Either way the test gets its own database, so a run cannot
- * see, change or truncate what `pnpm dev` is pointed at — and `url` is exposed so a test can
- * assert exactly that. PGlite allows one connection: a test must not open a second pool on `url`.
+ * **Never the development database.** Either way the test gets its own database, so a run cannot see, change or truncate what `pnpm dev` is pointed at — and `url` is exposed so a test can assert exactly that. PGlite allows one connection: a test must not open a second pool on `url`.
  */
 export type TestDatabase<S extends Record<string, unknown>> = {
   db: NodePgDatabase<S>;
@@ -69,17 +65,13 @@ export async function startTestDatabase<S extends Record<string, unknown>>(opts:
   const adminUrl = opts.adminUrl ?? testDatabaseUrl();
   const backend = adminUrl ? await startRealPostgres(adminUrl) : await startPglite();
 
-  // The same client path apps use. On real Postgres the pool is Neon-sized (`max` 5); PGlite gets
-  // the retrying single-connection pool.
+  // The same client path apps use. On real Postgres the pool is Neon-sized (`max` 5); PGlite gets the retrying single-connection pool.
   const { db, pool } = createDb({ url: backend.url, schema: opts.schema, pglite: backend.pglite });
-  // An idle client's socket can die between tests — PGlite drops it after a SQL error, and on real
-  // Postgres `drop database … with (force)` terminates it (57P01) while `stop()` is ending the pool.
-  // The pool retires the client either way; the next query reports anything real.
+  // An idle client's socket can die between tests — PGlite drops it after a SQL error, and on real Postgres `drop database … with (force)` terminates it (57P01) while `stop()` is ending the pool. The pool retires the client either way; the next query reports anything real.
   pool.on("error", () => {});
 
   try {
-    // The committed SQL migrations are the schema's history; the harness applies the same ones
-    // production does rather than a parallel definition that could drift.
+    // The committed SQL migrations are the schema's history; the harness applies the same ones production does rather than a parallel definition that could drift.
     await migrate(db, { migrationsFolder: opts.migrationsFolder });
   } catch (error) {
     // Do not leak the database (real Postgres) or the server and its open handles (PGlite).

@@ -1,7 +1,5 @@
 /**
- * A service people connect: how to send them to approve access, and how to turn the code it hands
- * back into a token and the account it belongs to. Errors never carry the token, the code or a URL
- * that holds either.
+ * A service people connect: how to send them to approve access, and how to turn the code it hands back into a token and the account it belongs to. Errors never carry the token, the code or a URL that holds either.
  */
 export type ConnectionProvider = {
   id: string;

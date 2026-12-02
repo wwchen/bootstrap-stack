@@ -1,6 +1,4 @@
-// The template's copier-update workflow, run for real where it can be: a step's `run:` script is
-// taken from the YAML and executed with bash as GitHub runs it (`bash -eo pipefail`), against
-// local git repositories and a fake `gh`.
+// The template's copier-update workflow, run for real where it can be: a step's `run:` script is taken from the YAML and executed with bash as GitHub runs it (`bash -eo pipefail`), against local git repositories and a fake `gh`.
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -81,10 +79,7 @@ const BOT = "41898282+github-actions[bot]@users.noreply.github.com";
 const BRANCH = "stack/v1.2.3";
 
 /**
- * An app repository mid-run. `origin` is GitHub as the checkout left it, without credentials: here
- * a read-only mirror (`anon.git`). The token URL reaches the real repository (`remote.git`); git's
- * `insteadOf` maps both, so nothing leaves the machine. The work tree has this run's commit on top
- * of main, made as the bot, as the earlier steps leave it.
+ * An app repository mid-run. `origin` is GitHub as the checkout left it, without credentials: here a read-only mirror (`anon.git`). The token URL reaches the real repository (`remote.git`); git's `insteadOf` maps both, so nothing leaves the machine. The work tree has this run's commit on top of main, made as the bot, as the earlier steps leave it.
  */
 function appRepo(opts: { pushed?: "bot" | "hand"; prExists?: boolean; comments?: string } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "copier-update-"));
@@ -189,8 +184,7 @@ describe("copier-update: the bot token stays out of reach", () => {
       "Require STACK_BOT_TOKEN",
       "Open the PR",
     ]);
-    // The token is in this step's env only, and the step itself runs no installed or template code.
-    // (Earlier steps of the job still run first on the same machine; see the workflow's header.)
+    // The token is in this step's env only, and the step itself runs no installed or template code. (Earlier steps of the job still run first on the same machine; see the workflow's header.)
     const tools = /(^|\$\(|&&|\|\||;)\s*(pnpm|npm|npx|node|copier|stack)\s/m;
     expect(stepScript("Open the PR")).not.toMatch(tools);
     expect(stepScript("Update from the template")).toMatch(tools);
@@ -207,8 +201,7 @@ describe("copier-update: the bot token stays out of reach", () => {
   });
 });
 
-// An app's git hooks (husky's core.hooksPath, lefthook's .git/hooks) are its own code: run with
-// GH_TOKEN in the env, and the token URL as pre-push's $2, they would see the token.
+// An app's git hooks (husky's core.hooksPath, lefthook's .git/hooks) are its own code: run with GH_TOKEN in the env, and the token URL as pre-push's $2, they would see the token.
 describe("copier-update: the app's git hooks never run with the token", () => {
   const HOOKS = [
     "pre-commit",

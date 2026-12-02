@@ -1,6 +1,4 @@
-# pnpm 12 aborts install with ERR_PNPM_IGNORED_BUILDS when a dependency ships an unreviewed build
-# script. `allowBuilds` is the key that answers it; the pnpm 10 key `onlyBuiltDependencies` is
-# silently ignored. Never use dangerouslyAllowAllBuilds: it discards the supply-chain gate.
+# pnpm 12 aborts install with ERR_PNPM_IGNORED_BUILDS when a dependency ships an unreviewed build script. `allowBuilds` is the key that answers it; the pnpm 10 key `onlyBuiltDependencies` is silently ignored. Never use dangerouslyAllowAllBuilds: it discards the supply-chain gate.
 allowBuilds:
   "@biomejs/biome": true
   "@tailwindcss/oxide": true

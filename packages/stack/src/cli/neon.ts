@@ -1,14 +1,8 @@
-// Your Neon branches, driven through the Neon CLI rather than a `.env` file. `stack dev-setup`
-// makes your dev branch, `stack with-neon` hands its connection to every local command, and
-// `stack neon seed` / `reset-preview` keep the two shared branches. Needs the Neon CLI signed in
-// (`neon auth`) or NEON_API_KEY, and NEON_PROJECT_ID in the environment.
+// Your Neon branches, driven through the Neon CLI rather than a `.env` file. `stack dev-setup` makes your dev branch, `stack with-neon` hands its connection to every local command, and `stack neon seed` / `reset-preview` keep the two shared branches. Needs the Neon CLI signed in (`neon auth`) or NEON_API_KEY, and NEON_PROJECT_ID in the environment.
 //
 // Runs before any database is set, so it reads its own `deps.env`, never the app's validated env.
 //
-// The branch tree: production -> `seed` (the app's migrations and seed rows, no production data)
-// -> `dev/<user>` for each developer and one shared `preview`. Nothing local or preview is ever
-// cut from production, so production's data never leaves it. Production is the project's default
-// branch, whatever it is named (Neon calls a new project's `main`): `defaultBranch`.
+// The branch tree: production -> `seed` (the app's migrations and seed rows, no production data) -> `dev/<user>` for each developer and one shared `preview`. Nothing local or preview is ever cut from production, so production's data never leaves it. Production is the project's default branch, whatever it is named (Neon calls a new project's `main`): `defaultBranch`.
 import { endpointOf } from "../db/index.ts";
 import { type Cli, CliError, type Env, importApp, loadAppEnv } from "./context.ts";
 import { readHosting } from "./doctor.ts";
@@ -32,10 +26,7 @@ export function projectId(env: Env): string {
 }
 
 /**
- * Refuses a dev branch name that is not a dev branch: production (whatever this project calls its
- * default branch, and the name `production` itself), the shared `seed` and `preview`, and `seed-next`
- * (the seed being built, which may briefly hold production's data). One check
- * for every command that uses your dev branch: with-neon, dev-setup and user:create.
+ * Refuses a dev branch name that is not a dev branch: production (whatever this project calls its default branch, and the name `production` itself), the shared `seed` and `preview`, and `seed-next` (the seed being built, which may briefly hold production's data). One check for every command that uses your dev branch: with-neon, dev-setup and user:create.
  */
 export function assertDevBranchName(name: string, production: Branch): void {
   const yours = "set NEON_DEV_BRANCH to your own branch (default dev/<os user>)";
@@ -87,8 +78,7 @@ export function defaultBranch(branches: Branch[]): Branch {
 }
 
 /**
- * What `.env` used to carry for local work: `branch`'s URLs, and the host of production (the
- * default branch; `production` when the caller already has it, else listed).
+ * What `.env` used to carry for local work: `branch`'s URLs, and the host of production (the default branch; `production` when the caller already has it, else listed).
  */
 export async function branchEnv(
   cli: Cli,
@@ -139,13 +129,9 @@ export async function migrate(cli: Cli, env: Env): Promise<number> {
 }
 
 /**
- * `stack with-neon <command> [args]` — runs a local command against your Neon dev branch with no
- * `.env`: the connection strings and production's host come from the Neon CLI on every run.
+ * `stack with-neon <command> [args]` — runs a local command against your Neon dev branch with no `.env`: the connection strings and production's host come from the Neon CLI on every run.
  *
- * Steps aside, and runs the command untouched, when something else already says where the database
- * is: DATABASE_URL in the environment (Vercel, an e2e run, a local Postgres), ENV_FILE
- * (a deliberate production command). A `.env` never decides: what this sets wins over it, in Next
- * and in `loadEnvFile` alike.
+ * Steps aside, and runs the command untouched, when something else already says where the database is: DATABASE_URL in the environment (Vercel, an e2e run, a local Postgres), ENV_FILE (a deliberate production command). A `.env` never decides: what this sets wins over it, in Next and in `loadEnvFile` alike.
  */
 export async function withNeon(cli: Cli, [command, ...args]: string[]): Promise<number> {
   if (!command) {
@@ -157,8 +143,7 @@ export async function withNeon(cli: Cli, [command, ...args]: string[]): Promise<
 }
 
 /**
- * Your dev branch's `branchEnv`, as `with-neon` hands it to a command; nothing (`{}`) when
- * DATABASE_URL or ENV_FILE already says where the database is. Refuses the default branch.
+ * Your dev branch's `branchEnv`, as `with-neon` hands it to a command; nothing (`{}`) when DATABASE_URL or ENV_FILE already says where the database is. Refuses the default branch.
  */
 export async function devBranchEnv(cli: Cli): Promise<Record<string, string>> {
   if (cli.env.DATABASE_URL || cli.env.ENV_FILE) return {};
@@ -202,11 +187,7 @@ export async function previewBranchEnv(cli: Cli): Promise<Record<string, string>
 }
 
 /**
- * `stack dev-setup` — once per developer: makes your Neon dev branch from `seed` (never from
- * production) if it does not exist yet (`dev/<os user>`, or NEON_DEV_BRANCH) and migrates it. Safe
- * to re-run. Sign-in needs nothing on the branch: Better Auth runs in the app, with a development
- * BETTER_AUTH_SECRET and magic links written to the sink file. There is no `.env` to write:
- * `stack with-neon` reads the branch from the Neon CLI on every command.
+ * `stack dev-setup` — once per developer: makes your Neon dev branch from `seed` (never from production) if it does not exist yet (`dev/<os user>`, or NEON_DEV_BRANCH) and migrates it. Safe to re-run. Sign-in needs nothing on the branch: Better Auth runs in the app, with a development BETTER_AUTH_SECRET and magic links written to the sink file. There is no `.env` to write: `stack with-neon` reads the branch from the Neon CLI on every command.
  */
 export async function devSetup(cli: Cli): Promise<number> {
   const name = devBranchName(cli);
@@ -236,10 +217,7 @@ export async function devSetup(cli: Cli): Promise<number> {
 }
 
 /**
- * Schemas Neon's own services install, which hold functions and settings rather than anyone's rows:
- * `auth` is the pg_session_jwt extension the Data API installs (Neon: "do not install this extension
- * manually"), `pgrst` is the Data API's PostgREST configuration. Left in place so the branch keeps
- * working like any other. Neon Auth's `neon_auth` is *not* here: it holds users.
+ * Schemas Neon's own services install, which hold functions and settings rather than anyone's rows: `auth` is the pg_session_jwt extension the Data API installs (Neon: "do not install this extension manually"), `pgrst` is the Data API's PostgREST configuration. Left in place so the branch keeps working like any other. Neon Auth's `neon_auth` is *not* here: it holds users.
  */
 export const NEON_SCHEMAS: readonly string[] = ["auth", "pgrst"];
 
@@ -250,18 +228,9 @@ const quoteIdent = (name: string) => `"${name.replaceAll('"', '""')}"`;
 const quoteLiteral = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
 /**
- * Empties a database down to an empty `public`: drops every schema but Postgres's own
- * (`pg_catalog`, `pg_toast*`, `information_schema`, any `pg_*`) and Neon's service schemas, with
- * everything in them — tables, rows, drizzle's journal, Neon Auth's users. Then the migrations
- * run from nothing, as on a new database. A schema-only branch needs this as much as a full copy:
- * it keeps drizzle's journal *table* but not its rows, so migrate would re-run 0000 into tables
- * that already exist. Large objects belong to the database rather than to a schema, so no drop
- * removes them: every one is unlinked too.
+ * Empties a database down to an empty `public`: drops every schema but Postgres's own (`pg_catalog`, `pg_toast*`, `information_schema`, any `pg_*`) and Neon's service schemas, with everything in them — tables, rows, drizzle's journal, Neon Auth's users. Then the migrations run from nothing, as on a new database. A schema-only branch needs this as much as a full copy: it keeps drizzle's journal *table* but not its rows, so migrate would re-run 0000 into tables that already exist. Large objects belong to the database rather than to a schema, so no drop removes them: every one is unlinked too.
  *
- * Neon's schemas are kept by name, so first it checks they hold what Neon puts there: functions and
- * settings, no rows. A table, partitioned table, materialized view, sequence or foreign table in
- * one (an app's own `auth.accounts`, say) would carry production's rows into the seed, so it
- * refuses before dropping anything.
+ * Neon's schemas are kept by name, so first it checks they hold what Neon puts there: functions and settings, no rows. A table, partitioned table, materialized view, sequence or foreign table in one (an app's own `auth.accounts`, say) would carry production's rows into the seed, so it refuses before dropping anything.
  */
 export async function emptyDatabase(
   sql: (statement: string) => Promise<Record<string, unknown>[]>,
@@ -288,17 +257,9 @@ export async function emptyDatabase(
 }
 
 /**
- * `stack neon seed` — (re)creates the `seed` branch: exactly the app's migrations plus its seed
- * rows, and none of production's data. Cuts it from production (the project's default branch) as
- * Neon's `--schema-only` branch (a normal branch where that is unsupported), empties it of every
- * non-system schema either way (`emptyDatabase`), migrates it from nothing and runs the app's
- * `db/seed.ts`: `export default async function seed(db)`.
+ * `stack neon seed` — (re)creates the `seed` branch: exactly the app's migrations plus its seed rows, and none of production's data. Cuts it from production (the project's default branch) as Neon's `--schema-only` branch (a normal branch where that is unsupported), empties it of every non-system schema either way (`emptyDatabase`), migrates it from nothing and runs the app's `db/seed.ts`: `export default async function seed(db)`.
  *
- * The new seed is built as `seed-next` and takes the name `seed` only once it is clean, so a
- * failure part-way never leaves a branch holding production's data under the name every dev and
- * preview branch is cut from; `seed-next` is deleted on any failure. Neon will not delete a branch
- * that has children, so a seed with dev/preview branches on it is refused up front: remove them
- * yourself (this never deletes them).
+ * The new seed is built as `seed-next` and takes the name `seed` only once it is clean, so a failure part-way never leaves a branch holding production's data under the name every dev and preview branch is cut from; `seed-next` is deleted on any failure. Neon will not delete a branch that has children, so a seed with dev/preview branches on it is refused up front: remove them yourself (this never deletes them).
  */
 export async function neonSeed(cli: Cli): Promise<number> {
   projectId(cli.env);
@@ -354,8 +315,7 @@ export async function neonSeed(cli: Cli): Promise<number> {
     throw error;
   }
 
-  // Clean: now it replaces the old seed. From here `seed-next` holds only the fixtures, so a
-  // failure leaves it in place and says how to finish.
+  // Clean: now it replaces the old seed. From here `seed-next` holds only the fixtures, so a failure leaves it in place and says how to finish.
   const rename = `\`neon branches rename ${SEED_NEXT} ${SEED}\``;
   if (old) {
     const deleted = await neon(cli, ["branches", "delete", old.id]);
@@ -397,8 +357,7 @@ export async function runAppSeed(cli: Cli): Promise<void> {
 }
 
 /**
- * Deletes a half-built `seed-next`; the failure being reported comes first, so this only warns. But
- * loudly: until it is emptied, a full-copy `seed-next` holds production's data.
+ * Deletes a half-built `seed-next`; the failure being reported comes first, so this only warns. But loudly: until it is emptied, a full-copy `seed-next` holds production's data.
  */
 async function deleteOrWarn(cli: Cli, branch: Branch): Promise<void> {
   const code = await neon(cli, ["branches", "delete", branch.id]).then(

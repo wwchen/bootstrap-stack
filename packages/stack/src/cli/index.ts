@@ -100,8 +100,7 @@ export function exec(command: string, args: string[], options: ExecOptions = {})
 }
 
 /**
- * Whether Node is running this file as its program, through any symlink (node_modules/.bin).
- * Not `import.meta.main`: that needs Node 24.2, and the package accepts any 24.x.
+ * Whether Node is running this file as its program, through any symlink (node_modules/.bin). Not `import.meta.main`: that needs Node 24.2, and the package accepts any 24.x.
  */
 function isEntryPoint(): boolean {
   const program = process.argv[1];

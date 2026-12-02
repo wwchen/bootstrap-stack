@@ -3,13 +3,9 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 
 /**
- * PGlite served over the Postgres wire protocol, so the app's `pg` pool talks to it like any other
- * Postgres. Used by the test helper and a template's dev server.
+ * PGlite served over the Postgres wire protocol, so the app's `pg` pool talks to it like any other Postgres. Used by the test helper and a template's dev server.
  *
- * `1` because pglite-socket serialises every connection onto PGlite's single session: with more,
- * one connection's open transaction blocks the others and there is no per-connection isolation.
- * At the limit a second connection is refused outright, so a pool pointed at this server must use
- * `max: PGLITE_MAX_CONNECTIONS` and nothing may open another pool against it.
+ * `1` because pglite-socket serialises every connection onto PGlite's single session: with more, one connection's open transaction blocks the others and there is no per-connection isolation. At the limit a second connection is refused outright, so a pool pointed at this server must use `max: PGLITE_MAX_CONNECTIONS` and nothing may open another pool against it.
  */
 export const PGLITE_MAX_CONNECTIONS = 1;
 

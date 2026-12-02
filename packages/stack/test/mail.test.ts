@@ -139,8 +139,7 @@ describe("mailerFromEnv", () => {
         [name]: undefined,
       };
       try {
-        // Building the mailer never throws: `next build` evaluates the app's mail module with no
-        // production secrets (env validation is skipped for a build), and must not fail there.
+        // Building the mailer never throws: `next build` evaluates the app's mail module with no production secrets (env validation is skipped for a build), and must not fail there.
         const mailer = mailerFromEnv(env);
         await expect(mailer.send(mail)).rejects.toThrow(name);
       } finally {

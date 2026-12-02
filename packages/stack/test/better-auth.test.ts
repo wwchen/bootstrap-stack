@@ -23,8 +23,7 @@ import {
 import { freshGoogle, GOOGLE, type GoogleIdentity, idToken, stubGoogle } from "./helpers/google.ts";
 
 /**
- * The self-hosted Better Auth provider against a throwaway database: invite-only magic links and
- * Google, and the endpoints it must not serve. The sink file is the inbox.
+ * The self-hosted Better Auth provider against a throwaway database: invite-only magic links and Google, and the endpoints it must not serve. The sink file is the inbox.
  */
 
 let h: AuthHarness;
@@ -129,8 +128,7 @@ describe("magic link", () => {
       .from(verification);
     expect(rows.length).toBeGreaterThan(0);
     const identifiers = rows.map((row) => row.identifier);
-    // Better Auth keys the row `magic-link:<stored token>`, so a raw token shows up as a
-    // substring, never as the whole identifier: check containment, and that the hash is there.
+    // Better Auth keys the row `magic-link:<stored token>`, so a raw token shows up as a substring, never as the whole identifier: check containment, and that the hash is there.
     expect(identifiers.filter((id) => id.includes(token))).toEqual([]);
     const hashed = createHash("sha256").update(token).digest("base64url");
     expect(identifiers).toContain(`magic-link:${hashed}`);
@@ -261,8 +259,7 @@ describe("Google", () => {
   });
 
   /**
-   * The redirect flow: POST /sign-in/social for Google's URL and the state cookie, then Google
-   * sending the browser back to /callback/google. Returns where Better Auth sends it.
+   * The redirect flow: POST /sign-in/social for Google's URL and the state cookie, then Google sending the browser back to /callback/google. Returns where Better Auth sends it.
    */
   async function redirectSignIn(who: GoogleIdentity, extra: object = {}): Promise<URL> {
     const start = await google.handler(
@@ -337,10 +334,7 @@ describe("Google", () => {
     const asked = await idTokenSignIn(freshGoogle(), { requestSignUp: true });
 
     expect(plain.status).toBeGreaterThanOrEqual(400);
-    // Better Auth's own refusal: the provider's disableSignUp is honoured on the id-token path
-    // since 1.7.7 (401 OAUTH_LINK_ERROR "signup disabled"; 1.7.6 reached the backstop and
-    // answered 403). The validateUserInfo backstop is tested on its own in
-    // better-auth-backstop.test.ts.
+    // Better Auth's own refusal: the provider's disableSignUp is honoured on the id-token path since 1.7.7 (401 OAUTH_LINK_ERROR "signup disabled"; 1.7.6 reached the backstop and answered 403). The validateUserInfo backstop is tested on its own in better-auth-backstop.test.ts.
     expect(asked.status).toBe(401);
     expect(await asked.clone().json()).toMatchObject({ message: "signup disabled" });
     expect(sessionCookie(plain)).toBeUndefined();
@@ -348,8 +342,7 @@ describe("Google", () => {
     expect(await userCount()).toBe(users);
   });
 
-  // GHSA-965c-763c-88jm (fixed in 1.7.7): an OAuth `state` value, started with attacker-chosen
-  // additionalData, must never be accepted as a magic-link token for another user.
+  // GHSA-965c-763c-88jm (fixed in 1.7.7): an OAuth `state` value, started with attacker-chosen additionalData, must never be accepted as a magic-link token for another user.
   it("does not accept an OAuth state as a magic link for an added user", async () => {
     const victim = await h.provider.users.add("ghsa-victim@example.com");
     const start = await google.handler(

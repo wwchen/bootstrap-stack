@@ -20,9 +20,7 @@ function hostOf(connectionString: string): string {
 }
 
 /**
- * A Neon endpoint's identity, the same for its pooled and direct hosts:
- * `ep-x-123-pooler.us-east-2.aws.neon.tech` and `ep-x-123.us-east-2.aws.neon.tech` are one database.
- * Accepts a bare host or a whole connection string.
+ * A Neon endpoint's identity, the same for its pooled and direct hosts: `ep-x-123-pooler.us-east-2.aws.neon.tech` and `ep-x-123.us-east-2.aws.neon.tech` are one database. Accepts a bare host or a whole connection string.
  */
 export function endpointOf(hostOrUrl: string): string {
   let host = hostOrUrl.trim().toLowerCase();
@@ -48,12 +46,7 @@ export type DatabaseTargetOptions = {
 };
 
 /**
- * Local tooling (dev server, scripts, drizzle-kit, psql) works against a Neon dev branch, and must
- * not reach production by accident — a dev branch's URL and production's differ only in the
- * endpoint. So a remote database is allowed only when `PRODUCTION_DATABASE_HOST` names production
- * and this URL is a different endpoint. Production itself is exempt, a loopback database (the tests'
- * PGlite) always passes, and a command that opted in with `ENV_FILE=…` or `ALLOW_REMOTE_DATABASE=1`
- * is deliberate. Throws; the message names the host only, never the credentials.
+ * Local tooling (dev server, scripts, drizzle-kit, psql) works against a Neon dev branch, and must not reach production by accident — a dev branch's URL and production's differ only in the endpoint. So a remote database is allowed only when `PRODUCTION_DATABASE_HOST` names production and this URL is a different endpoint. Production itself is exempt, a loopback database (the tests' PGlite) always passes, and a command that opted in with `ENV_FILE=…` or `ALLOW_REMOTE_DATABASE=1` is deliberate. Throws; the message names the host only, never the credentials.
  */
 export function assertDevDatabase(
   connectionString: string | undefined,

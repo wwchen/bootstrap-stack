@@ -23,9 +23,7 @@ export type ExecOptions = {
 export type LocalDatabase = { url: string; stop(): Promise<void> };
 
 /**
- * Everything the CLI touches outside its own process, so a test can replace it. Only the entry
- * point reads `process.env`: it passes it in as `env`, and nothing below reads it directly.
- * `exec` runs a program with an argument array, never a shell string.
+ * Everything the CLI touches outside its own process, so a test can replace it. Only the entry point reads `process.env`: it passes it in as `env`, and nothing below reads it directly. `exec` runs a program with an argument array, never a shell string.
  */
 export type CliDeps = {
   env: Env;

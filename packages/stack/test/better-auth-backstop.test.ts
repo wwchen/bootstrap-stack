@@ -5,10 +5,7 @@ import { type AuthHarness, BASE_URL, fixtureTables, startAuth } from "./helpers/
 import { freshGoogle, GOOGLE, idToken, stubGoogle } from "./helpers/google.ts";
 
 /**
- * The `validateUserInfo` backstop on its own. Better Auth's own `disableSignUp` refuses a sign-up
- * before the backstop is ever reached, so this file wraps `betterAuth` to drop Google's
- * `disableSignUp` and `disableImplicitSignUp`: only the backstop is left between a posted Google
- * id token and a new user row.
+ * The `validateUserInfo` backstop on its own. Better Auth's own `disableSignUp` refuses a sign-up before the backstop is ever reached, so this file wraps `betterAuth` to drop Google's `disableSignUp` and `disableImplicitSignUp`: only the backstop is left between a posted Google id token and a new user row.
  */
 vi.mock("better-auth", async (importOriginal) => {
   const actual = await importOriginal<typeof import("better-auth")>();

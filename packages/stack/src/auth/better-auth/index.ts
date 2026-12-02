@@ -13,22 +13,13 @@ import type { AuthTables } from "./tables.ts";
 import { createUsers, normaliseEmail } from "./users.ts";
 
 /**
- * The self-hosted provider: Better Auth running in the app, over the app's own database. Users,
- * sessions, linked accounts and magic-link tokens live in the four tables of `./tables.ts`; who may
- * sign in is managed by `./users.ts`. This module only configures Better Auth and adapts it to
- * `AuthProvider`.
+ * The self-hosted provider: Better Auth running in the app, over the app's own database. Users, sessions, linked accounts and magic-link tokens live in the four tables of `./tables.ts`; who may sign in is managed by `./users.ts`. This module only configures Better Auth and adapts it to `AuthProvider`.
  *
  * Invite-only throughout: no sign-in path creates a user. Off unless the app opts in —
- * - `emailAndPassword`: passwords, for an app that keeps them. Sign-up is forced off, and
- *   the HTTP password routes stay unserved (`createAuth`'s handler answers 404 for sign-in/email,
- *   change-password and verify-password): the app calls `provider.instance.api.signInEmail /
- *   setPassword / changePassword / verifyPassword` from its own server action, behind a budget of
- *   its own.
+ * - `emailAndPassword`: passwords, for an app that keeps them. Sign-up is forced off, and the HTTP password routes stay unserved (`createAuth`'s handler answers 404 for sign-in/email, change-password and verify-password): the app calls `provider.instance.api.signInEmail / setPassword / changePassword / verifyPassword` from its own server action, behind a budget of its own.
  * Deliberately absent —
- * - the generic OAuth plugin: it registers its providers as first-class social sign-in providers,
- *   reachable through /sign-in/social and /sign-in/oauth2, outside the Google settings below;
- * - Better Auth's `admin()` plugin: it serves /api/auth/admin/* (impersonate a user, set a role,
- *   remove or create a user) that would bypass the last-admin rule. `users.ts` is the admin API;
+ * - the generic OAuth plugin: it registers its providers as first-class social sign-in providers, reachable through /sign-in/social and /sign-in/oauth2, outside the Google settings below;
+ * - Better Auth's `admin()` plugin: it serves /api/auth/admin/* (impersonate a user, set a role, remove or create a user) that would bypass the last-admin rule. `users.ts` is the admin API;
  * - `session.cookieCache`: a session cached in a cookie would outlive the user's removal.
  */
 
@@ -48,8 +39,7 @@ export type BetterAuthProviderOptions = {
   /** How long a sign-in link works. Defaults to 15 minutes. */
   magicLinkTtlSeconds?: number;
   /**
-   * Passwords, for an app that keeps one: enables Better Auth's email and password with sign-up
-   * forced off. Reached only in-process, through `instance.api`; never over HTTP. Omit for none.
+   * Passwords, for an app that keeps one: enables Better Auth's email and password with sign-up forced off. Reached only in-process, through `instance.api`; never over HTTP. Omit for none.
    */
   emailAndPassword?: { minPasswordLength?: number; maxPasswordLength?: number };
 };
@@ -58,8 +48,7 @@ export type BetterAuthProviderOptions = {
 export type BetterAuthInstance = ReturnType<typeof createInstance>;
 
 /**
- * The provider, plus the Better Auth instance behind it. `instance` is not part of `AuthProvider`:
- * it is for an app's own server actions (a password sign-in), which keep their own budget.
+ * The provider, plus the Better Auth instance behind it. `instance` is not part of `AuthProvider`: it is for an app's own server actions (a password sign-in), which keep their own budget.
  */
 export type BetterAuthProvider = AuthProvider & { readonly instance: BetterAuthInstance };
 
@@ -175,8 +164,7 @@ function createInstance(opts: BetterAuthProviderOptions) {
             google: {
               clientId: opts.google.clientId,
               clientSecret: opts.google.clientSecret,
-              // Google never creates a user: an email nobody added is refused with
-              // `signup_disabled`.
+              // Google never creates a user: an email nobody added is refused with `signup_disabled`.
               disableImplicitSignUp: true,
               disableSignUp: true,
             },
@@ -184,30 +172,18 @@ function createInstance(opts: BetterAuthProviderOptions) {
         }
       : {}),
     account: {
-      // The first Google sign-in for an added email attaches a Google `account` row to that user —
-      // only when Google reports the email verified. Google is deliberately NOT a trusted
-      // provider: trusting it would skip that check and let an unverified Google address claim
-      // an added user. Refused, it lands on `/sign-in?error=account_not_linked`. Linking also
-      // requires the Google email to equal the user's (`allowDifferentEmails` stays off).
+      // The first Google sign-in for an added email attaches a Google `account` row to that user — only when Google reports the email verified. Google is deliberately NOT a trusted provider: trusting it would skip that check and let an unverified Google address claim an added user. Refused, it lands on `/sign-in?error=account_not_linked`. Linking also requires the Google email to equal the user's (`allowDifferentEmails` stays off).
       accountLinking: { enabled: true },
-      // Google signs people in; the app never calls Google for them, so its tokens are not kept
-      // (see `databaseHooks.account`). Nothing to refresh on sign-in either.
+      // Google signs people in; the app never calls Google for them, so its tokens are not kept (see `databaseHooks.account`). Nothing to refresh on sign-in either.
       updateAccountOnSignIn: false,
     },
     user: {
       modelName: userModel,
-      // `role` is a column Better Auth reads and returns but never takes from a caller
-      // (`input: false`): only ./users.ts sets it.
+      // `role` is a column Better Auth reads and returns but never takes from a caller (`input: false`): only ./users.ts sets it.
       additionalFields: {
         role: { type: "string", required: false, input: false, defaultValue: "user" },
       },
-      // The backstop: no OAuth sign-in ever creates a user. In 1.7.6 the id-token path of
-      // /sign-in/social honoured a caller's `requestSignUp: true` over `disableImplicitSignUp`,
-      // and read only `provider.disableSignUp` (a property Google's provider never sets) —
-      // Google's setting lives in `provider.options.disableSignUp` — so without this, anyone
-      // could POST their own Google id token and get a user. 1.7.7 fixed that by also reading
-      // `provider.options?.disableSignUp`; `requestSignUp` still overrides `disableImplicitSignUp`
-      // by design. Kept as defence in depth: it runs inside createUser, whatever route got there.
+      // The backstop: no OAuth sign-in ever creates a user. In 1.7.6 the id-token path of /sign-in/social honoured a caller's `requestSignUp: true` over `disableImplicitSignUp`, and read only `provider.disableSignUp` (a property Google's provider never sets) — Google's setting lives in `provider.options.disableSignUp` — so without this, anyone could POST their own Google id token and get a user. 1.7.7 fixed that by also reading `provider.options?.disableSignUp`; `requestSignUp` still overrides `disableImplicitSignUp` by design. Kept as defence in depth: it runs inside createUser, whatever route got there.
       validateUserInfo: async ({ source }) =>
         source.method === "oauth" && source.action === "create-user"
           ? { error: "signup_disabled", errorDescription: "signup disabled" }
@@ -219,22 +195,18 @@ function createInstance(opts: BetterAuthProviderOptions) {
       updateAge: DAY, // refreshed on use once older than a day
     },
     databaseHooks: {
-      // Better Auth stores no third-party API token (security rule 7): a provider's access,
-      // refresh and id tokens are dropped before every account write.
+      // Better Auth stores no third-party API token (security rule 7): a provider's access, refresh and id tokens are dropped before every account write.
       account: {
         create: { before: async (row) => ({ data: withoutTokens(row) }) },
         update: { before: async (row) => ({ data: withoutTokens(row) }) },
       },
     },
     advanced: {
-      // `appUser.id` is a uuid column, and app tables' foreign keys point at it. Generated here for
-      // all four tables: Better Auth's `"uuid"` setting leaves it to a database default, which the
-      // text ids of `session`, `account` and `verification` do not have.
+      // `appUser.id` is a uuid column, and app tables' foreign keys point at it. Generated here for all four tables: Better Auth's `"uuid"` setting leaves it to a database default, which the text ids of `session`, `account` and `verification` do not have.
       database: { generateId: () => randomUUID() },
       defaultCookieAttributes: {
         httpOnly: true,
-        // A magic link is a top-level navigation from a mail client; `strict` would drop the
-        // session on that first request.
+        // A magic link is a top-level navigation from a mail client; `strict` would drop the session on that first request.
         sameSite: "lax",
         path: "/",
         secure: opts.baseURL.startsWith("https://"),
@@ -246,13 +218,10 @@ function createInstance(opts: BetterAuthProviderOptions) {
         expiresIn: ttlSeconds, // and single use
         // There is no public sign-up: a user row is added out of band (./users.ts).
         disableSignUp: true,
-        // The token is stored hashed, so a copy of the database (every dev branch is one) holds
-        // no link that works.
+        // The token is stored hashed, so a copy of the database (every dev branch is one) holds no link that works.
         storeToken: "hashed",
         sendMagicLink: async ({ email, url }, ctx) => {
-          // The plugin calls this for EVERY address and then answers 200 either way, so the
-          // enumeration guard lives here: an unknown address is sent nothing and looks identical
-          // to a known one. Resolved through Better Auth's own adapter, not a query in this layer.
+          // The plugin calls this for EVERY address and then answers 200 either way, so the enumeration guard lives here: an unknown address is sent nothing and looks identical to a known one. Resolved through Better Auth's own adapter, not a query in this layer.
           const existing = await ctx?.context.internalAdapter.findUserByEmail(
             normaliseEmail(email),
           );
@@ -286,9 +255,7 @@ function withoutTokens<T extends Record<string, unknown>>(row: T): T {
 }
 
 /**
- * Runs a Better Auth call. A refusal says nothing about the address (every 4xx and 5xx is
- * `unavailable`). The log line carries the status and message, never the address the caller typed
- * (the mailer redacts addresses from a Resend refusal).
+ * Runs a Better Auth call. A refusal says nothing about the address (every 4xx and 5xx is `unavailable`). The log line carries the status and message, never the address the caller typed (the mailer redacts addresses from a Resend refusal).
  */
 async function attempt(what: string, call: () => Promise<unknown>): Promise<AuthResult> {
   try {

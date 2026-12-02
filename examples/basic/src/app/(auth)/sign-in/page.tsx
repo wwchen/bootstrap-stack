@@ -13,8 +13,7 @@ function first(value: string | string[] | undefined): string | undefined {
 type Notice = { status: "success" | "error"; text: string };
 
 /**
- * The page says only fixed sentences, chosen by the short codes the actions and Better Auth put in
- * the URL. Nothing from the URL is ever rendered, and nothing says whether an address was added.
+ * The page says only fixed sentences, chosen by the short codes the actions and Better Auth put in the URL. Nothing from the URL is ever rendered, and nothing says whether an address was added.
  */
 function noticeFor(params: Record<string, string | string[] | undefined>): Notice | null {
   const failed = first(params.failed);

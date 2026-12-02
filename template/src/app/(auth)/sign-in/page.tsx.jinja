@@ -13,8 +13,7 @@ function first(value: string | string[] | undefined): string | undefined {
 type Notice = { status: "success" | "error"; text: string };
 
 /**
- * The page says only fixed sentences, chosen by the short codes the actions and Better Auth put in
- * the URL. Nothing from the URL is ever rendered, and nothing says whether an address was added.
+ * The page says only fixed sentences, chosen by the short codes the actions and Better Auth put in the URL. Nothing from the URL is ever rendered, and nothing says whether an address was added.
  */
 function noticeFor(params: Record<string, string | string[] | undefined>): Notice | null {
   const failed = first(params.failed);
@@ -29,8 +28,7 @@ function noticeFor(params: Record<string, string | string[] | undefined>): Notic
     return { status: "error", text: "Sign-in is unavailable right now. Try again shortly." };
   }
 {%- if google_sign_in %}
-  // Better Auth's codes for a refused Google sign-in: an email nobody added, or one Google has
-  // not verified. Both read the same.
+  // Better Auth's codes for a refused Google sign-in: an email nobody added, or one Google has not verified. Both read the same.
   if (error === "signup_disabled" || error === "account_not_linked") {
     return {
       status: "error",

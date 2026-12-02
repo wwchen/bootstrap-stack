@@ -5,8 +5,7 @@ import type { AuthTables } from "../auth/better-auth/tables.ts";
  * The `connection` table: an account at another service that a signed-in person connected so the app can work on their behalf. The app re-exports it from its schema next to the auth tables, so drizzle-kit generates it into the app's own migrations.
  *
  * - One connection per person per provider (reconnecting replaces the token).
- * - One person per provider account (`subject`): an account already connected to someone else is
- *   refused, so two people can never share one account's data.
+ * - One person per provider account (`subject`): an account already connected to someone else is refused, so two people can never share one account's data.
  * - Removing the person removes their connections (the foreign key cascades in the same statement).
  * - `token` is only ever ciphertext (`crypto.ts`).
  */

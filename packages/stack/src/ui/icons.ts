@@ -5,9 +5,7 @@ import * as lds from "@lew-ds/lds-react";
 import names from "@lew-ds/open-icons/names.json" with { type: "json" };
 
 /**
- * The page's icon sprite holds the app's icons plus what LDS's components draw on their own. A
- * glyph a component names but the sprite lacks renders as nothing, with no error anywhere, so this
- * reads every glyph name the app's source hands an LDS component and checks it is in the sprite.
+ * The page's icon sprite holds the app's icons plus what LDS's components draw on their own. A glyph a component names but the sprite lacks renders as nothing, with no error anywhere, so this reads every glyph name the app's source hands an LDS component and checks it is in the sprite.
  */
 
 export interface IconReport {
@@ -35,9 +33,7 @@ const IMPORTS_LDS = /from "(?:@wwchen\/stack\/ui|@lew-ds\/lds-react)"/;
 const ICON_DATA = /\b(?:icon|iconStart|iconEnd):\s*"([^"]+)"/g;
 
 /**
- * Whether the file renders an LDS component, however it imports it: an app's own re-export
- * (`@/components/ui/lds`) is as much LDS as `@wwchen/stack/ui`. A file that does is where a glyph
- * listed as data (`{ href: "/", icon: "home" }`, handed on as `<Icon name={view.icon} />`) is drawn.
+ * Whether the file renders an LDS component, however it imports it: an app's own re-export (`@/components/ui/lds`) is as much LDS as `@wwchen/stack/ui`. A file that does is where a glyph listed as data (`{ href: "/", icon: "home" }`, handed on as `<Icon name={view.icon} />`) is drawn.
  */
 function rendersLds(text: string): boolean {
   for (const tag of text.matchAll(/<([A-Z]\w*)/g)) {
@@ -57,8 +53,7 @@ function braced(text: string, open: number): string {
 }
 
 /**
- * Whether the tag opened at `from` is still open at `to`: no `>` outside braces and quotes between
- * them. A `=>` or `>` inside a `{…}` value or a string does not close it.
+ * Whether the tag opened at `from` is still open at `to`: no `>` outside braces and quotes between them. A `=>` or `>` inside a `{…}` value or a string does not close it.
  */
 function tagOpenAt(text: string, from: number, to: number): boolean {
   let depth = 0;
@@ -85,11 +80,7 @@ function enclosingTag(text: string, at: number): string | undefined {
 }
 
 /**
- * Every glyph name a JSX source hands an LDS component: a literal (`iconStart="edit"`) or any
- * string in an expression (`iconStart={open ? "chevron-up" : "chevron-down"}`), except an
- * attribute value nested inside it (`type="button"` on an element passed as the icon). Also an
- * `icon: "…"` in an object literal (a SegmentedControl option, a nav's list of views), in a file
- * that imports LDS or renders an LDS component.
+ * Every glyph name a JSX source hands an LDS component: a literal (`iconStart="edit"`) or any string in an expression (`iconStart={open ? "chevron-up" : "chevron-down"}`), except an attribute value nested inside it (`type="button"` on an element passed as the icon). Also an `icon: "…"` in an object literal (a SegmentedControl option, a nav's list of views), in a file that imports LDS or renders an LDS component.
  */
 function glyphNamesIn(text: string): string[] {
   const found: string[] = [];

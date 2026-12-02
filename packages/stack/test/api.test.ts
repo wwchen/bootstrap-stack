@@ -247,8 +247,7 @@ describe("apiHandler", () => {
     await expect(readJson(req(), broken)).rejects.toThrow("bug in the transform");
   });
 
-  // Only the request body's own parse is the caller's fault. The same errors from the route's own
-  // code (bad stored JSON, a row that fails its schema) are bugs: logged, and an opaque 500.
+  // Only the request body's own parse is the caller's fault. The same errors from the route's own code (bad stored JSON, a row that fails its schema) are bugs: logged, and an opaque 500.
   it.each([
     ["a SyntaxError", () => JSON.parse("{stored")],
     ["a ZodError", () => z.object({ internalColumn: z.string() }).parse({})],

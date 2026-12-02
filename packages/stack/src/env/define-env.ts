@@ -9,9 +9,7 @@ export interface EnvProblem {
 }
 
 /**
- * Thrown by `defineEnv` with every problem found, not just the first. The message names each bad
- * variable and says what is wrong with it; it never contains a variable's value, because values
- * can be secrets.
+ * Thrown by `defineEnv` with every problem found, not just the first. The message names each bad variable and says what is wrong with it; it never contains a variable's value, because values can be secrets.
  */
 export class ConfigError extends Error {
   readonly problems: EnvProblem[];
@@ -43,8 +41,7 @@ const TRAILING_NEWLINES = /[\r\n]+$/;
 const isBlank = (value: string | undefined): boolean => value === undefined || value.trim() === "";
 
 /**
- * Resolves one variable: the plain name, else the contents of `<NAME>_FILE`. Blank counts as
- * absent, because `KEY=` in a `.env` file means "not set". Both set is a mistake.
+ * Resolves one variable: the plain name, else the contents of `<NAME>_FILE`. Blank counts as absent, because `KEY=` in a `.env` file means "not set". Both set is a mistake.
  */
 function resolve(name: string, source: EnvSource, problems: EnvProblem[]): string | undefined {
   const direct = isBlank(source[name]) ? undefined : source[name];
@@ -91,12 +88,8 @@ function withVercelAppUrl(source: EnvSource): EnvSource {
  * Validates `source` (default `process.env`, the only place the package reads it) against `schema`.
  *
  * - Blank values are absent; `<NAME>_FILE` is read when `<NAME>` is unset (both set is an error).
- * - Production requirements are checked against the resolved value before defaults apply, so a
- *   development default can never satisfy one.
- * - During a Next build (`NEXT_PHASE=phase-production-build`) or with `SKIP_ENV_VALIDATION=1`, a
- *   build is not a boot: production requirements, groups and a missing `DATABASE_URL` are not
- *   enforced (a placeholder stands in), but defaults still apply. With `NODE_ENV=production`,
- *   `SKIP_ENV_VALIDATION` is ignored outside the build phase.
+ * - Production requirements are checked against the resolved value before defaults apply, so a development default can never satisfy one.
+ * - During a Next build (`NEXT_PHASE=phase-production-build`) or with `SKIP_ENV_VALIDATION=1`, a build is not a boot: production requirements, groups and a missing `DATABASE_URL` are not enforced (a placeholder stands in), but defaults still apply. With `NODE_ENV=production`, `SKIP_ENV_VALIDATION` is ignored outside the build phase.
  * - When the schema has `APP_URL` and it is unset, it is derived on Vercel: from VERCEL_PROJECT_PRODUCTION_URL in production, from VERCEL_BRANCH_URL / VERCEL_URL on a preview, so apps that extend the stack schema get it for free.
  * - Throws one `ConfigError` listing every problem.
  */
@@ -111,9 +104,7 @@ export function defineEnv<S extends z.ZodRawShape>(
     resolved[name] = resolve(name, source, problems);
   }
 
-  // SKIP_ENV_VALIDATION is for builds and tooling. A production server that inherited it would
-  // boot on development defaults (a public BETTER_AUTH_SECRET), so production honours it only in
-  // the build phase.
+  // SKIP_ENV_VALIDATION is for builds and tooling. A production server that inherited it would boot on development defaults (a public BETTER_AUTH_SECRET), so production honours it only in the build phase.
   const building = source.NEXT_PHASE === "phase-production-build";
   const skipValidation =
     building || (source.SKIP_ENV_VALIDATION === "1" && source.NODE_ENV !== "production");
@@ -122,8 +113,7 @@ export function defineEnv<S extends z.ZodRawShape>(
   }
 
   const parsed = z.object(spec.schema).safeParse(resolved);
-  // One problem per variable: a bad `_FILE` also leaves its plain name unset, and a missing
-  // production secret may also fail the schema.
+  // One problem per variable: a bad `_FILE` also leaves its plain name unset, and a missing production secret may also fail the schema.
   const reported = new Set(problems.flatMap((p) => [p.variable, p.variable.replace(/_FILE$/, "")]));
   if (!parsed.success) {
     for (const issue of parsed.error.issues) {

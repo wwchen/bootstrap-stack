@@ -1,5 +1,4 @@
-// PGlite is an optional peer: a Postgres-only setup (TEST_DATABASE_URL) does not install it. Here
-// both packages are "missing" (their import throws, as Node's would), and each is recorded if loaded.
+// PGlite is an optional peer: a Postgres-only setup (TEST_DATABASE_URL) does not install it. Here both packages are "missing" (their import throws, as Node's would), and each is recorded if loaded.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as schema from "./fixtures/schema.ts";
 

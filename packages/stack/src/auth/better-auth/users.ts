@@ -6,14 +6,9 @@ import type { AppUser, AuthProvider, Role } from "../types.ts";
 import type { AuthTables } from "./tables.ts";
 
 /**
- * Who gets in. Sign-in never creates a user, so a person exists because an admin added their email
- * here (from a dashboard, or `stack user:create`); they then sign in with a magic link or Google
- * like anyone else. Removing a person deletes their user row, sessions and accounts in one
- * transaction, so a cookie they still hold stops working on their next request.
+ * Who gets in. Sign-in never creates a user, so a person exists because an admin added their email here (from a dashboard, or `stack user:create`); they then sign in with a magic link or Google like anyone else. Removing a person deletes their user row, sessions and accounts in one transaction, so a cookie they still hold stops working on their next request.
  *
- * The app always has an admin once it has one: any change that would leave none is refused inside
- * the transaction that holds a lock on the admin rows, so two concurrent demotions cannot both
- * succeed.
+ * The app always has an admin once it has one: any change that would leave none is refused inside the transaction that holds a lock on the admin rows, so two concurrent demotions cannot both succeed.
  */
 
 export class DuplicateUserError extends Error {
@@ -121,8 +116,7 @@ export function createUsers(db: Database, tables: AuthTables): AuthProvider["use
         await lockTarget(tx, userId);
         if (admins.includes(userId) && admins.length <= 1) throw new LastAdminError();
 
-        // The foreign keys cascade these too; deleting them by name keeps the guarantee — no
-        // session or linked account outlives the person — independent of the app's constraints.
+        // The foreign keys cascade these too; deleting them by name keeps the guarantee — no session or linked account outlives the person — independent of the app's constraints.
         await tx.delete(session).where(eq(session.userId, userId));
         await tx.delete(account).where(eq(account.userId, userId));
         await tx.delete(appUser).where(eq(appUser.id, userId));

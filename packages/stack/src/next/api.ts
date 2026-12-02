@@ -4,16 +4,11 @@ import type { Session } from "../auth/types.ts";
 import { hasNoBody, isJsonRequest, isMutation, isSameOrigin } from "../http/guards.ts";
 
 /**
- * The shell every API route runs in: session, admin check, the request guards, the handler, and
- * the envelope for whatever it throws. Written once so route files cannot drift on it.
+ * The shell every API route runs in: session, admin check, the request guards, the handler, and the envelope for whatever it throws. Written once so route files cannot drift on it.
  *
- * Every failure answers `{ error: { code, message } }`. An `ApiError` is answered as it says; that
- * is how `readJson` reports the request body (400 `invalid_json`, 422 `invalid_input`). Anything
- * else is a bug, even a SyntaxError or a ZodError from the route's own code, and becomes a 500 with
- * a fixed message: what was thrown is logged for the operator and never sent to the caller.
+ * Every failure answers `{ error: { code, message } }`. An `ApiError` is answered as it says; that is how `readJson` reports the request body (400 `invalid_json`, 422 `invalid_input`). Anything else is a bug, even a SyntaxError or a ZodError from the route's own code, and becomes a 500 with a fixed message: what was thrown is logged for the operator and never sent to the caller.
  *
- * `CRON_SECRET` and `HEALTH_TOKEN` are never read here. This wrapper accepts a session and nothing
- * else, so neither secret opens an API route.
+ * `CRON_SECRET` and `HEALTH_TOKEN` are never read here. This wrapper accepts a session and nothing else, so neither secret opens an API route.
  */
 
 /** An error a route throws on purpose: its message is written for the caller and is sent as is. */
@@ -39,8 +34,7 @@ export class NotFoundError extends ApiError {
 }
 
 /**
- * A path id that is not a uuid: the same 404 a missing row gets, but told apart from one so a
- * route that surfaces its own not-found message never surfaces this one.
+ * A path id that is not a uuid: the same 404 a missing row gets, but told apart from one so a route that surfaces its own not-found message never surfaces this one.
  */
 export class PathIdError extends NotFoundError {
   constructor() {
@@ -50,9 +44,7 @@ export class PathIdError extends NotFoundError {
 }
 
 /**
- * A path id, or a `PathIdError` for the wrapper to answer. Anything that is not a uuid cannot name
- * a row, so it is the same 404 a missing row gets, answered before the query: Postgres would
- * otherwise reject the cast and turn a typo'd URL into a 500.
+ * A path id, or a `PathIdError` for the wrapper to answer. Anything that is not a uuid cannot name a row, so it is the same 404 a missing row gets, answered before the query: Postgres would otherwise reject the cast and turn a typo'd URL into a 500.
  */
 export function requirePathId(value: string): string {
   if (!z.uuid().safeParse(value).success) throw new PathIdError();
@@ -81,10 +73,7 @@ function zodIssues(error: unknown): z.core.$ZodIssue[] | undefined {
 export type BodySchema<T> = { parse(input: unknown): T };
 
 /**
- * The request's JSON body, parsed by `schema` when one is given. A body that is not JSON throws a
- * 400 `invalid_json`; one the schema rejects, a 422 `invalid_input` whose `details` list each
- * issue's path and message (never the input's values). Both are `ApiError`s for `apiHandler` to
- * answer. Anything else thrown, by the schema's own transforms for one, passes through as a bug.
+ * The request's JSON body, parsed by `schema` when one is given. A body that is not JSON throws a 400 `invalid_json`; one the schema rejects, a 422 `invalid_input` whose `details` list each issue's path and message (never the input's values). Both are `ApiError`s for `apiHandler` to answer. Anything else thrown, by the schema's own transforms for one, passes through as a bug.
  */
 export async function readJson(req: Request): Promise<unknown>;
 export async function readJson<T>(req: Request, schema: BodySchema<T>): Promise<T>;
@@ -134,8 +123,7 @@ export function apiHandler<C = unknown>(
       }
 
       if (isMutation(req)) {
-        // JSON only, so a cross-site form post can't reach a handler; a request with no body at
-        // all (a plain `DELETE`) has nothing to be JSON, and a form always sends a Content-Type.
+        // JSON only, so a cross-site form post can't reach a handler; a request with no body at all (a plain `DELETE`) has nothing to be JSON, and a form always sends a Content-Type.
         if (!isJsonRequest(req) && !hasNoBody(req)) {
           return apiError(415, "unsupported_media_type", "Send application/json.");
         }

@@ -4,8 +4,7 @@ import { signOut } from "@/app/(auth)/actions";
 import { auth } from "@/lib/auth";
 
 /**
- * Every signed-in page. `requireSession()` is the real check (the proxy only looks for a cookie):
- * anyone without a session goes to sign-in.
+ * Every signed-in page. `requireSession()` is the real check (the proxy only looks for a cookie): anyone without a session goes to sign-in.
  */
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const { user } = await auth.requireSession();

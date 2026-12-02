@@ -7,9 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as schema from "@/db/schema";
 
 /**
- * `stack user:create`, for real: the built CLI imports this app's `src/lib/auth.ts` with Node's
- * type stripping (so everything it reaches must use relative `.ts` imports) and adds the user to a
- * throwaway database. Nothing is mocked.
+ * `stack user:create`, for real: the built CLI imports this app's `src/lib/auth.ts` with Node's type stripping (so everything it reaches must use relative `.ts` imports) and adds the user to a throwaway database. Nothing is mocked.
  */
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
@@ -47,8 +45,7 @@ describe("stack user:create", () => {
   });
 
   it("adds an admin through the app's own auth", async () => {
-    // A test pool holds PGlite's one connection only while it runs a query, so the CLI's own pool
-    // gets it in between.
+    // A test pool holds PGlite's one connection only while it runs a query, so the CLI's own pool gets it in between.
     const result = await stack(
       ["user:create", " New.Person@Example.com ", "--admin"],
       database.url,

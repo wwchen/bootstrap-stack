@@ -2,10 +2,7 @@ import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { vi } from "vitest";
 
 /**
- * A stand-in for Google, so Better Auth's real Google provider runs with no network. Its two
- * outbound calls are answered here through a stubbed `fetch`: the authorization-code exchange
- * (which returns an id token Better Auth decodes for the profile) and the signing keys (which the
- * id-token sign-in verifies against). Any other request fails the test.
+ * A stand-in for Google, so Better Auth's real Google provider runs with no network. Its two outbound calls are answered here through a stubbed `fetch`: the authorization-code exchange (which returns an id token Better Auth decodes for the profile) and the signing keys (which the id-token sign-in verifies against). Any other request fails the test.
  */
 
 export const GOOGLE_CLIENT_ID = "test-client.apps.googleusercontent.com";

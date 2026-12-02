@@ -5,8 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runCli } from "../src/cli/index.ts";
 import { fakeCli, hostOf, neonCalls, urlOf } from "./helpers/fake-cli.ts";
 
-// R31: a dev branch is never one of the shared branches or production, under either name. The
-// project here calls production `main`, and also has a non-default branch named `production`.
+// R31: a dev branch is never one of the shared branches or production, under either name. The project here calls production `main`, and also has a non-default branch named `production`.
 const NOT_DEV = ["seed", "seed-next", "preview", "production", "main"];
 const sharedProject = (name: string) =>
   fakeCli({
@@ -231,9 +230,7 @@ describe("stack neon seed", () => {
     expect(names(t)).toEqual(["production", "seed"]);
   });
 
-  // A schema-only branch still carries drizzle's journal (DDL and rows travel together for it),
-  // and a full copy carries everything; either way migrate must start from nothing, or 0000 fails
-  // with "relation already exists" on any production that has been migrated.
+  // A schema-only branch still carries drizzle's journal (DDL and rows travel together for it), and a full copy carries everything; either way migrate must start from nothing, or 0000 fails with "relation already exists" on any production that has been migrated.
   it("drops every non-system schema (rows and all), then migrates from empty", async () => {
     for (const failSchemaOnly of [false, true]) {
       const t = fakeCli({

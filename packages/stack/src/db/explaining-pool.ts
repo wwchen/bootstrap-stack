@@ -3,12 +3,7 @@ import { Pool, type PoolClient } from "pg";
 /**
  * A `pg` Pool for PGlite (a local PGlite dev database, and the PGlite test database) — never built in production.
  *
- * PGlite over pglite-socket serves exactly one connection: a second client is refused, not queued,
- * and after any SQL error the server drops that connection and briefly resets the next one while it
- * tears the old one down. So a refused or reset checkout is retried for a few seconds — the other
- * holder (a script, the dev server, the socket being torn down) lets go within milliseconds — and
- * then fails with a hint that names the likely cause. `pool.query` checks out through
- * `connect(callback)`, so both call shapes go through one path.
+ * PGlite over pglite-socket serves exactly one connection: a second client is refused, not queued, and after any SQL error the server drops that connection and briefly resets the next one while it tears the old one down. So a refused or reset checkout is retried for a few seconds — the other holder (a script, the dev server, the socket being torn down) lets go within milliseconds — and then fails with a hint that names the likely cause. `pool.query` checks out through `connect(callback)`, so both call shapes go through one path.
  */
 
 export const PGLITE_HINT =
@@ -19,16 +14,14 @@ export const PGLITE_HINT =
 const RETRY_FOR_MS = 5_000;
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-// The connection never became usable: refused, reset, or (on Linux) terminated by the server while
-// it tears down the connection an earlier SQL error dropped. A SQL error is not one of these.
+// The connection never became usable: refused, reset, or (on Linux) terminated by the server while it tears down the connection an earlier SQL error dropped. A SQL error is not one of these.
 function refused(error: unknown): boolean {
   const code = (error as { code?: string } | null)?.code;
   if (code === "ECONNREFUSED" || code === "ECONNRESET") return true;
   return error instanceof Error && /Connection terminated unexpectedly/.test(error.message);
 }
 
-// A checked-out client is probed before it is handed out, so a connection lost to that teardown
-// fails here — where it is safe to retry — rather than on the caller's statement.
+// A checked-out client is probed before it is handed out, so a connection lost to that teardown fails here — where it is safe to retry — rather than on the caller's statement.
 async function usable(client: PoolClient): Promise<PoolClient> {
   try {
     await client.query("select 1");
