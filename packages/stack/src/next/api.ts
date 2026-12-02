@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { StackAuth } from "../auth/index.ts";
 import type { Session } from "../auth/types.ts";
-import { isJsonRequest, isMutation, isSameOrigin } from "../http/guards.ts";
+import { hasNoBody, isJsonRequest, isMutation, isSameOrigin } from "../http/guards.ts";
 
 /**
  * The shell every API route runs in: session, admin check, the request guards, the handler, and
@@ -134,7 +134,9 @@ export function apiHandler<C = unknown>(
       }
 
       if (isMutation(req)) {
-        if (!isJsonRequest(req)) {
+        // JSON only, so a cross-site form post can't reach a handler; a request with no body at
+        // all (a plain `DELETE`) has nothing to be JSON, and a form always sends a Content-Type.
+        if (!isJsonRequest(req) && !hasNoBody(req)) {
           return apiError(415, "unsupported_media_type", "Send application/json.");
         }
         if (!isSameOrigin(req))
