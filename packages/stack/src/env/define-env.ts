@@ -71,17 +71,10 @@ function resolve(name: string, source: EnvSource, problems: EnvProblem[]): strin
 }
 
 /**
- * On Vercel an unset APP_URL is derived from the platform's own hostnames, so a new project boots
- * before anyone knows its domain. Deliberately not a schema default: the derived value is placed in
- * the source, so it satisfies the production requirement on Vercel and nowhere else. An explicit
- * APP_URL (or APP_URL_FILE) always wins.
+ * On Vercel an unset APP_URL is derived from the platform's own hostnames, so a new project boots before anyone knows its domain. Deliberately not a schema default: the derived value is placed in the source, so it satisfies the production requirement on Vercel and nowhere else. An explicit APP_URL (or APP_URL_FILE) always wins.
  *
- * - Production: `VERCEL_PROJECT_PRODUCTION_URL`, the project's production domain (its shortest
- *   custom domain, else its `vercel.app` one). Never `VERCEL_URL`, which names one deployment, not
- *   the address people use.
- * - Preview: the branch alias first, the deployment URL only without one. Deployment Protection's
- *   Vercel sign-in is per hostname, so a magic link pointing at the other hostname makes the owner
- *   sign in to Vercel again first.
+ * - Production: `VERCEL_PROJECT_PRODUCTION_URL`, the project's production domain (its shortest custom domain, else its `vercel.app` one). Never `VERCEL_URL`, which names one deployment, not the address people use.
+ * - Preview: the branch alias first, the deployment URL only without one. Deployment Protection's Vercel sign-in is per hostname, so a magic link pointing at the other hostname makes the owner sign in to Vercel again first.
  */
 function withVercelAppUrl(source: EnvSource): EnvSource {
   if (!isBlank(source.APP_URL) || !isBlank(source.APP_URL_FILE)) return source;
@@ -104,9 +97,7 @@ function withVercelAppUrl(source: EnvSource): EnvSource {
  *   build is not a boot: production requirements, groups and a missing `DATABASE_URL` are not
  *   enforced (a placeholder stands in), but defaults still apply. With `NODE_ENV=production`,
  *   `SKIP_ENV_VALIDATION` is ignored outside the build phase.
- * - When the schema has `APP_URL` and it is unset, it is derived on Vercel: from
- *   VERCEL_PROJECT_PRODUCTION_URL in production, from VERCEL_BRANCH_URL / VERCEL_URL on a preview,
- *   so apps that extend the stack schema get it for free.
+ * - When the schema has `APP_URL` and it is unset, it is derived on Vercel: from VERCEL_PROJECT_PRODUCTION_URL in production, from VERCEL_BRANCH_URL / VERCEL_URL on a preview, so apps that extend the stack schema get it for free.
  * - Throws one `ConfigError` listing every problem.
  */
 export function defineEnv<S extends z.ZodRawShape>(

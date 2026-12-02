@@ -14,7 +14,7 @@ uvx --from copier==9.19.1 copier copy --trust gh:wwchen/bootstrap-stack my-app
 cd my-app
 ```
 
-Copier asks for the app's name, whether to offer Google sign-in, and whether to add a scheduled-job route, then installs dependencies and writes the stack blocks (the template's tasks, which is why it needs `--trust`). Then follow `docs/runbook.md` to create the Neon project, seed it, and wire Vercel.
+Copier asks for the app's name, whether to offer Google sign-in, and whether to add a scheduled-job route, then runs `git init` (on `main`, unless the folder is already in a repository), installs dependencies and writes the stack blocks (the template's tasks, which is why it needs `--trust`). Then follow `docs/runbook.md` to create the Neon project, seed it, and wire Vercel.
 
 ## Keep an app current
 
