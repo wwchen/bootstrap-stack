@@ -1,0 +1,25 @@
+# PR titles must be conventional commits: a squash merge commits the title to main, and release-please reads only conventional commits.
+name: pr-title
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  conventional:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check the title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          types='feat|fix|chore|docs|refactor|test|ci|build|perf|revert|style'
+          if ! printf '%s' "$TITLE" | grep -Eq "^(${types})(\([a-z0-9._/-]+\))?!?: .+"; then
+            echo "PR title is not a conventional commit: ${TITLE}" >&2
+            echo "Use e.g. 'fix(auth): …' or 'feat(template): …' — a squash merge commits this title." >&2
+            exit 1
+          fi
