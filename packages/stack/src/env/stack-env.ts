@@ -24,6 +24,14 @@ export const stackEnvSchema = {
   EMAIL_FROM: z.string().default("App <no-reply@example.invalid>"),
   MAGIC_LINK_SINK_PATH: z.string().default(".magic-links.log"),
   CRON_SECRET: z.string().optional(),
+  // Encrypts connected-account tokens (`@wwchen/stack/connections`): 32 bytes, base64
+  // (`openssl rand -base64 32`). Keep it forever: a new key makes every stored token unreadable.
+  TOKEN_ENCRYPTION_KEY: z
+    .string()
+    .refine((v) => Buffer.from(v, "base64").length === 32, {
+      message: "must be 32 bytes, base64-encoded (openssl rand -base64 32)",
+    })
+    .optional(),
   HEALTH_TOKEN: z.string().optional(),
   // Sign in with Google. Both or neither (group `google`).
   GOOGLE_CLIENT_ID: z.string().optional(),

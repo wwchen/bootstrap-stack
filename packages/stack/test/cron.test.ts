@@ -42,6 +42,19 @@ describe("cronRoute", () => {
     expect(await res.json()).toEqual({ materialised: 3, skipped: 1 });
   });
 
+  it("answers 500 with the same counts while the job reports alerting: true", async () => {
+    const route = cronRoute(async () => ({ synced: 3, failed: 1, alerting: true }), {
+      secret: "s",
+    });
+    const res = await route(call("Bearer s"));
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ synced: 3, failed: 1, alerting: true });
+    for (const alerting of [false, "true", 1]) {
+      const quiet = cronRoute(async () => ({ synced: 3, alerting }), { secret: "s" });
+      expect((await quiet(call("Bearer s"))).status).toBe(200);
+    }
+  });
+
   it("answers an empty object when the job returns nothing", async () => {
     const route = cronRoute(async () => undefined, { secret: "s" });
     expect(await (await route(call("Bearer s"))).json()).toEqual({});

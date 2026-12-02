@@ -7,6 +7,9 @@ import { apiError } from "./api.ts";
  * refused (an empty bearer is not accepted), and the response is whatever `fn` returned, which
  * must be counts. No row data, no ids, no messages.
  *
+ * A job that returns `alerting: true` answers 500 with the same counts, so an uptime monitor calling
+ * it alerts: a multi-person job sets it while someone's failure is new (`@wwchen/stack/jobs`).
+ *
  * `export const GET = cronRoute(tick, { secret: env.CRON_SECRET })`.
  */
 export function cronRoute(
@@ -29,7 +32,11 @@ export function cronRoute(
 
     try {
       const counts = await fn(req);
-      return Response.json(counts ?? {}, { headers: { "cache-control": "no-store" } });
+      const alerting = (counts as { alerting?: unknown } | null)?.alerting === true;
+      return Response.json(counts ?? {}, {
+        status: alerting ? 500 : 200,
+        headers: { "cache-control": "no-store" },
+      });
     } catch (error) {
       // A short-lived function can be frozen before a logger drains, so this is the one line.
       console.error("[cron] job failed", error);
