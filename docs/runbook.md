@@ -147,6 +147,10 @@ template, `@v{{stack_version}}` workflow pin and `copier update`'s `v${version}`
 Apps pick a release up through their `copier-update` workflow, one PR per release
 (`docs/upgrading.md`).
 
+- **PR titles are conventional commits** (`fix(auth): …`, `feat(template): …`), checked by `pr-title.yml`: a squash merge commits the title to `main`, and release-please reads only conventional commits.
+- **Release runs go one at a time**, and `publish` checks out the release's tag and refuses a `packages/stack` version that is not the tag's.
+- **To publish a tagged release that never reached npm**, run the `release` workflow by hand (Actions → release → Run workflow) with its tag, `vX.Y.Z`.
+
 ### First publish (manual, by Will)
 
 Trusted publishing can only be configured on a package that already exists, so the first version is

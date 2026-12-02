@@ -1,14 +1,45 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const repoRoot = new URL("../../../", import.meta.url);
 const read = (path: string) => readFileSync(fileURLToPath(new URL(path, repoRoot)), "utf8");
 
+/** Workflows that run only shell steps (no `uses:`), so the pin check has nothing to pin. */
+const usesNoAction = new Set([".github/workflows/pr-title.yml"]);
+
+/** A workflow step's `run: |` block, de-indented by `indent`: the shell GitHub runs for it. */
+function runBlock(text: string, stepName: string, indent: number): string {
+  const lines = text.split("\n");
+  const start = lines.findIndex((line) => line.trim() === `- name: ${stepName}`);
+  expect(start, stepName).toBeGreaterThan(-1);
+  const run = lines.findIndex((line, i) => i > start && line.trim() === "run: |");
+  const body: string[] = [];
+  for (const line of lines.slice(run + 1)) {
+    if (line.trim() !== "" && !line.startsWith(" ".repeat(indent))) break;
+    body.push(line.slice(indent));
+  }
+  return body.join("\n");
+}
+
+/** Runs a script as Actions does (`bash -eo pipefail`), in a bare environment. */
+function runShell(script: string, env: Record<string, string>, cwd?: string) {
+  return spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", script], {
+    // PATH, NODE_ENV (the types require it) and what the step reads.
+    env: { PATH: process.env.PATH ?? "", NODE_ENV: "test", ...env },
+    ...(cwd ? { cwd } : {}),
+    encoding: "utf8",
+  });
+}
+
 const workflows = [
   ".github/workflows/ci.yml",
   ".github/workflows/app-ci.yml",
   ".github/workflows/release.yml",
+  ".github/workflows/pr-title.yml",
   "template/.github/workflows/copier-update.yml",
 ];
 
@@ -20,7 +51,9 @@ function usesRefs(text: string): string[] {
 describe("workflows", () => {
   it.each(workflows)("%s pins every action to a 40-hex commit SHA", (file) => {
     const refs = usesRefs(read(file));
-    expect(refs.length).toBeGreaterThan(0);
+    // A guard against the parser matching nothing, except where a workflow uses no action at all.
+    if (usesNoAction.has(file)) expect(refs).toEqual([]);
+    else expect(refs.length).toBeGreaterThan(0);
     for (const ref of refs) expect(ref).toMatch(/^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/);
     // The version stays beside the SHA for humans and Renovate.
     for (const line of read(file).split("\n")) {
@@ -141,6 +174,78 @@ describe("workflows", () => {
     expect(publish).toContain("^v[0-9]+\\.[0-9]+\\.[0-9]+$");
     // The input reaches the shell only through the TAG variable, never interpolated into a script.
     expect(publish.split("steps:")[1] ?? "").not.toContain("inputs.tag");
+  });
+
+  it("runs one release at a time, in push order", () => {
+    const workflow = read(".github/workflows/release.yml");
+    expect(workflow).toMatch(/concurrency:\n\s+group: release\n\s+cancel-in-progress: false/);
+  });
+
+  describe("the publish job's guards, run as Actions runs them", () => {
+    const publish = () => read(".github/workflows/release.yml").split("\n  publish:")[1] ?? "";
+
+    it("accepts only a vX.Y.Z tag", () => {
+      const script = runBlock(publish(), "Check the tag", 10);
+      for (const tag of ["v0.2.1", "v10.20.300"]) {
+        expect(runShell(script, { TAG: tag }).status, tag).toBe(0);
+      }
+      for (const tag of ["", "0.2.1", "v0.2", "v0.2.1-rc.1", "v0.2.1; echo pwned", "main"]) {
+        const result = runShell(script, { TAG: tag });
+        expect(result.status, tag).not.toBe(0);
+        expect(result.stdout).not.toMatch(/^pwned$/m);
+      }
+    });
+
+    it("refuses to publish a package whose version is not the tag's", () => {
+      const script = runBlock(publish(), "The tag carries its own version", 10);
+      const dir = mkdtempSync(join(tmpdir(), "release-version-"));
+      try {
+        mkdirSync(join(dir, "packages/stack"), { recursive: true });
+        writeFileSync(
+          join(dir, "packages/stack/package.json"),
+          JSON.stringify({ version: "0.2.1" }),
+        );
+        expect(runShell(script, { TAG: "v0.2.1" }, dir).status).toBe(0);
+        expect(runShell(script, { TAG: "v0.2.2" }, dir).status).not.toBe(0);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  });
+
+  describe("PR titles", () => {
+    const checkTitle = (title: string) =>
+      runShell(runBlock(read(".github/workflows/pr-title.yml"), "Check the title", 10), {
+        TITLE: title,
+      });
+
+    // A squash merge commits the title as main's one commit, which is all release-please reads.
+    it("accepts conventional-commit titles, release-please's own included", () => {
+      for (const title of [
+        "fix(release): publish the release's tag",
+        "feat!: drop Node 22",
+        "chore(main): release 0.2.2",
+        "feat(template): HEAD on the cron route",
+      ]) {
+        expect(checkTitle(title).status, title).toBe(0);
+      }
+    });
+
+    it("refuses anything else, without running the title", () => {
+      for (const title of [
+        "Lessons from moving ifttt and cc",
+        // A type must open the title, not merely appear in it.
+        "WIP fix: something",
+        "fix:missing space",
+        "Feat: x",
+        "",
+        "$(echo pwned)",
+      ]) {
+        const result = checkTitle(title);
+        expect(result.status, title).not.toBe(0);
+        expect(result.stdout + result.stderr).not.toMatch(/^pwned$/m);
+      }
+    });
   });
 
   it("the release-please job may manage labels", () => {
