@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.3](https://github.com/wwchen/bootstrap-stack/compare/v0.6.2...v0.6.3) (2026-12-02)
+
+
+### Bug Fixes
+
+* **deps:** pin LDS 1.3.0 and lds-react 2.1.0 ([#33](https://github.com/wwchen/bootstrap-stack/issues/33)) ([3fe8f49](https://github.com/wwchen/bootstrap-stack/commit/3fe8f492f88734a1e2259008df2a8c799d804bee))
+
 ## [0.6.2](https://github.com/wwchen/bootstrap-stack/compare/v0.6.1...v0.6.2) (2026-12-02)
 
 
