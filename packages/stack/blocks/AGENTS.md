@@ -11,7 +11,8 @@
 | Typecheck | `pnpm typecheck` |
 | Lint / format | `pnpm lint` · `pnpm lint:fix` |
 | Tests | `pnpm test` · one file: `pnpm test tests/unit/<name>.test.ts` |
-| Migrate / seed | `pnpm db:migrate` · `pnpm db:seed` |
+| Migrate | `pnpm db:migrate` (your dev branch) |
+| Rebuild the `seed` branch (fake data; every dev and preview branch is cut from it) | `pnpm exec stack neon seed` |
 | Add a user | `stack user:create <email> [--admin]` (on your dev branch; production: the runbook's "First admin") |
 | Refresh the stack blocks in this file | `stack sync-blocks` (`--check` in CI) |
 

@@ -20,7 +20,8 @@ cp .env.example .env     # fill in names listed there; never commit .env
    never by name.
 2. Set `NEON_PROJECT_ID` in your shell, and `PRODUCTION_DATABASE_HOST` (production's direct host,
    without `-pooler`) so local tooling and `stack vercel-build` can refuse it.
-3. `pnpm db:seed` (`stack neon seed`) builds the **`seed` branch**. Dev and preview branches are cut
+3. `pnpm neon:seed` (`stack neon seed`; apps made before 0.3 call it `db:seed`) rebuilds the **`seed`
+   branch** from scratch. Dev and preview branches are cut
    from `seed`, never from production, so other people's data never reaches a laptop or a preview.
    - It builds the new seed as `seed-next` (a schema-only branch of production when Neon supports
      it, else a normal branch) and empties it: every schema except Postgres's own and the Data
