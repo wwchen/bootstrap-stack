@@ -67,8 +67,11 @@ shared `preview` branch**, cut from `seed`, for every preview deployment.
 Production variables are the names in `.env.example`: `DATABASE_URL`, `DATABASE_URL_UNPOOLED`,
 `PRODUCTION_DATABASE_HOST`, `APP_URL`, `BETTER_AUTH_SECRET`, `RESEND_API_KEY`, `EMAIL_FROM`,
 `CRON_SECRET`, `HEALTH_TOKEN`, plus `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` when the app offers
-Google sign-in. `vercel.json` is the app's: keep its `installCommand` and `buildCommand`
-(`pnpm exec stack vercel-build`), and add a cron per scheduled job.
+Google sign-in. `vercel.json` is the app's: keep its `"framework": "nextjs"` (it overrides the
+Vercel project's framework preset, which an existing project moved onto the stack may still have
+set to "Other"), its `installCommand` and `buildCommand` (`pnpm exec stack vercel-build`), and add
+a cron per scheduled job. An app made before this line was in the template adds it by hand:
+`copier update` never rewrites `vercel.json`.
 
 **`PRODUCTION_DATABASE_HOST` goes in all environments** (Production, Preview and Development):
 production's direct host, without `-pooler`. It is not a secret. It is what lets
