@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.2](https://github.com/wwchen/bootstrap-stack/compare/v0.6.1...v0.6.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **template:** load LDS's fonts in Storybook by running Tailwind as a Vite plugin ([#31](https://github.com/wwchen/bootstrap-stack/issues/31)) ([244fd0d](https://github.com/wwchen/bootstrap-stack/commit/244fd0d1409d9dcae42d222761f2d563702981fb))
+
 ## [0.6.1](https://github.com/wwchen/bootstrap-stack/compare/v0.6.0...v0.6.1) (2026-12-02)
 
 
