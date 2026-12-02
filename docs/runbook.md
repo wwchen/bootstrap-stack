@@ -38,15 +38,13 @@ A build step cannot change the `DATABASE_URL` a preview deployment uses at runti
 
 ### Signing in on a preview
 
-`preview` holds only `db/seed.ts`'s fake users, and sign-in never creates one: an email that is not a user is sent nothing and shown no error (the anti-enumeration guard), so your own email silently gets no link. `with-neon` and `user:create` refuse `preview`, so add yourself in the Neon SQL editor, on the `preview` branch, with the row `users.add` writes:
+`preview` holds only `db/seed.ts`'s fake users, and sign-in never creates one: an email that is not a user is sent nothing and shown no error (the anti-enumeration guard), so your own email silently gets no link. Add yourself to `preview`:
 
-```sql
-insert into app_user (id, name, email, email_verified, role)
-values (gen_random_uuid(), 'you', 'you@example.com', true, 'admin')
-on conflict (email) do nothing;
+```sh
+pnpm exec stack user:create you@example.com --admin --preview
 ```
 
-- The email trimmed and lower-cased (a check constraint refuses any other form), `name` its part before the `@`, `role` `'admin'` or `'user'`. The table is `app_user` unless the app passes another name to `authTables()`.
+- `--preview` finds the `preview` branch through the Neon CLI, as `with-neon` finds your dev branch. It refuses when `DATABASE_URL` or `ENV_FILE` is also set, when there is no `preview` yet, and when `preview` is production's endpoint. `stack user:role <email> <admin|user> --preview` changes a role there.
 - Only your own email: other people's data stays out of previews.
 - `stack neon reset-preview` re-cuts `preview` from `seed` and drops the row: add it again after each reset.
 - Then ask for a link on the preview. Previews run with `NODE_ENV=production`, so it is mailed through Preview's own `RESEND_API_KEY` and `EMAIL_FROM` (§3), and it points at the deployment's own URL as long as Preview leaves `APP_URL` unset (the stack derives it from `VERCEL_BRANCH_URL`, else `VERCEL_URL`).

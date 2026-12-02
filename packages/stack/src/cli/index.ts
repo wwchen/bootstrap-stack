@@ -21,8 +21,9 @@ const USAGE = `usage: stack <command>
                                    --set-vercel writes its URLs into Vercel's Preview variables
   vercel-build                     Vercel's build command: migrate, then next build
   doctor                           audit the linked Vercel project's setup (read-only)
-  user:create <email> [--admin]    add a user through the app's auth
-  user:role <email> <admin|user>   change a user's role through the app's auth
+  user:create <email> [--admin]    add a user through the app's auth; --preview: on the shared
+                                   preview branch (your own email only, to sign in on a preview)
+  user:role <email> <admin|user>   change a user's role through the app's auth; --preview as above
   sync-blocks [--check]            refresh the stack-owned blocks in AGENTS.md, CLAUDE.md, .gitignore, .env.example`;
 
 /** The testable entry: every outside effect arrives through `deps`; the exit code comes back. */

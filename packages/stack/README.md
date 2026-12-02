@@ -58,8 +58,8 @@ The callback lands on `next` with `?connection=<provider>&result=<code>`, where 
 | `stack neon reset-preview [--set-vercel]` | re-cuts the shared `preview` branch from `seed`; `--set-vercel` writes its URLs as Vercel's sensitive Preview `DATABASE_URL`/`DATABASE_URL_UNPOOLED` |
 | `stack vercel-build` | Vercel's build command: migrate the deployment's database, then `next build` |
 | `stack doctor` | read-only audit of the linked Vercel project (framework, Neon integration, shared secrets, database variables); exits 1 on an error |
-| `stack user:create <email> [--admin]` | adds a user through the app's `src/lib/auth.ts`; it refuses `preview`, where you add yourself by hand (`docs/runbook.md`, "Signing in on a preview") |
-| `stack user:role <email> <admin\|user>` | changes a user's role through the app's `src/lib/auth.ts`; never leaves the app without an admin |
+| `stack user:create <email> [--admin] [--preview]` | adds a user through the app's `src/lib/auth.ts`; `--preview` adds your own email to the shared `preview` branch so you can sign in on a preview (`docs/runbook.md`, "Signing in on a preview") |
+| `stack user:role <email> <admin\|user> [--preview]` | changes a user's role through the app's `src/lib/auth.ts`; never leaves the app without an admin |
 | `stack sync-blocks [--check]` | refreshes the stack blocks in `AGENTS.md`, `CLAUDE.md`, `.gitignore`, `.env.example` |
 
 `NEON_PROJECT_ID` comes from the environment; nothing in the package names a project or domain.

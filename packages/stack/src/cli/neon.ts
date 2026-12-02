@@ -176,6 +176,32 @@ export async function devBranchEnv(cli: Cli): Promise<Record<string, string>> {
 }
 
 /**
+ * The shared `preview` branch's `branchEnv`, for `user:create --preview` and `user:role --preview`: previews hold only `db/seed.ts`'s fake users, so this is how a developer adds their own email to sign in on one. `--preview` names the database, so DATABASE_URL or ENV_FILE set as well is refused rather than overridden, as is a `preview` that is the default branch or answers with production's endpoint.
+ */
+export async function previewBranchEnv(cli: Cli): Promise<Record<string, string>> {
+  if (cli.env.DATABASE_URL || cli.env.ENV_FILE) {
+    throw new CliError("--preview names the database itself; unset DATABASE_URL and ENV_FILE.");
+  }
+  const branches = await listBranches(cli);
+  const production = defaultBranch(branches);
+  const branch = branches.find((b) => b.name === PREVIEW);
+  if (!branch) {
+    throw new CliError(`no ${PREVIEW} branch yet; run \`stack neon reset-preview\` first.`);
+  }
+  const env = await branchEnv(cli, branch.id, production);
+  const productionEndpoint = endpointOf(env.PRODUCTION_DATABASE_HOST as string);
+  if (
+    branch.default ||
+    endpointOf(env.DATABASE_URL as string) === productionEndpoint ||
+    endpointOf(env.DATABASE_URL_UNPOOLED as string) === productionEndpoint
+  ) {
+    throw new CliError(`${PREVIEW} is production's database; refusing to change it.`);
+  }
+  cli.error(`[neon] ${PREVIEW}`);
+  return env;
+}
+
+/**
  * `stack dev-setup` — once per developer: makes your Neon dev branch from `seed` (never from
  * production) if it does not exist yet (`dev/<os user>`, or NEON_DEV_BRANCH) and migrates it. Safe
  * to re-run. Sign-in needs nothing on the branch: Better Auth runs in the app, with a development

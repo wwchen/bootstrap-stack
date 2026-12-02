@@ -2,18 +2,20 @@
 //
 // `stack user:role <email> <admin|user>` — changes an existing user's role the same way.
 //
-// Where: like `stack with-neon`, your Neon dev branch unless DATABASE_URL or ENV_FILE says otherwise. Production is a deliberate `ENV_FILE=<production env file>` (docs/runbook.md).
+// Where: like `stack with-neon`, your Neon dev branch unless DATABASE_URL or ENV_FILE says otherwise. Production is a deliberate `ENV_FILE=<production env file>` (docs/runbook.md). `--preview` is the shared `preview` branch, where a developer adds only their own email so they can sign in on a preview deployment; `stack neon reset-preview` drops it.
 import type { AppUser, AuthProvider, Role } from "../auth/types.ts";
 import { type Cli, CliError, importApp, loadAppEnv } from "./context.ts";
-import { devBranchEnv } from "./neon.ts";
+import { devBranchEnv, PREVIEW, previewBranchEnv } from "./neon.ts";
 
 type Users = Pick<AuthProvider["users"], "add" | "setRole" | "list">;
 
+const PREVIEW_FLAG = "--preview";
+
 /**
- * The app's `auth.users`, with the database every command here uses: the dev branch's connection (when nothing else names a database) wins over `.env`, which fills in only what is still unset. The app's modules read process.env, so this sets it before importing them.
+ * The app's `auth.users`, with the database every command here uses: the dev branch's connection (when nothing else names a database), or the `preview` branch's with `--preview`, wins over `.env`, which fills in only what is still unset. The app's modules read process.env, so this sets it before importing them.
  */
-async function appUsers(cli: Cli): Promise<Partial<Users>> {
-  Object.assign(cli.env, await devBranchEnv(cli));
+async function appUsers(cli: Cli, preview: boolean): Promise<Partial<Users>> {
+  Object.assign(cli.env, preview ? await previewBranchEnv(cli) : await devBranchEnv(cli));
   loadAppEnv(cli);
   const auth = (await importApp(cli, "src/lib/auth.ts")).auth as
     | { users?: Partial<Users> }
@@ -24,18 +26,21 @@ async function appUsers(cli: Cli): Promise<Partial<Users>> {
 
 export async function userCreate(cli: Cli, args: string[]): Promise<number> {
   const admin = args.includes("--admin");
-  const [email] = args.filter((arg) => arg !== "--admin");
-  if (!email) {
-    cli.error("usage: stack user:create <email> [--admin]");
+  const preview = args.includes(PREVIEW_FLAG);
+  const [email, ...rest] = args.filter((arg) => arg !== "--admin" && arg !== PREVIEW_FLAG);
+  if (!email || rest.length > 0) {
+    cli.error("usage: stack user:create <email> [--admin] [--preview]");
     return 2;
   }
 
-  const users = await appUsers(cli);
+  const users = await appUsers(cli, preview);
   if (!users.add) throw new CliError("src/lib/auth.ts must export `auth` (a StackAuth).");
   try {
     const user = await users.add(email, admin ? "admin" : "user");
     cli.log(
-      `created ${user.email}${admin ? " as an admin" : ""}. They sign in with a magic link or Google.`,
+      preview
+        ? `created ${user.email}${admin ? " as an admin" : ""} on ${PREVIEW}: sign in on a preview with a magic link. \`stack neon reset-preview\` drops it.`
+        : `created ${user.email}${admin ? " as an admin" : ""}. They sign in with a magic link or Google.`,
     );
     return 0;
   } catch (error) {
@@ -53,13 +58,14 @@ const isRole = (value: string | undefined): value is Role => ROLES.includes(valu
  * `stack user:role <email> <admin|user>`. The email is matched as it is stored (trimmed, lower-cased). The rule that the app always keeps an admin is `setRole`'s, enforced in its own transaction: its refusal is reported as is, and nothing changes.
  */
 export async function userRole(cli: Cli, args: string[]): Promise<number> {
-  const [email, role, ...rest] = args;
+  const preview = args.includes(PREVIEW_FLAG);
+  const [email, role, ...rest] = args.filter((arg) => arg !== PREVIEW_FLAG);
   if (!email || !isRole(role) || rest.length > 0) {
-    cli.error("usage: stack user:role <email> <admin|user>");
+    cli.error("usage: stack user:role <email> <admin|user> [--preview]");
     return 2;
   }
 
-  const users = await appUsers(cli);
+  const users = await appUsers(cli, preview);
   if (!users.list || !users.setRole) {
     throw new CliError("src/lib/auth.ts must export `auth` (a StackAuth).");
   }
