@@ -6,7 +6,8 @@
     "build": "pnpm -r build",
     "test": "pnpm -r test",
     "lint": "biome ci --error-on-warnings . && pnpm -r lint",
-    "typecheck": "pnpm -r typecheck"
+    "typecheck": "pnpm -r typecheck",
+    "sync-pins": "node scripts/sync-pins.mjs && pnpm install"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.15"
