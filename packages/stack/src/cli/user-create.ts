@@ -40,7 +40,7 @@ export async function userCreate(cli: Cli, args: string[]): Promise<number> {
     cli.log(
       preview
         ? `created ${user.email}${admin ? " as an admin" : ""} on ${PREVIEW}: sign in on a preview with a magic link. \`stack neon reset-preview\` drops it.`
-        : `created ${user.email}${admin ? " as an admin" : ""}. They sign in with a magic link or Google.`,
+        : `created ${user.email}${admin ? " as an admin" : ""}. They can sign in now.`,
     );
     return 0;
   } catch (error) {

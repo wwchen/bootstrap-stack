@@ -70,6 +70,9 @@ _skip_if_exists:
   - tests/**
 
 _tasks:
+  # A new app is a git repository on `main` (its CI runs on `main`); an existing repository, or an
+  # app inside one, is left alone, so `copier update` never re-initialises anything.
+  - git rev-parse --is-inside-work-tree >/dev/null 2>&1 || git init -q -b main
   - pnpm install
   - pnpm exec stack sync-blocks
 

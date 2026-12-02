@@ -10,6 +10,8 @@ cd my-app
 cp .env.example .env     # fill in names listed there; never commit .env
 ```
 
+Copier's tasks run `git init` on `main` (unless the folder is already in a repository), install dependencies and write the stack blocks. `AGENTS.md` ships with Next's own agent rules block, so the first `next dev` leaves it as committed; commit everything, then create the GitHub repository and push.
+
 ## 2. Neon: project, `seed` branch, shared `preview` branch
 
 1. Create a Neon project for the app. Production lives on its default branch, whatever it is named (Neon calls a new project's `main`): every `stack` command that means production (the parent of `seed`, the host `with-neon` and `dev-setup` refuse) finds it by Neon's default flag, never by name.
@@ -50,6 +52,8 @@ pnpm exec stack user:create you@example.com --admin --preview
 - Then ask for a link on the preview. Previews run with `NODE_ENV=production`, so it is mailed through Preview's own `RESEND_API_KEY` and `EMAIL_FROM` (§3), and it points at the deployment's own URL as long as Preview leaves `APP_URL` unset (the stack derives it from `VERCEL_BRANCH_URL`, else `VERCEL_URL`).
 
 ## 3. Vercel: environments and secrets
+
+Create the project with `vercel link` in the app's folder. It connects the GitHub repository only if Vercel's GitHub app can see it: a new private repository is often outside the repositories the app was granted, and `vercel link` then says "Failed to connect". Grant the app access to the repository (GitHub, Settings, Applications, Vercel, Repository access) and run `vercel git connect`. Until then `vercel deploy` (a preview) and `vercel deploy --prod` deploy from your machine.
 
 Production variables are the names in `.env.example`: `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `PRODUCTION_DATABASE_HOST`, `BETTER_AUTH_SECRET`, `RESEND_API_KEY`, `EMAIL_FROM`, `CRON_SECRET`, `HEALTH_TOKEN`, plus `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` when the app offers Google sign-in. Leave `APP_URL` unset on Vercel: production derives it from the project's production domain (`VERCEL_PROJECT_PRODUCTION_URL`, a custom domain once one is added), so the first deploy boots before anyone knows the domain. Set it only to send sign-in links to another address. `vercel.json` is the app's: keep its `"framework": "nextjs"` (it overrides the Vercel project's framework preset, which an existing project moved onto the stack may still have set to "Other"), its `installCommand` and `buildCommand` (`pnpm exec stack vercel-build`), and add a cron per scheduled job. An app made before this line was in the template adds it by hand: `copier update` never rewrites `vercel.json`.
 
