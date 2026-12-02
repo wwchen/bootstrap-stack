@@ -225,7 +225,7 @@ describe("stackEnv", () => {
       expect(env.APP_URL).toBe("https://mine.example.invalid");
     });
 
-    it("satisfies the production APP_URL requirement on a preview only", () => {
+    it("satisfies the production APP_URL requirement on a preview from its own URL", () => {
       const prod = {
         NODE_ENV: "production",
         ...validProd,
@@ -233,9 +233,46 @@ describe("stackEnv", () => {
         VERCEL_URL: "x.vercel.app",
       };
       expect(stackEnv({ ...prod, VERCEL_ENV: "preview" }).APP_URL).toBe("https://x.vercel.app");
+    });
+
+    it("derives production's APP_URL from the project's production domain", () => {
+      const prod = {
+        NODE_ENV: "production",
+        ...validProd,
+        APP_URL: undefined,
+        VERCEL_ENV: "production",
+        VERCEL_URL: "x-abc123-y.vercel.app",
+        VERCEL_PROJECT_PRODUCTION_URL: "app.example.invalid",
+      };
+      expect(stackEnv(prod).APP_URL).toBe("https://app.example.invalid");
+      expect(stackEnv({ ...prod, APP_URL: "https://mine.example.invalid" }).APP_URL).toBe(
+        "https://mine.example.invalid",
+      );
+    });
+
+    it("never takes production's APP_URL from one deployment's URL", () => {
+      const prod = {
+        NODE_ENV: "production",
+        ...validProd,
+        APP_URL: undefined,
+        VERCEL_ENV: "production",
+        VERCEL_URL: "x-abc123-y.vercel.app",
+        VERCEL_BRANCH_URL: "x-git-main-y.vercel.app",
+      };
+      expect(variablesOf(configError(() => stackEnv(prod)))).toEqual(["APP_URL"]);
       expect(
-        variablesOf(configError(() => stackEnv({ ...prod, VERCEL_ENV: "production" }))),
+        variablesOf(configError(() => stackEnv({ ...prod, VERCEL_PROJECT_PRODUCTION_URL: " " }))),
       ).toEqual(["APP_URL"]);
+    });
+
+    it("derives nothing off Vercel", () => {
+      const prod = {
+        NODE_ENV: "production",
+        ...validProd,
+        APP_URL: undefined,
+        VERCEL_PROJECT_PRODUCTION_URL: "app.example.invalid",
+      };
+      expect(variablesOf(configError(() => stackEnv(prod)))).toEqual(["APP_URL"]);
     });
   });
 

@@ -8,7 +8,7 @@ Requires Node 24. The peer dependencies are exact pins: `next`, `react`, `react-
 
 | Import | What it gives you |
 |---|---|
-| `@wwchen/stack/env` | `stackEnvSchema` and `stackEnv()`: the shared variables, validated; production requires `APP_URL`, `DATABASE_URL`, `BETTER_AUTH_SECRET`, `RESEND_API_KEY`, `EMAIL_FROM`. `SKIP_ENV_VALIDATION=1` skips it in builds (never at production runtime). |
+| `@wwchen/stack/env` | `stackEnvSchema` and `stackEnv()`: the shared variables, validated; production requires `APP_URL` (derived on Vercel when unset), `DATABASE_URL`, `BETTER_AUTH_SECRET`, `RESEND_API_KEY`, `EMAIL_FROM`. `SKIP_ENV_VALIDATION=1` skips it in builds (never at production runtime). |
 | `@wwchen/stack/db` | the pooled client, `migrationStatus`, the dev-database guard that refuses production |
 | `@wwchen/stack/db/testing`, `/db/testing/isolate` | test databases: PGlite by default, a real Postgres when `TEST_DATABASE_URL` is set |
 | `@wwchen/stack/mail` | Resend through one `fetch`; development writes links to a sink file |
