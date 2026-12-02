@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.6.0](https://github.com/wwchen/bootstrap-stack/compare/v0.5.0...v0.6.0) (2026-12-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* **connections:** drop the Foursquare provider; apps implement ConnectionProvider themselves ([#25](https://github.com/wwchen/bootstrap-stack/issues/25))
+
+### Features
+
+* **connections:** drop the Foursquare provider; apps implement ConnectionProvider themselves ([#25](https://github.com/wwchen/bootstrap-stack/issues/25)) ([9be15a6](https://github.com/wwchen/bootstrap-stack/commit/9be15a6a4c31b8ae2bc8093a5e8f4df418d6fa9d))
+* **env:** derive production APP_URL from Vercel's production domain ([#28](https://github.com/wwchen/bootstrap-stack/issues/28)) ([dfe1b10](https://github.com/wwchen/bootstrap-stack/commit/dfe1b10b810577ff3cbb0a5d27897a3b1211c0f4))
+
 ## [0.5.0](https://github.com/wwchen/bootstrap-stack/compare/v0.4.0...v0.5.0) (2026-12-02)
 
 
