@@ -9,9 +9,7 @@ allowBuilds:
   core-js: false
   sharp: false
   unrs-resolver: false
-# pnpm holds back a version for a day after it is published (minimumReleaseAge). The stack, and LDS
-# (which it pins exactly), are exempt by name so the copier-update PR can install a release on the
-# day it ships.
+# pnpm holds back a version for a day after it is published (minimumReleaseAge). The stack, and LDS (which it pins exactly), are exempt by name so the copier-update PR can install a release on the day it ships.
 minimumReleaseAgeExclude:
   - "@wwchen/stack"
   - "@lew-ds/*"
