@@ -33,9 +33,11 @@ describe("token encryption", () => {
     expect(encryptToken("t", key)).not.toBe(encryptToken("t", key));
   });
 
-  it("decrypts a token ifttt's lib/crypto.js stored, so tokens move across unchanged", () => {
-    const fromIfttt = "v1:lt1znhonEmG6Ihbe:uAyb4vDhIeTuMnz3lTTNug:YFGY06XKetjO8NgTSKgUo5tNfSs";
-    expect(decryptToken(fromIfttt, key)).toBe("fsq-token-from-ifttt");
+  it("decrypts a fixed v1 token, so stored tokens keep decrypting across versions", () => {
+    // Made once, outside this module, from the documented format with a fixed IV.
+    const stored =
+      "v1:AwMDAwMDAwMDAwMD:21ENvutv0tX_piXnTN9hYg:UZHIZjQFLTYVMiY4xj6RIZlUhcLCpLkWQKzq0Jc";
+    expect(decryptToken(stored, key)).toBe("token-stored-in-the-v1-format");
   });
 
   it("names the key, never the token, when the key is wrong", () => {

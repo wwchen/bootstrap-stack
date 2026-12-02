@@ -64,11 +64,7 @@ describe("copier-update: STACK_BOT_TOKEN", () => {
 
   it("never falls back to GITHUB_TOKEN, and no text promises it does", () => {
     expect(workflow).not.toContain("github.token");
-    for (const file of [
-      "template/.github/workflows/copier-update.yml",
-      "docs/runbook.md",
-      "docs/superpowers/specs/2026-12-01-bootstrap-stack-design.md",
-    ]) {
+    for (const file of ["template/.github/workflows/copier-update.yml", "docs/runbook.md"]) {
       const text = readFileSync(
         fileURLToPath(new URL(`../../../${file}`, import.meta.url)),
         "utf8",

@@ -26,7 +26,7 @@ Sign-in never creates users: every user is added first (`stack user:create`), ha
 
 ### Connected accounts
 
-An app that works on someone's behalf at another service (ifttt reads Foursquare check-ins) has the person connect that account after signing in. A connection never signs anyone in and never creates a user. Wiring, with `TOKEN_ENCRYPTION_KEY` set (`openssl rand -base64 32`, and kept forever: a new key makes every stored token unreadable):
+An app that works on someone's behalf at another service (reading their Foursquare check-ins, say) has the person connect that account after signing in. A connection never signs anyone in and never creates a user. Wiring, with `TOKEN_ENCRYPTION_KEY` set (`openssl rand -base64 32`, and kept forever: a new key makes every stored token unreadable):
 
 ```ts
 // src/db/schema.ts

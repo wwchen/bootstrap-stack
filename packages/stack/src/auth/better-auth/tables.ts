@@ -7,7 +7,7 @@ import { boolean, check, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-c
  * migrates anything itself.
  *
  * **One user table.** Better Auth's user model *is* the app's user table (`app_user`, or the name
- * the app passes — cc keeps `user`): there is no second identity table to keep in sync, so removing
+ * the app passes, such as `user`): there is no second identity table to keep in sync, so removing
  * a person cannot leave a sign-in-able account behind. App tables reference `appUser.id`, a uuid.
  * `role` is declared to Better Auth as an additional field it never takes from a caller, and is set
  * only by `users.ts`.
@@ -19,7 +19,7 @@ const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull(
 const updatedAt = () => timestamp("updated_at", { withTimezone: true }).notNull().defaultNow();
 
 export function authTables<TUser extends string = "app_user">(opts: { userTable?: TUser } = {}) {
-  // The name stays a literal type ("app_user", or cc's "user"): Drizzle keys a joined select's
+  // The name stays a literal type ("app_user", or the one the app passes, such as "user"): Drizzle keys a joined select's
   // result by table name, so a plain `string` would merge every joined table's columns into one.
   const userTable = (opts.userTable ?? "app_user") as TUser;
 

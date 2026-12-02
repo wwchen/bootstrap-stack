@@ -7,9 +7,7 @@ import type { ConnectionProvider } from "./providers.ts";
 import type { ConnectionTable } from "./table.ts";
 
 /**
- * Connected accounts: a signed-in person connects an account at another service (ifttt's
- * Foursquare) so the app can work on their behalf. This is deliberately not sign-in — a connection
- * never signs anyone in and never creates a user (see the design's "Everyone signs in by email").
+ * Connected accounts: a signed-in person connects an account at another service so the app can work on their behalf. This is deliberately not sign-in — a connection never signs anyone in and never creates a user; people sign in by email.
  *
  * The flow, as two route handlers the app mounts:
  * - `start(userId, provider, next)` (GET `/api/connections/<provider>/start`): sets a one-off

@@ -19,7 +19,7 @@ import { createUsers, normaliseEmail } from "./users.ts";
  * `AuthProvider`.
  *
  * Invite-only throughout: no sign-in path creates a user. Off unless the app opts in —
- * - `emailAndPassword`: passwords, for an app that keeps one (cc does). Sign-up is forced off, and
+ * - `emailAndPassword`: passwords, for an app that keeps them. Sign-up is forced off, and
  *   the HTTP password routes stay unserved (`createAuth`'s handler answers 404 for sign-in/email,
  *   change-password and verify-password): the app calls `provider.instance.api.signInEmail /
  *   setPassword / changePassword / verifyPassword` from its own server action, behind a budget of

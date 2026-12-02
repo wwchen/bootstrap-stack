@@ -529,12 +529,12 @@ describe("custom user table name is honoured", () => {
       rateLimit: false,
     });
 
-    const added = await provider.users.add("cc@example.com", "admin");
-    const cookie = await signInByMagicLink(provider, sink, "cc@example.com");
+    const added = await provider.users.add("kept@example.com", "admin");
+    const cookie = await signInByMagicLink(provider, sink, "kept@example.com");
 
     expect((await provider.getSession(headersWith(cookie)))?.user.id).toBe(added.id);
     const rows = await database.db.execute(sql`select id, email, role from "user"`);
-    expect(rows.rows).toEqual([{ id: added.id, email: "cc@example.com", role: "admin" }]);
+    expect(rows.rows).toEqual([{ id: added.id, email: "kept@example.com", role: "admin" }]);
     const appUser = await database.db.execute(sql`select to_regclass('app_user') as t`);
     expect(appUser.rows).toEqual([{ t: null }]);
   });

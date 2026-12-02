@@ -4,7 +4,7 @@
 # template whose `copier.yml` is at the root of its git repository: that is what lets an app run
 # `copier copy gh:wwchen/bootstrap-stack my-app` and later `copier update` to a release tag.
 #
-# Every templated file is in exactly one of three classes (docs: the design spec, "Copier template"):
+# Every templated file is in exactly one of three classes:
 # - stack-owned: rewritten on update; apps do not edit them (everything not listed below);
 # - marked blocks: AGENTS.md, CLAUDE.md, .gitignore, .env.example are scaffolded once and only the
 #   block between the `stack` markers is refreshed, by `stack sync-blocks` (a task below);

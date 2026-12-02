@@ -138,7 +138,7 @@ Trusted publishing can only be configured on a package that already exists, so t
 
 ### Versions before 1.0
 
-The stack stays on 0.x until cc-rewards-tracker and ifttt both run on it in production. `bump-minor-pre-major` keeps it there: a `feat` bumps the minor version, and so does a breaking change (`feat!`), so read every 0.x minor release's notes before merging its upgrade PR. Going to 1.0.0 is a deliberate step: set `"release-as": "1.0.0"` again for that one release.
+The stack stays on 0.x until apps have run on it in production long enough to call it proven. `bump-minor-pre-major` keeps it there: a `feat` bumps the minor version, and so does a breaking change (`feat!`), so read every 0.x minor release's notes before merging its upgrade PR. Going to 1.0.0 is a deliberate step: set `"release-as": "1.0.0"` again for that one release.
 
 ### A GitHub App or token, so bot PRs trigger CI
 
@@ -152,4 +152,4 @@ PRs opened with the default `GITHUB_TOKEN` do not trigger other workflows, so a 
 
 ### Release notes: magic links across the better-auth upgrade
 
-The better-auth bump to 1.7.29 (ruling R25, a critical OAuth-state advisory) and the stack's switch to storing magic-link tokens hashed change how a link is looked up. **Magic links issued before the upgrade is deployed are refused after it**; people who requested one just before the deploy must ask for a new link. The window is at most 15 minutes (the link lifetime). Mention this in the release notes of the first release that carries the bump, and prefer deploying outside busy hours.
+The better-auth bump to 1.7.29 (a critical OAuth-state advisory) and the stack's switch to storing magic-link tokens hashed change how a link is looked up. **Magic links issued before the upgrade is deployed are refused after it**; people who requested one just before the deploy must ask for a new link. The window is at most 15 minutes (the link lifetime). Mention this in the release notes of the first release that carries the bump, and prefer deploying outside busy hours.

@@ -6,9 +6,7 @@ type TestOptions = NonNullable<UserConfig["test"]>;
 const toArray = (value: string | string[] | undefined): string[] =>
   value === undefined ? [] : Array.isArray(value) ? value : [value];
 
-// Vitest settings shared by every app, ported from cc-rewards-tracker's vitest.config.ts.
-// `overrides` is merged, not substituted: an app's `setupFiles`, `include`, `exclude` and `env`
-// are added to the preset's, and any other key the app sets wins.
+// Vitest settings shared by every app. `overrides` is merged, not substituted: an app's `setupFiles`, `include`, `exclude` and `env` are added to the preset's, and any other key the app sets wins.
 export function stackVitestConfig(
   overrides: UserConfig = {},
   options: { root?: string } = {},
