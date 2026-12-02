@@ -61,8 +61,7 @@ describe("stack user:create", () => {
     expect(t.imported).toEqual([]);
   });
 
-  // The documented dev setup has no DATABASE_URL anywhere: `stack with-neon` supplies it. So
-  // user:create finds your dev branch the same way, and adds the user where `pnpm dev` looks.
+  // The documented dev setup has no DATABASE_URL anywhere: `stack with-neon` supplies it. So user:create finds your dev branch the same way, and adds the user where `pnpm dev` looks.
   it("with no DATABASE_URL or ENV_FILE, adds the user on your Neon dev branch", async () => {
     const t = withAuth(async () => ({ email: "a@b.co" }), { branches: ["production", "dev/wc"] });
     expect(await runCli(["user:create", "a@b.co"], t.deps)).toBe(0);
@@ -102,8 +101,7 @@ describe("stack user:create", () => {
     }
   });
 
-  // A preview runs on the shared `preview` branch, which holds only the seed's fake users, and an
-  // unknown email gets no link: a developer adds their own email there to sign in on a preview.
+  // A preview runs on the shared `preview` branch, which holds only the seed's fake users, and an unknown email gets no link: a developer adds their own email there to sign in on a preview.
   describe("--preview", () => {
     const SHARED = ["production", "seed", "preview", "dev/wc"];
 

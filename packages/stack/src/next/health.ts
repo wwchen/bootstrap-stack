@@ -5,16 +5,11 @@ import { migrationStatus } from "../db/migration-status.ts";
 import { bearerMatches } from "../http/guards.ts";
 
 /**
- * Liveness, deliberately not readiness. The status is ALWAYS 200 while the process can answer: a
- * database blip must not make an uptime check report a healthy web process as down.
+ * Liveness, deliberately not readiness. The status is ALWAYS 200 while the process can answer: a database blip must not make an uptime check report a healthy web process as down.
  *
- * Without the token the answer is `{ ok: true }` and the database is never touched, so an
- * anonymous caller cannot make the app query it. With `Authorization: Bearer $HEALTH_TOKEN` it
- * also reports `db` and `migrations`. `HEALTH_TOKEN` is its own secret, never `CRON_SECRET`.
+ * Without the token the answer is `{ ok: true }` and the database is never touched, so an anonymous caller cannot make the app query it. With `Authorization: Bearer $HEALTH_TOKEN` it also reports `db` and `migrations`. `HEALTH_TOKEN` is its own secret, never `CRON_SECRET`.
  *
- * `export const GET = healthRoute({ db, token: env.HEALTH_TOKEN })`, with `dynamic =
- * "force-dynamic"`. `withStack` traces `./drizzle/**` into this route so the migrations folder
- * exists in a deployment.
+ * `export const GET = healthRoute({ db, token: env.HEALTH_TOKEN })`, with `dynamic = "force-dynamic"`. `withStack` traces `./drizzle/**` into this route so the migrations folder exists in a deployment.
  */
 export function healthRoute(opts: {
   // biome-ignore lint/suspicious/noExplicitAny: any schema

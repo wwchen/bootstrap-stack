@@ -1,13 +1,9 @@
 /*
- * The bridge onto LDS (`@lew-ds/lds`, imported in globals.css): the only place the package adjusts
- * it. Each rule says which gap it fills.
+ * The bridge onto LDS (`@lew-ds/lds`, imported in globals.css): the only place the package adjusts it. Each rule says which gap it fills.
  */
 
 /*
- * Fonts. The product theme names 'Inter', which LDS does not ship as a file. An app that loads
- * Inter through `next/font` exposes it as `--font-inter` under a generated family name, so the
- * theme's font roles point there; without it they fall back to the system font.
- * `--th-mono` stays the theme's ui-monospace.
+ * Fonts. The product theme names 'Inter', which LDS does not ship as a file. An app that loads Inter through `next/font` exposes it as `--font-inter` under a generated family name, so the theme's font roles point there; without it they fall back to the system font. `--th-mono` stays the theme's ui-monospace.
  */
 .theme-product {
   --th-display: var(--font-inter, Inter), system-ui, sans-serif;
@@ -16,9 +12,7 @@
 }
 
 /*
- * Two roles LDS spells only inside a component, given a name so a layout utility can use them: the
- * soft tint (`.emph-soft`'s fill and ink, for a selected nav item) and the error ink (an
- * `lds-field__error`'s colour on the red ramp).
+ * Two roles LDS spells only inside a component, given a name so a layout utility can use them: the soft tint (`.emph-soft`'s fill and ink, for a selected nav item) and the error ink (an `lds-field__error`'s colour on the red ramp).
  */
 :root {
   --app-tint: var(--c-100);
@@ -33,19 +27,14 @@
 }
 
 /*
- * Tooltip line breaks. LDS's bubble collapses whitespace, so a label listing several items, one to
- * a line, would run together. `pre-line` keeps the label's newlines and still wraps long lines; a
- * label without one reads as before.
+ * Tooltip line breaks. LDS's bubble collapses whitespace, so a label listing several items, one to a line, would run together. `pre-line` keeps the label's newlines and still wraps long lines; a label without one reads as before.
  */
 .lds-tooltip__bubble {
   white-space: pre-line;
 }
 
 /*
- * No zoom on focus. iOS Safari zooms the page into any field whose text is under 16px and leaves
- * it zoomed after; LDS's fields take the 13px body. On a touch screen they take 16px, so focusing a
- * field leaves the page where it was. Pinch zoom stays: the viewport is never locked
- * (`maximum-scale` would break the 200% zoom rule). A desktop keeps LDS's size.
+ * No zoom on focus. iOS Safari zooms the page into any field whose text is under 16px and leaves it zoomed after; LDS's fields take the 13px body. On a touch screen they take 16px, so focusing a field leaves the page where it was. Pinch zoom stays: the viewport is never locked (`maximum-scale` would break the 200% zoom rule). A desktop keeps LDS's size.
  */
 @media (pointer: coarse) {
   .lds-field input,

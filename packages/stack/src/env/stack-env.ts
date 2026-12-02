@@ -4,13 +4,10 @@ import { defineEnv, type EnvSource } from "./define-env.ts";
 const count = (fallback: number) => z.coerce.number().int().positive().default(fallback);
 
 /**
- * The variables every stack app shares. Apps extend it:
- * `defineEnv({ schema: { ...stackEnvSchema, MY_VAR: z.string() }, ... })`.
- * Blank values are treated as absent by `defineEnv`, so no field needs its own preprocessing.
+ * The variables every stack app shares. Apps extend it: `defineEnv({ schema: { ...stackEnvSchema, MY_VAR: z.string() }, ... })`. Blank values are treated as absent by `defineEnv`, so no field needs its own preprocessing.
  */
 export const stackEnvSchema = {
-  // Set by tooling, never by `.env`: next dev/build set it, Vitest sets `test`, Vercel's runtime
-  // sets `production`.
+  // Set by tooling, never by `.env`: next dev/build set it, Vitest sets `test`, Vercel's runtime sets `production`.
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   APP_URL: z.string().default("http://localhost:3000"),
   DATABASE_URL: z.string().min(1),
@@ -24,8 +21,7 @@ export const stackEnvSchema = {
   EMAIL_FROM: z.string().default("App <no-reply@example.invalid>"),
   MAGIC_LINK_SINK_PATH: z.string().default(".magic-links.log"),
   CRON_SECRET: z.string().optional(),
-  // Encrypts connected-account tokens (`@wwchen/stack/connections`): 32 bytes, base64
-  // (`openssl rand -base64 32`). Keep it forever: a new key makes every stored token unreadable.
+  // Encrypts connected-account tokens (`@wwchen/stack/connections`): 32 bytes, base64 (`openssl rand -base64 32`). Keep it forever: a new key makes every stored token unreadable.
   TOKEN_ENCRYPTION_KEY: z
     .string()
     .refine((v) => Buffer.from(v, "base64").length === 32, {

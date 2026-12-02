@@ -9,8 +9,7 @@ import { countSinkLines, createMailer, waitForMagicLink } from "../../src/mail/i
 import * as fixture from "../fixtures/schema.ts";
 
 /**
- * A Better Auth provider over a throwaway database migrated from the fixture schema, with the mail
- * sink as its inbox. Rate limiting is off: every request here comes from one address.
+ * A Better Auth provider over a throwaway database migrated from the fixture schema, with the mail sink as its inbox. Rate limiting is off: every request here comes from one address.
  */
 
 export const BASE_URL = "http://localhost:3000";

@@ -1,8 +1,7 @@
 {
   "extends": "@wwchen/stack/configs/tsconfig.next.json",
   "compilerOptions": {
-    // Declared here, not only inherited: Next's bundler (Turbopack) reads the shared config's
-    // `${configDir}` path literally and cannot resolve `@/` through it.
+    // Declared here, not only inherited: Next's bundler (Turbopack) reads the shared config's `${configDir}` path literally and cannot resolve `@/` through it.
     "paths": { "@/*": ["./src/*"] }
   },
   "include": [

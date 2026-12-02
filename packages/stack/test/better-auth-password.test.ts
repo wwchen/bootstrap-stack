@@ -14,9 +14,7 @@ import {
 } from "./helpers/auth.ts";
 
 /**
- * The opt-in password: an app that keeps passwords turns on `emailAndPassword` and calls
- * Better Auth in-process through `provider.instance`, from a server action with its own budget.
- * Sign-up stays off and the HTTP sign-in route stays unserved.
+ * The opt-in password: an app that keeps passwords turns on `emailAndPassword` and calls Better Auth in-process through `provider.instance`, from a server action with its own budget. Sign-up stays off and the HTTP sign-in route stays unserved.
  */
 
 let h: AuthHarness;

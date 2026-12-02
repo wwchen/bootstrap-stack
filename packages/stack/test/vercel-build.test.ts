@@ -77,8 +77,7 @@ describe("stack vercel-build", () => {
     expect(message).not.toContain("s3cret");
   });
 
-  // A mis-scoped "all environments" variable can point just one of the two at production. The
-  // running preview reads DATABASE_URL, migrate reads DATABASE_URL_UNPOOLED: either is production's.
+  // A mis-scoped "all environments" variable can point just one of the two at production. The running preview reads DATABASE_URL, migrate reads DATABASE_URL_UNPOOLED: either is production's.
   it("refuses a preview when any one of its database URLs is production, pooled or direct", async () => {
     const preview = { DATABASE_URL: url(DEV), DATABASE_URL_UNPOOLED: url(DEV_DIRECT) };
     for (const variable of DATABASE_URL_VARIABLES) {

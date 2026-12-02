@@ -1,5 +1,4 @@
-# CI for this repository: the package, the generated example, the example's drift check, the tests
-# on a real Postgres, and the workflows themselves.
+# CI for this repository: the package, the generated example, the example's drift check, the tests on a real Postgres, and the workflows themselves.
 name: ci
 
 on:
@@ -48,8 +47,7 @@ jobs:
 
       - run: node scripts/check-example.mjs
 
-  # The tests again on a real Postgres (TEST_DATABASE_URL), the mode every app's required
-  # integration job runs in.
+  # The tests again on a real Postgres (TEST_DATABASE_URL), the mode every app's required integration job runs in.
   postgres:
     runs-on: ubuntu-latest
     timeout-minutes: 20

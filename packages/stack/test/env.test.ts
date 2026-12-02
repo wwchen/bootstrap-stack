@@ -176,8 +176,7 @@ describe("stackEnv", () => {
     expect(env.BETTER_AUTH_SECRET).toBe("dev-only-better-auth-secret-change-me");
   });
 
-  // A production server that inherited SKIP_ENV_VALIDATION would otherwise boot signing sessions
-  // with the public development BETTER_AUTH_SECRET.
+  // A production server that inherited SKIP_ENV_VALIDATION would otherwise boot signing sessions with the public development BETTER_AUTH_SECRET.
   it("ignores SKIP_ENV_VALIDATION=1 in production outside the build phase", () => {
     const error = configError(() => stackEnv({ NODE_ENV: "production", SKIP_ENV_VALIDATION: "1" }));
     expect(variablesOf(error)).toEqual(

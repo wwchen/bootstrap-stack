@@ -1,5 +1,4 @@
-# The shared CI for apps built on @wwchen/stack. Apps call it from their own ci.yml
-# (template/.github/workflows/ci.yml.jinja), pinned to the release tag that matches @wwchen/stack:
+# The shared CI for apps built on @wwchen/stack. Apps call it from their own ci.yml (template/.github/workflows/ci.yml.jinja), pinned to the release tag that matches @wwchen/stack:
 #
 #   uses: wwchen/bootstrap-stack/.github/workflows/app-ci.yml@vX.Y.Z
 #
@@ -82,8 +81,7 @@ jobs:
 
       - run: pnpm test
 
-  # One required check for branch protection. `always()` so a skipped or cancelled job cannot read
-  # as green.
+  # One required check for branch protection. `always()` so a skipped or cancelled job cannot read as green.
   ci-passed:
     if: always()
     needs: [gate, integration]

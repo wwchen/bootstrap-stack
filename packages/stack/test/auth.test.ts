@@ -15,9 +15,7 @@ import {
 import { GOOGLE } from "./helpers/google.ts";
 
 /**
- * `createAuth` over the Better Auth provider and a throwaway database, with the sign-in functions
- * run inside a real Next server-action scope (`inServerAction`), as the app's `"use server"`
- * wrappers run them. A recording provider checks what reaches any provider.
+ * `createAuth` over the Better Auth provider and a throwaway database, with the sign-in functions run inside a real Next server-action scope (`inServerAction`), as the app's `"use server"` wrappers run them. A recording provider checks what reaches any provider.
  */
 
 let h: AuthHarness;

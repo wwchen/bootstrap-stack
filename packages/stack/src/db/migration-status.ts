@@ -4,10 +4,7 @@ import { sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 
 /**
- * Whether the database has every migration in `migrationsFolder` (drizzle-kit's output). For a
- * liveness probe: "unknown" is the honest answer whenever it cannot tell — the journal is
- * unreadable (a deploy that did not bundle `drizzle/`), the journal is empty, or the query fails for
- * a reason other than a missing journal table (never migrated: "pending") — rather than a confident "current".
+ * Whether the database has every migration in `migrationsFolder` (drizzle-kit's output). For a liveness probe: "unknown" is the honest answer whenever it cannot tell — the journal is unreadable (a deploy that did not bundle `drizzle/`), the journal is empty, or the query fails for a reason other than a missing journal table (never migrated: "pending") — rather than a confident "current".
  */
 export async function migrationStatus(
   // biome-ignore lint/suspicious/noExplicitAny: any schema

@@ -1,11 +1,7 @@
-// `stack vercel-build` — Vercel's build command. Neon's documented pattern: the build applies the
-// migrations, so the deployment never goes live on a schema it was not built for.
+// `stack vercel-build` — Vercel's build command. Neon's documented pattern: the build applies the migrations, so the deployment never goes live on a schema it was not built for.
 //
-// - Preview: migrates the one shared `preview` branch (see `stack neon reset-preview`), which lacks
-//   this PR's new migrations. Refuses if any of its database URLs turns out to be production.
-// - Production: migrates production's database, then builds. A failed migration fails the build,
-//   so the new code never goes live on a schema it was not built for. The old deployment keeps
-//   serving while this runs, which is why every migration must be expand-then-contract.
+// - Preview: migrates the one shared `preview` branch (see `stack neon reset-preview`), which lacks this PR's new migrations. Refuses if any of its database URLs turns out to be production.
+// - Production: migrates production's database, then builds. A failed migration fails the build, so the new code never goes live on a schema it was not built for. The old deployment keeps serving while this runs, which is why every migration must be expand-then-contract.
 // - Anything else (a local run): only builds.
 import { endpointOf } from "../db/index.ts";
 import { type Cli, CliError } from "./context.ts";
@@ -23,8 +19,7 @@ const hostOf = (url: string): string => {
 };
 
 /**
- * A deployment that migrates needs a database URL. drizzle.config.ts migrates through the direct
- * (unpooled) endpoint when it is set, bypassing PgBouncer; without it, through the pooler.
+ * A deployment that migrates needs a database URL. drizzle.config.ts migrates through the direct (unpooled) endpoint when it is set, bypassing PgBouncer; without it, through the pooler.
  */
 function requireDatabaseUrl(cli: Cli, environment: string): void {
   if (!cli.env.DATABASE_URL_UNPOOLED && !cli.env.DATABASE_URL) {
@@ -49,13 +44,7 @@ export async function vercelBuild(cli: Cli): Promise<number> {
     requireDatabaseUrl(cli, environment === "preview" ? "Preview" : "Production");
 
     if (environment === "preview") {
-      // A backstop for a mis-scoped variable: a preview must never migrate or serve production.
-      // Every database URL is checked, not just the one migrate uses: the running preview reads
-      // DATABASE_URL, and Vercel previews run with NODE_ENV=production, so assertDevDatabase does
-      // not catch it at runtime. Pooled and direct hosts of one endpoint compare equal
-      // (endpointOf), whichever form each variable holds. Not optional: without production's host
-      // there is nothing to check against, and the host is not a secret, so it is set for every
-      // environment.
+      // A backstop for a mis-scoped variable: a preview must never migrate or serve production. Every database URL is checked, not just the one migrate uses: the running preview reads DATABASE_URL, and Vercel previews run with NODE_ENV=production, so assertDevDatabase does not catch it at runtime. Pooled and direct hosts of one endpoint compare equal (endpointOf), whichever form each variable holds. Not optional: without production's host there is nothing to check against, and the host is not a secret, so it is set for every environment.
       const productionHost = cli.env.PRODUCTION_DATABASE_HOST ?? "";
       if (productionHost.trim() === "") {
         throw new CliError(

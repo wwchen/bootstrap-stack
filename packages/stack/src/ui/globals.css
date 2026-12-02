@@ -1,19 +1,12 @@
 /*
- * The design system is LDS (Lew Design System), product theme: the `@lew-ds/lds` package.
- * LDS paints components through its own class names (`lds-btn`, `lds-tag`, `lds-table`, …), which
- * `@lew-ds/lds-react`'s components emit. Tailwind is kept for LAYOUT, and every colour, radius
- * and shadow utility below resolves to an LDS role, so there is one palette, not two.
+ * The design system is LDS (Lew Design System), product theme: the `@lew-ds/lds` package. LDS paints components through its own class names (`lds-btn`, `lds-tag`, `lds-table`, …), which `@lew-ds/lds-react`'s components emit. Tailwind is kept for LAYOUT, and every colour, radius and shadow utility below resolves to an LDS role, so there is one palette, not two.
  *
  * Import this file FIRST in the app's stylesheet, then Tailwind:
  *
  *   @import "@wwchen/stack/ui/globals.css";
  *   @import "tailwindcss";
  *
- * The layer order below must be the first `@layer` statement Tailwind's own sees: LDS sits after
- * Tailwind's preflight (so it styles bare buttons and links) and before `components` and
- * `utilities` (so a layout utility on an LDS element still wins). LDS's root tokens therefore also
- * win over any Tailwind default that shares their name (`--radius-lg`, `--shadow-sm`,
- * `--leading-tight`): LDS is the system.
+ * The layer order below must be the first `@layer` statement Tailwind's own sees: LDS sits after Tailwind's preflight (so it styles bare buttons and links) and before `components` and `utilities` (so a layout utility on an LDS element still wins). LDS's root tokens therefore also win over any Tailwind default that shares their name (`--radius-lg`, `--shadow-sm`, `--leading-tight`): LDS is the system.
  */
 @layer theme, base, lds, components, utilities;
 
@@ -23,15 +16,12 @@
 @import "./app.css" layer(lds);
 
 /*
- * Dark mode is LDS's `mode-dark` class, which the SERVER writes onto <html> from the theme cookie
- * beside `theme-product` (see `htmlClassName`): never a media query and never a client-side flip,
- * so the first response is already correct.
+ * Dark mode is LDS's `mode-dark` class, which the SERVER writes onto <html> from the theme cookie beside `theme-product` (see `htmlClassName`): never a media query and never a client-side flip, so the first response is already correct.
  */
 @custom-variant dark (&:where(.mode-dark, .mode-dark *));
 
 /*
- * `inline`: each utility emits the LDS variable itself (`color: var(--text)`), so it re-resolves
- * wherever an LDS emphasis or mode class re-points the role, the way LDS's own components do.
+ * `inline`: each utility emits the LDS variable itself (`color: var(--text)`), so it re-resolves wherever an LDS emphasis or mode class re-points the role, the way LDS's own components do.
  */
 @theme inline {
   /* ---- surfaces, borders and text: LDS's object-colour roles ---- */
@@ -108,9 +98,7 @@
 
 @layer base {
   /*
-   * The root stays 14px (LDS's size-3): every rem-based utility (the container widths) is measured
-   * from it, and LDS's own sizes are px. Text takes LDS's 13px body from the `text-copy` on <body>,
-   * not from here.
+   * The root stays 14px (LDS's size-3): every rem-based utility (the container widths) is measured from it, and LDS's own sizes are px. Text takes LDS's 13px body from the `text-copy` on <body>, not from here.
    */
   html {
     font-size: var(--size-3);
@@ -135,9 +123,7 @@
 }
 
 /*
- * Reduced motion, deliberately OUTSIDE every layer: unlayered CSS wins over `@layer utilities`
- * whatever the specificity, so this needs no `!important` to switch off a `duration-*` utility. It
- * covers LDS's own hover, focus and press transitions too.
+ * Reduced motion, deliberately OUTSIDE every layer: unlayered CSS wins over `@layer utilities` whatever the specificity, so this needs no `!important` to switch off a `duration-*` utility. It covers LDS's own hover, focus and press transitions too.
  */
 @media (prefers-reduced-motion: reduce) {
   [class*="duration-"],

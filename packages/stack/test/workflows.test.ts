@@ -126,9 +126,7 @@ describe("workflows", () => {
     });
   });
 
-  // One PR per stack release, made by copier-update. Renovate moving any of these on its
-  // own would put the package, the workflow and the template on different versions.
-  // Every app's required integration job runs on Postgres (TEST_DATABASE_URL); so must this repo.
+  // One PR per stack release, made by copier-update. Renovate moving any of these on its own would put the package, the workflow and the template on different versions. Every app's required integration job runs on Postgres (TEST_DATABASE_URL); so must this repo.
   it("this repository's CI runs the tests on Postgres too, as part of ci-passed", () => {
     const text = read(".github/workflows/ci.yml");
     const job = text.slice(text.indexOf("\n  postgres:"), text.indexOf("\n  actionlint:"));
@@ -212,8 +210,7 @@ describe("workflows", () => {
   it("publishes the release's own tag, never the commit the run started from", () => {
     const workflow = read(".github/workflows/release.yml");
     const publish = workflow.split("\n  publish:")[1] ?? "";
-    // A re-run of an older run publishes that commit's version otherwise (0.2.1 was tagged but
-    // npm refused a second 0.2.0).
+    // A re-run of an older run publishes that commit's version otherwise (0.2.1 was tagged but npm refused a second 0.2.0).
     expect(publish).toMatch(/ref: refs\/tags\/\$\{\{ env\.TAG \}\}/);
     expect(publish).toMatch(/needs\.release-please\.outputs\.tag_name/);
     expect(publish).toMatch(/refusing to publish/);

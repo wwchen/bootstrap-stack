@@ -1,8 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 
 /**
- * Request guards shared by the API wrapper, the cron route and the health route. Pure functions of
- * a `Request`: none reads the environment or the database.
+ * Request guards shared by the API wrapper, the cron route and the health route. Pure functions of a `Request`: none reads the environment or the database.
  */
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -19,9 +18,7 @@ export function isJsonRequest(request: Request): boolean {
 }
 
 /**
- * A request that carries no body: no `Content-Type`, and no `Content-Length` (or `0`) and no chunked
- * transfer. `fetch(url, { method: "DELETE" })` sends exactly that. A browser form always sends a
- * `Content-Type`, so a body-less request can never be a cross-site form post.
+ * A request that carries no body: no `Content-Type`, and no `Content-Length` (or `0`) and no chunked transfer. `fetch(url, { method: "DELETE" })` sends exactly that. A browser form always sends a `Content-Type`, so a body-less request can never be a cross-site form post.
  */
 export function hasNoBody(request: Request): boolean {
   if (request.headers.get("content-type") !== null) return false;
@@ -46,11 +43,7 @@ function servedHost(request: Request): string {
 }
 
 /**
- * Whether a mutation came from this app's own pages. Browsers attach `Origin` to every cross-origin
- * and every non-GET request, so it is compared with the host the request was addressed to (the
- * host, not the scheme: a proxy that ends TLS makes the scheme the app sees untrue). Without
- * `Origin`, `Sec-Fetch-Site` decides. A request with neither is not from a browser page, and a
- * session cookie must not ride on it, so it is refused.
+ * Whether a mutation came from this app's own pages. Browsers attach `Origin` to every cross-origin and every non-GET request, so it is compared with the host the request was addressed to (the host, not the scheme: a proxy that ends TLS makes the scheme the app sees untrue). Without `Origin`, `Sec-Fetch-Site` decides. A request with neither is not from a browser page, and a session cookie must not ride on it, so it is refused.
  */
 export function isSameOrigin(request: Request): boolean {
   const origin = request.headers.get("origin");
@@ -59,8 +52,7 @@ export function isSameOrigin(request: Request): boolean {
 }
 
 /**
- * Whether `Authorization` is `Bearer <secret>`. An unset or empty secret matches nothing, so
- * `Bearer undefined` is never accepted. The comparison is constant-time.
+ * Whether `Authorization` is `Bearer <secret>`. An unset or empty secret matches nothing, so `Bearer undefined` is never accepted. The comparison is constant-time.
  */
 export function bearerMatches(request: Request, secret: string | undefined): boolean {
   if (!secret) return false;

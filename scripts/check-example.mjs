@@ -1,14 +1,9 @@
 #!/usr/bin/env node
-// Regenerates the example app from the template and fails when it differs from the committed
-// `examples/basic`, so the example can never drift from what `copier copy` actually produces.
+// Regenerates the example app from the template and fails when it differs from the committed `examples/basic`, so the example can never drift from what `copier copy` actually produces.
 //
 //   node scripts/check-example.mjs
 //
-// Copier comes from `uvx` when uv is installed, else `copier` on PATH (a local `.venv/bin`). The
-// example's own answers (`examples/basic/.copier-answers.yml`) are passed back in, so the check
-// renders exactly the example. The template's tasks are skipped (`pnpm install` cannot resolve
-// `workspace:*` outside this workspace) and its one file-changing task, `stack sync-blocks`, is run
-// with this checkout's built CLI: run `pnpm --filter @wwchen/stack build` first.
+// Copier comes from `uvx` when uv is installed, else `copier` on PATH (a local `.venv/bin`). The example's own answers (`examples/basic/.copier-answers.yml`) are passed back in, so the check renders exactly the example. The template's tasks are skipped (`pnpm install` cannot resolve `workspace:*` outside this workspace) and its one file-changing task, `stack sync-blocks`, is run with this checkout's built CLI: run `pnpm --filter @wwchen/stack build` first.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -92,9 +87,7 @@ try {
       "--trust",
       "--skip-tasks",
       "--quiet",
-      // The working tree, not a release. Without it Copier renders the latest `v*` tag once one
-      // exists (and includes uncommitted changes only for HEAD), so a template change made after a
-      // release would never reach the comparison and the check would pass on a stale example.
+      // The working tree, not a release. Without it Copier renders the latest `v*` tag once one exists (and includes uncommitted changes only for HEAD), so a template change made after a release would never reach the comparison and the check would pass on a stale example.
       "--vcs-ref",
       "HEAD",
       "--data-file",

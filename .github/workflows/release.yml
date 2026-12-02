@@ -1,12 +1,8 @@
-# release-please keeps one version for the package, the Copier template and the shared workflow,
-# and tags it `vX.Y.Z`. Merging its release PR tags the release, then this publishes
-# @wwchen/stack to npm with provenance, through npm trusted publishing (OIDC, no token).
+# release-please keeps one version for the package, the Copier template and the shared workflow, and tags it `vX.Y.Z`. Merging its release PR tags the release, then this publishes @wwchen/stack to npm with provenance, through npm trusted publishing (OIDC, no token).
 #
 # Before the first publish, and for the bot-PR token, see docs/runbook.md.
 #
-# Publishing always builds the release's own tag, never the commit the run started from: a re-run of
-# an older run would otherwise publish that commit's version. To publish an existing release tag
-# again (a publish that failed), run this workflow by hand with that tag.
+# Publishing always builds the release's own tag, never the commit the run started from: a re-run of an older run would otherwise publish that commit's version. To publish an existing release tag again (a publish that failed), run this workflow by hand with that tag.
 name: release
 
 on:
@@ -40,9 +36,7 @@ jobs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
-      # PRs opened with the default GITHUB_TOKEN do not trigger CI; RELEASE_PLEASE_TOKEN (a GitHub
-      # App or fine-grained token) does. Without it the release PR still works, but its CI must be
-      # started by hand.
+      # PRs opened with the default GITHUB_TOKEN do not trigger CI; RELEASE_PLEASE_TOKEN (a GitHub App or fine-grained token) does. Without it the release PR still works, but its CI must be started by hand.
       - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
         id: release
         with:
@@ -52,8 +46,7 @@ jobs:
 
   publish:
     needs: release-please
-    # After release-please tags a release, or by hand for an existing tag (release-please is skipped
-    # then, so `!cancelled()` lets this run without it).
+    # After release-please tags a release, or by hand for an existing tag (release-please is skipped then, so `!cancelled()` lets this run without it).
     if: >-
       !cancelled() && (needs.release-please.outputs.release_created == 'true' ||
       github.event_name == 'workflow_dispatch')

@@ -34,9 +34,7 @@ function linesOf(source: string): Line[] {
 }
 
 /**
- * Replaces the text between the markers, or appends a marked block when there are none. Anything
- * ambiguous (a marker without its partner, reversed or repeated markers) throws: guessing which
- * text the stack owns could delete the app's own.
+ * Replaces the text between the markers, or appends a marked block when there are none. Anything ambiguous (a marker without its partner, reversed or repeated markers) throws: guessing which text the stack owns could delete the app's own.
  */
 function apply(file: string, source: string, body: string[], style: Style): string {
   const eol = source.includes("\r\n") ? "\r\n" : "\n";
@@ -80,9 +78,7 @@ function readBody(name: string): string[] {
 }
 
 /**
- * Brings the stack-owned blocks in AGENTS.md, CLAUDE.md, .gitignore and .env.example up to date and
- * returns the files that were (or, with `check`, would be) changed. Every file is checked before
- * any is written, so a malformed one leaves all of them untouched.
+ * Brings the stack-owned blocks in AGENTS.md, CLAUDE.md, .gitignore and .env.example up to date and returns the files that were (or, with `check`, would be) changed. Every file is checked before any is written, so a malformed one leaves all of them untouched.
  */
 export async function syncBlocks(
   cwd: string,

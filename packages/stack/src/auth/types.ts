@@ -1,6 +1,5 @@
 /**
- * The provider-agnostic auth types. An app only ever sees these: whichever provider runs sign-in,
- * a session's user is an `app_user` row, and a sign-in answers with a short, normalised code.
+ * The provider-agnostic auth types. An app only ever sees these: whichever provider runs sign-in, a session's user is an `app_user` row, and a sign-in answers with a short, normalised code.
  */
 
 /** The two roles. Granted by an admin, never assumed: a user with no admin role reads as `user`. */

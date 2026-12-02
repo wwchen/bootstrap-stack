@@ -51,8 +51,7 @@ export function fakeCli(
   const err: string[] = [];
   const statements: string[] = [];
   const sqlUrls: string[] = [];
-  // What the new branch's database holds: the fake answers `pg_namespace` from it and applies the
-  // `DROP SCHEMA` / `CREATE SCHEMA` it is sent, so a test can see what migrate started from.
+  // What the new branch's database holds: the fake answers `pg_namespace` from it and applies the `DROP SCHEMA` / `CREATE SCHEMA` it is sent, so a test can see what migrate started from.
   const schemas: Record<string, string[]> = structuredClone(
     opts.schemas ?? {
       pg_catalog: ["pg_class"],

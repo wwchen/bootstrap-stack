@@ -1,9 +1,6 @@
 // Owned by @wwchen/stack: `copier update` rewrites this file. The jobs are the app's: `src/jobs.ts`.
 //
-// `GET|HEAD /api/cron/<job>` with `Authorization: Bearer $CRON_SECRET`, from Vercel Cron
-// (`vercel.json`) or an external monitor (UptimeRobot probes with HEAD by default). With no
-// CRON_SECRET set every call is refused. The secret triggers jobs and nothing else, and the answer
-// is the job's counts: 500 while the job reports `alerting: true`, so a monitor alerts.
+// `GET|HEAD /api/cron/<job>` with `Authorization: Bearer $CRON_SECRET`, from Vercel Cron (`vercel.json`) or an external monitor (UptimeRobot probes with HEAD by default). With no CRON_SECRET set every call is refused. The secret triggers jobs and nothing else, and the answer is the job's counts: 500 while the job reports `alerting: true`, so a monitor alerts.
 import { apiError, cronRoute } from "@wwchen/stack/next";
 import { jobs } from "@/jobs";
 import { env } from "@/lib/env";

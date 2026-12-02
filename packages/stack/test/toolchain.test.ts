@@ -153,8 +153,7 @@ describe("toolchain", () => {
     }
   });
 
-  // Built on Next's internals, which move with the pinned `next`: shipped in the package so an
-  // app's tests take the fix with the stack, never as a scaffold-once copy in the app.
+  // Built on Next's internals, which move with the pinned `next`: shipped in the package so an app's tests take the fix with the stack, never as a scaffold-once copy in the app.
   it("the Next request-scope test helper is a package export, not a template file", async () => {
     expect(stackPkg.exports["./testing/next"]).toEqual({
       types: "./dist/testing/next.d.ts",
@@ -170,8 +169,7 @@ describe("toolchain", () => {
     );
   });
 
-  // Standing rules from the spec: the package reads the environment only in src/env/ (and the CLI
-  // entry, which passes it in), and ships no server-action module.
+  // Standing rules from the spec: the package reads the environment only in src/env/ (and the CLI entry, which passes it in), and ships no server-action module.
   it("package source touches process.env only in src/env/ and the CLI entry", () => {
     for (const [file, code] of sourceFiles()) {
       if (file.startsWith("env/") || file === "cli/index.ts") continue;
@@ -185,8 +183,7 @@ describe("toolchain", () => {
     }
   });
 
-  // The app's name lands in TypeScript source: a quote or backslash would break the string, a
-  // brace or angle bracket the JSX text it also appears in.
+  // The app's name lands in TypeScript source: a quote or backslash would break the string, a brace or angle bracket the JSX text it also appears in.
   it("copier.yml adds the example component and its story to a new app only, never on update", () => {
     const excludes = read("copier.yml").split("\n_exclude:")[1]?.split("\n_subdirectory:")[0] ?? "";
     for (const file of ["src/components/welcome.tsx", "src/components/welcome.stories.tsx"]) {
@@ -210,8 +207,7 @@ describe("toolchain", () => {
     expect(read("template/src/app/layout.tsx.jinja")).toContain("title: {{ app_name | tojson }},");
   });
 
-  // `next` has no exports map, so plain Node (the `stack` CLI loading an app's src/lib/auth.ts)
-  // resolves `next/headers.js` but not `next/headers`. Bundlers accept both.
+  // `next` has no exports map, so plain Node (the `stack` CLI loading an app's src/lib/auth.ts) resolves `next/headers.js` but not `next/headers`. Bundlers accept both.
   it("package source imports next subpaths by file", () => {
     const src = fileURLToPath(new URL("packages/stack/src/", repoRoot));
     const files = readdirSync(src, { recursive: true, encoding: "utf8" }).filter((f) =>
@@ -223,11 +219,7 @@ describe("toolchain", () => {
     }
   });
 
-  // The two rules above meet at `next/navigation`. Next's bundler gives server code its own
-  // `redirect`/`notFound` only for the bare specifier; `next/navigation.js` is the client module,
-  // whose router context does not exist in a route handler, so `next build` of any app whose
-  // route imports `@wwchen/stack/auth` fails. Plain Node cannot resolve the bare specifier, so it
-  // is imported on call, where only a request (never the CLI) reaches it.
+  // The two rules above meet at `next/navigation`. Next's bundler gives server code its own `redirect`/`notFound` only for the bare specifier; `next/navigation.js` is the client module, whose router context does not exist in a route handler, so `next build` of any app whose route imports `@wwchen/stack/auth` fails. Plain Node cannot resolve the bare specifier, so it is imported on call, where only a request (never the CLI) reaches it.
   it("package source imports next/navigation only on call, by its bare name", () => {
     const src = fileURLToPath(new URL("packages/stack/src/", repoRoot));
     const files = readdirSync(src, { recursive: true, encoding: "utf8" }).filter((f) =>
@@ -243,9 +235,7 @@ describe("toolchain", () => {
     expect(lazy).toBeGreaterThan(0);
   });
 
-  // Next's bundler traces every file a `readFileSync` of a computed path could reach; for the
-  // `.env` loader that is the whole project, which would ship every source file with each server
-  // function. The loader reads only at runtime, from the working directory, so it opts out.
+  // Next's bundler traces every file a `readFileSync` of a computed path could reach; for the `.env` loader that is the whole project, which would ship every source file with each server function. The loader reads only at runtime, from the working directory, so it opts out.
   it("the .env loader's read opts out of Turbopack's file tracing", () => {
     const source = read("packages/stack/src/env/load-env-file.ts");
     expect(source).toMatch(/readFileSync\(\/\* turbopackIgnore: true \*\/ file,/);

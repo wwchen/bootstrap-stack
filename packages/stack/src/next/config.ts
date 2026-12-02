@@ -4,8 +4,7 @@ import { isProductionEnv } from "../env/index.ts";
 /**
  * `next.config.ts`: `export default withStack({ ...the app's own config })`.
  *
- * Sentry (or any monitor) is initialised at runtime from `instrumentation.ts`, not through a
- * build-time config wrapper, so there is nothing to compose here.
+ * Sentry (or any monitor) is initialised at runtime from `instrumentation.ts`, not through a build-time config wrapper, so there is nothing to compose here.
  */
 
 const securityHeaders = [
@@ -19,51 +18,31 @@ const securityHeaders = [
 /**
  * **The Content-Security-Policy, production only.**
  *
- * Turbopack's dev server needs `'unsafe-eval'` and a websocket for HMR that a production policy
- * must not carry, and a half-right CSP breaks the dev loop. So the header is added to production
- * builds only, and a claim about it can only be checked against a production build
- * (`pnpm build && pnpm start`): an e2e suite running against `pnpm dev` never sees it.
+ * Turbopack's dev server needs `'unsafe-eval'` and a websocket for HMR that a production policy must not carry, and a half-right CSP breaks the dev loop. So the header is added to production builds only, and a claim about it can only be checked against a production build (`pnpm build && pnpm start`): an e2e suite running against `pnpm dev` never sees it.
  *
- * `process.env.NODE_ENV` is read through `isProductionEnv` rather than an app's validated env
- * because this file is Next's own config: the framework evaluates it before any application module
- * loads, and importing validated config would make a build depend on a boot.
+ * `process.env.NODE_ENV` is read through `isProductionEnv` rather than an app's validated env because this file is Next's own config: the framework evaluates it before any application module loads, and importing validated config would make a build depend on a boot.
  */
 function contentSecurityPolicy(connectSrc: string[]): string {
   return [
     // Nothing loads from anywhere but this origin unless a directive below says so.
     "default-src 'self'",
     /**
-     * `'unsafe-inline'`, and the reason is structural rather than lazy: Next's App Router ships the
-     * flight payload and its hydration bootstrap as INLINE `<script>` tags, and a policy living in
-     * `next.config.ts` is a static header: it cannot carry the per-request nonce those tags would
-     * need. With `script-src 'self'` alone the page server-renders and the console fills with
-     * "Executing inline script violates...", which means no hydration and dead client components.
+     * `'unsafe-inline'`, and the reason is structural rather than lazy: Next's App Router ships the flight payload and its hydration bootstrap as INLINE `<script>` tags, and a policy living in `next.config.ts` is a static header: it cannot carry the per-request nonce those tags would need. With `script-src 'self'` alone the page server-renders and the console fills with "Executing inline script violates...", which means no hydration and dead client components.
      *
-     * A nonce-based policy is strictly better: generate one per request in `src/proxy.ts`, pass it
-     * on the request headers, and Next stamps its own scripts with it. That moves the CSP out of
-     * this file and puts per-request work in the one file that guards every page, so it is a
-     * decision for the app rather than a default here.
+     * A nonce-based policy is strictly better: generate one per request in `src/proxy.ts`, pass it on the request headers, and Next stamps its own scripts with it. That moves the CSP out of this file and puts per-request work in the one file that guards every page, so it is a decision for the app rather than a default here.
      *
-     * What this still buys: no script from another origin can load, `eval` is refused (no
-     * `'unsafe-eval'`), and the directives below close framing, base-tag and form-action
-     * redirection. Strictly better than no CSP.
+     * What this still buys: no script from another origin can load, `eval` is refused (no `'unsafe-eval'`), and the directives below close framing, base-tag and form-action redirection. Strictly better than no CSP.
      */
     "script-src 'self' 'unsafe-inline'",
     /**
-     * `'unsafe-inline'` here is a correctness requirement, not a convenience. Under `style-src
-     * 'self'` a browser keeps a `style="..."` attribute and refuses to apply it, so any component
-     * that sets a width or transform inline renders as if the style were absent (a meter drawn at
-     * full width is a worse failure than a missing header).
+     * `'unsafe-inline'` here is a correctness requirement, not a convenience. Under `style-src 'self'` a browser keeps a `style="..."` attribute and refuses to apply it, so any component that sets a width or transform inline renders as if the style were absent (a meter drawn at full width is a worse failure than a missing header).
      *
-     * `style-src-attr 'unsafe-inline'` with a strict `style-src` would be tighter, and is
-     * deliberately not used: where a browser does not support `style-src-attr` it falls back to
-     * `style-src`, and the failure mode of guessing wrong is the one above.
+     * `style-src-attr 'unsafe-inline'` with a strict `style-src` would be tighter, and is deliberately not used: where a browser does not support `style-src-attr` it falls back to `style-src`, and the failure mode of guessing wrong is the one above.
      */
     "style-src 'self' 'unsafe-inline'",
     // `data:` is for the favicon and inline icons; remote images are an app decision.
     "img-src 'self' data:",
-    // `next/font` downloads fonts AT BUILD TIME and serves them from /_next/static, so the running
-    // app never reaches a font CDN and this stays 'self'.
+    // `next/font` downloads fonts AT BUILD TIME and serves them from /_next/static, so the running app never reaches a font CDN and this stays 'self'.
     "font-src 'self'",
     // Same-origin fetches only, plus whatever origins the app lists in `cspConnectSrc`.
     ["connect-src 'self'", ...connectSrc].join(" "),
@@ -100,8 +79,7 @@ export function withStack(appConfig: NextConfig = {}, opts: WithStackOptions = {
     reactStrictMode: true,
     ...appConfig,
     poweredByHeader: false,
-    // The health route checks the migrations folder at runtime. Vercel bundles only traced files,
-    // so without this the read fails and migrations always report "unknown".
+    // The health route checks the migrations folder at runtime. Vercel bundles only traced files, so without this the read fails and migrations always report "unknown".
     outputFileTracingIncludes: {
       ...appConfig.outputFileTracingIncludes,
       "/api/health": ["./drizzle/**"],
