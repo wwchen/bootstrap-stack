@@ -20,13 +20,45 @@ Requires Node 24. The peer dependencies are exact pins: `next`, `react`, `react-
 | `@wwchen/stack/auth` | `createAuth`: sessions, sign-in and sign-out, the hourly sign-in limit, safe redirect targets |
 | `@wwchen/stack/auth/better-auth` | the Better Auth provider (magic link, optional Google for existing users, opt-in `emailAndPassword` reached in-process through `provider.instance`) |
 | `@wwchen/stack/auth/proxy` | the `proxy.ts` helpers and `proxyMatcher` |
-| `@wwchen/stack/next` | `withStack(appConfig)` for `next.config.ts`, `apiHandler` and `readJson`, `cronRoute` and `healthRoute` |
+| `@wwchen/stack/next` | `withStack(appConfig)` for `next.config.ts`, `apiHandler` and `readJson`, `cronRoute` (answers 500 when the job returns `alerting: true`) and `healthRoute` |
+| `@wwchen/stack/connections` | connected accounts (not sign-in): `connectionTable`, `createConnections` (start and callback route handlers, `token`, `list`, `connected`, `disconnect`), the `foursquare` provider, AES-256-GCM token encryption under `TOKEN_ENCRYPTION_KEY` |
+| `@wwchen/stack/jobs` | multi-person scheduled jobs: `failingSince` and `isNewFailure` (alert on a failure's first 24 hours only), `mapLimit` |
 | `@wwchen/stack/ui`, `/ui/icons`, `/ui/globals.css`, `/ui/app.css` | lew-ds wiring, theme cookie, icon sprite and its usage check, and the CSS partials |
 | `@wwchen/stack/configs/tsconfig.next.json`, `/configs/biome.json`, `/configs/vitest` | shared tool configs, consumed with `extends` or an import |
 | `@wwchen/stack/testing/next` | tests only: `inServerAction` runs a function in a real Next server-action scope, `thrownBy` reads a `redirect()`/`notFound()` |
 
 Sign-in never creates users: every user is added first (`stack user:create`), has an email, and the
 email is unique, trimmed and lower-cased.
+
+### Connected accounts
+
+An app that works on someone's behalf at another service (ifttt reads Foursquare check-ins) has the
+person connect that account after signing in. A connection never signs anyone in and never creates
+a user. Wiring, with `TOKEN_ENCRYPTION_KEY` set (`openssl rand -base64 32`, and kept forever: a new
+key makes every stored token unreadable):
+
+```ts
+// src/db/schema.ts
+export const connection = connectionTable(appUser);
+
+// src/lib/connections.ts
+export const connections = createConnections({
+  db, table: connection, providers: [foursquare({ clientId, clientSecret })],
+  secret: env.BETTER_AUTH_SECRET, encryptionKey: env.TOKEN_ENCRYPTION_KEY, baseURL: env.APP_URL,
+});
+
+// app/api/connections/[provider]/start/route.ts — signed-in only
+//   return connections.start(session.user.id, provider, url.searchParams.get("next") ?? "/");
+// app/api/connections/[provider]/callback/route.ts
+//   return connections.callback(request, session?.user.id ?? null);
+```
+
+The callback lands on `next` with `?connection=<provider>&result=<code>`, where the code is one of
+`connected`, `invalid`, `expired`, `wrong_user`, `denied`, `exchange` or `taken`. It accepts a code
+only when the signed state holds, has not expired (10 minutes), this browser started the flow (a
+one-off HttpOnly cookie) and the same person is still signed in. Register
+`<APP_URL>/api/connections/<provider>/callback` as the provider's redirect URL. One account at a
+provider can be connected to one person here; removing a person removes their connections.
 
 ## The `stack` command
 

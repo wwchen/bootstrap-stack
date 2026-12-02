@@ -46,6 +46,22 @@ describe("stackEnv", () => {
     expect(env.GOOGLE_CLIENT_ID).toBeUndefined();
   });
 
+  it("accepts a 32-byte base64 TOKEN_ENCRYPTION_KEY and names any other", () => {
+    const key = Buffer.alloc(32, 1).toString("base64");
+    expect(
+      stackEnv({ DATABASE_URL: DEV_DATABASE_URL, TOKEN_ENCRYPTION_KEY: key }).TOKEN_ENCRYPTION_KEY,
+    ).toBe(key);
+    expect(stackEnv({ DATABASE_URL: DEV_DATABASE_URL }).TOKEN_ENCRYPTION_KEY).toBeUndefined();
+    const short = Buffer.alloc(16, 1).toString("base64");
+    expect(
+      variablesOf(
+        configError(() =>
+          stackEnv({ DATABASE_URL: DEV_DATABASE_URL, TOKEN_ENCRYPTION_KEY: short }),
+        ),
+      ),
+    ).toEqual(["TOKEN_ENCRYPTION_KEY"]);
+  });
+
   it("names DATABASE_URL when it is absent", () => {
     expect(variablesOf(configError(() => stackEnv({})))).toEqual(["DATABASE_URL"]);
   });

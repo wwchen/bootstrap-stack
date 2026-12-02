@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { afterAll, describe, expect, it } from "vitest";
@@ -7,6 +8,11 @@ import { startTestDatabase } from "../src/db/testing/index.ts";
 import * as schema from "./fixtures/schema.ts";
 
 const migrationsFolder = "test/fixtures/drizzle";
+const fixtureMigrationCount = (
+  JSON.parse(readFileSync(`${migrationsFolder}/meta/_journal.json`, "utf8")) as {
+    entries: unknown[];
+  }
+).entries.length;
 
 // The SQL `stack neon seed` runs on `seed-next`, against a real engine (PGlite, or Postgres with
 // TEST_DATABASE_URL): a migrated database with rows everywhere, as a copy of production would be.
@@ -45,7 +51,8 @@ describe("emptyDatabase", () => {
     await migrate(t.db, { migrationsFolder });
     expect(await t.db.select().from(schema.notes)).toEqual([]);
     const journal = await run("SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations");
-    expect(journal[0]?.n).toBe(1);
+    // Every fixture migration ran again, from the first.
+    expect(journal[0]?.n).toBe(fixtureMigrationCount);
   });
 
   // Large objects belong to the database, not to any schema: DROP SCHEMA leaves them, and a full
