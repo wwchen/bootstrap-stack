@@ -148,12 +148,15 @@ Apps pick a release up through their `copier-update` workflow, one PR per releas
 Trusted publishing can only be configured on a package that already exists, so the first version is
 published by hand.
 
-1. Merge the first release-please PR. `release-please-config.json` carries `"release-as": "1.0.0"`
-   so the first release is 1.0.0. The tag `v1.0.0` is created and the `publish` job runs; it will
+0. In the repository's Settings, Actions, General, Workflow permissions, tick **Allow GitHub
+   Actions to create and approve pull requests**. Without it (or `RELEASE_PLEASE_TOKEN`, below)
+   release-please fails with "GitHub Actions is not permitted to create or approve pull requests".
+1. Merge the first release-please PR. `release-please-config.json` carries `"release-as": "0.1.0"`
+   so the first release is 0.1.0. The tag `v0.1.0` is created and the `publish` job runs; it will
    fail at `npm publish` because no trusted publisher exists yet. That is expected.
 2. Locally, on the tagged commit:
    ```sh
-   git checkout v1.0.0
+   git checkout v0.1.0
    pnpm install --frozen-lockfile && pnpm --filter @wwchen/stack build
    npm login
    cd packages/stack && npm publish --access public
@@ -161,8 +164,15 @@ published by hand.
    (Provenance needs CI, so the first publish has none.)
 3. On npmjs.com, open the package, Settings, Trusted publisher, and add the GitHub Actions
    publisher: owner `wwchen`, repository `bootstrap-stack`, workflow `release.yml`.
-4. Remove `"release-as": "1.0.0"` from `release-please-config.json` in a PR, so later versions
+4. Remove `"release-as": "0.1.0"` from `release-please-config.json` in a PR, so later versions
    follow the commits. From the next release on, CI publishes.
+
+### Versions before 1.0
+
+The stack stays on 0.x until cc-rewards-tracker and ifttt both run on it in production.
+`bump-minor-pre-major` keeps it there: a `feat` bumps the minor version, and so does a breaking
+change (`feat!`), so read every 0.x minor release's notes before merging its upgrade PR. Going to
+1.0.0 is a deliberate step: set `"release-as": "1.0.0"` again for that one release.
 
 ### A GitHub App or token, so bot PRs trigger CI
 

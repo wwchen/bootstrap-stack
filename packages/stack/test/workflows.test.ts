@@ -108,6 +108,11 @@ describe("workflows", () => {
     expect(manifest["."]).toBe(JSON.parse(read("packages/stack/package.json")).version);
   });
 
+  it("before 1.0, a breaking change bumps the minor version, not to 1.0.0", () => {
+    const pkg = JSON.parse(read("release-please-config.json")).packages["."];
+    expect(pkg["bump-minor-pre-major"]).toBe(true);
+  });
+
   it("the package declares the repository npm provenance checks against", () => {
     const pkg = JSON.parse(read("packages/stack/package.json"));
     expect(pkg.repository).toEqual({
