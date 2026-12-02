@@ -11,6 +11,7 @@
 // branch, whatever it is named (Neon calls a new project's `main`): `defaultBranch`.
 import { endpointOf } from "../db/index.ts";
 import { type Cli, CliError, type Env, importApp, loadAppEnv } from "./context.ts";
+import { readHosting } from "./doctor.ts";
 
 export const SEED = "seed";
 export const PREVIEW = "preview";
@@ -321,14 +322,7 @@ export async function neonSeed(cli: Cli): Promise<number> {
       return status;
     }
 
-    const { db } = await importApp(cli, "src/lib/db.ts");
-    const seedFn = (await importApp(cli, "db/seed.ts")).default;
-    if (!db || typeof seedFn !== "function") {
-      throw new CliError(
-        "src/lib/db.ts must export `db` and db/seed.ts a default `seed(db)` function.",
-      );
-    }
-    await seedFn(db);
+    await runAppSeed(cli);
   } catch (error) {
     await deleteOrWarn(cli, next);
     throw error;
@@ -358,6 +352,25 @@ export async function neonSeed(cli: Cli): Promise<number> {
 }
 
 /**
+ * Runs the app's `db/seed.ts` (`export default async function seed(db)`) on the app's own `db` (`src/lib/db.ts`), wherever `cli.env` points it, then closes that client's pool: on PGlite it holds the one connection the server allows.
+ */
+export async function runAppSeed(cli: Cli): Promise<void> {
+  const { db } = await importApp(cli, "src/lib/db.ts");
+  const seedFn = (await importApp(cli, "db/seed.ts")).default;
+  if (!db || typeof seedFn !== "function") {
+    throw new CliError(
+      "src/lib/db.ts must export `db` and db/seed.ts a default `seed(db)` function.",
+    );
+  }
+  try {
+    await seedFn(db);
+  } finally {
+    const client = (db as { $client?: { end?: () => Promise<void> } }).$client;
+    if (typeof client?.end === "function") await client.end();
+  }
+}
+
+/**
  * Deletes a half-built `seed-next`; the failure being reported comes first, so this only warns. But
  * loudly: until it is emptied, a full-copy `seed-next` holds production's data.
  */
@@ -375,12 +388,38 @@ async function deleteOrWarn(cli: Cli, branch: Branch): Promise<void> {
 }
 
 /**
- * `stack neon reset-preview` — (re)creates the one shared `preview` branch from `seed` and prints
- * its pooled URL. A build cannot change the DATABASE_URL a preview deployment uses at runtime, so
- * previews share this branch: set the URL printed here once as a Preview-scoped Vercel variable.
- * `stack vercel-build` migrates it on each preview build; run this again to start it clean.
+ * Refuses `--set-vercel` when a variable it would replace is one Vercel variable for Preview and another environment. Reads metadata only (`stack doctor`'s reader), never a value.
  */
-export async function resetPreview(cli: Cli): Promise<number> {
+async function refuseSharedPreviewVariables(cli: Cli): Promise<void> {
+  const { envs } = await readHosting(cli);
+  for (const { name } of PREVIEW_VARIABLES) {
+    for (const v of envs) {
+      if (v.key !== name || !v.target.includes("preview")) continue;
+      const others = v.target.filter((t) => t !== "preview");
+      if (others.length > 0) {
+        throw new CliError(
+          `${name} is one Vercel variable for Preview and ${others.join(", ")}; --set-vercel would change it there too. In Vercel, take Preview off it (Settings, Environment Variables), then run this again. Nothing was changed.`,
+        );
+      }
+    }
+  }
+}
+
+/** The Preview variables `--set-vercel` writes, and which of the branch's URLs each holds. */
+export const PREVIEW_VARIABLES = [
+  { name: "DATABASE_URL", pooled: true },
+  { name: "DATABASE_URL_UNPOOLED", pooled: false },
+] as const;
+
+/**
+ * `stack neon reset-preview [--set-vercel]` — (re)creates the one shared `preview` branch from `seed`. A build cannot change the DATABASE_URL a preview deployment uses at runtime, so previews share this branch, and `stack vercel-build` migrates it on each preview build; run this again to start it clean.
+ *
+ * Without `--set-vercel` it prints the pooled URL, to set by hand as Preview's DATABASE_URL. With it, it writes the pooled URL as DATABASE_URL and the direct one as DATABASE_URL_UNPOOLED into the linked Vercel project, Preview only, as sensitive variables replacing any there, and prints neither. Each value is read from the Neon CLI in full before `vercel env add` starts, then handed over on its stdin: never in its arguments, where `ps` would show it, and never piped from a command still running, which `vercel env add` would read as empty.
+ */
+export async function resetPreview(cli: Cli, args: string[] = []): Promise<number> {
+  const setVercel = args.includes("--set-vercel");
+  // Before anything changes: `vercel env add --environment preview --force` on a variable that Production (or Development) shares with Preview could rewrite it for them too, pointing production at the preview branch. Only a Preview-only variable may be replaced.
+  if (setVercel) await refuseSharedPreviewVariables(cli);
   if (!(await findBranch(cli, SEED))) {
     throw new CliError(
       `no \`${SEED}\` branch to cut ${PREVIEW} from; run \`stack neon seed\` first.`,
@@ -388,9 +427,49 @@ export async function resetPreview(cli: Cli): Promise<number> {
   }
   const preview = await recreate(cli, PREVIEW, SEED);
   if (!preview) throw new CliError(`could not create ${PREVIEW} from ${SEED}.`);
-  cli.error(
-    `[preview] created ${PREVIEW} from ${SEED}; set this as Preview DATABASE_URL on Vercel:`,
+  if (!setVercel) {
+    cli.error(
+      `[preview] created ${PREVIEW} from ${SEED}; set this as Preview DATABASE_URL on Vercel:`,
+    );
+    cli.log(await neonOk(cli, ["connection-string", preview.id, "--pooled"]));
+    return 0;
+  }
+
+  cli.error(`[preview] created ${PREVIEW} from ${SEED}`);
+  const production = defaultBranch(await listBranches(cli));
+  const productionUrl = await neonOk(cli, ["connection-string", production.id]);
+  const values: { name: string; value: string }[] = [];
+  for (const { name, pooled } of PREVIEW_VARIABLES) {
+    const value = await neonOk(cli, [
+      "connection-string",
+      preview.id,
+      ...(pooled ? ["--pooled"] : []),
+    ]);
+    if (!value) throw new CliError(`neon connection-string returned nothing for ${PREVIEW}.`);
+    // The same backstop `vercel-build` applies: Preview must never be handed production.
+    if (endpointOf(value) === endpointOf(productionUrl)) {
+      throw new CliError(
+        `${PREVIEW}'s ${pooled ? "pooled" : "direct"} URL resolves to production's endpoint; refusing to set it on Vercel.`,
+      );
+    }
+    values.push({ name, value });
+  }
+  for (const { name, value } of values) {
+    const { code } = await cli.exec(
+      "vercel",
+      ["env", "add", name, "--environment", "preview", "--sensitive", "--force", "--yes"],
+      { input: value },
+    );
+    if (code !== 0) {
+      throw new CliError(
+        `vercel env add ${name} failed (exit ${code}). Is the Vercel CLI signed in (\`vercel login\`) ` +
+          "and this directory linked (`vercel link`)? Re-run with --set-vercel once it is.",
+      );
+    }
+    cli.error(`[preview] set ${name} on Vercel (Preview, sensitive)`);
+  }
+  cli.log(
+    `[preview] Vercel's Preview DATABASE_URL and DATABASE_URL_UNPOOLED now point at ${PREVIEW}; redeploy a preview to use them.`,
   );
-  cli.log(await neonOk(cli, ["connection-string", preview.id, "--pooled"]));
   return 0;
 }

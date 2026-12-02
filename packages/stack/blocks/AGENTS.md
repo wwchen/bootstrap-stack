@@ -7,6 +7,8 @@
 | Install | `pnpm install --frozen-lockfile` |
 | Dev server | `pnpm dev` (http://localhost:3000) |
 | Your own Neon dev branch | `stack dev-setup` once; `stack with-neon <command>` runs a command against it |
+| Dev server with no Neon | `stack dev --pglite` (PGlite in `.local-db/`, migrated and seeded) |
+| Run an app script | `stack run <script> [args]` (your dev branch and `.env`, like `with-neon`) |
 | Build | `pnpm build` |
 | Typecheck | `pnpm typecheck` |
 | Lint / format | `pnpm lint` · `pnpm lint:fix` |
@@ -14,6 +16,8 @@
 | Migrate | `pnpm db:migrate` (your dev branch) |
 | Rebuild the `seed` branch (fake data; every dev and preview branch is cut from it) | `pnpm exec stack neon seed` |
 | Add a user | `stack user:create <email> [--admin]` (on your dev branch; production: the runbook's "First admin") |
+| Change a user's role | `stack user:role <email> <admin\|user>` |
+| Check the Vercel project's setup | `stack doctor` (read-only; exits 1 on an error) |
 | Refresh the stack blocks in this file | `stack sync-blocks` (`--check` in CI) |
 
 **Gate:** `pnpm typecheck && pnpm lint && pnpm test` must pass before any task is marked done.

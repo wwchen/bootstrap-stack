@@ -109,3 +109,105 @@ describe("stack user:create", () => {
     expect(t.err.join("\n")).toContain("src/lib/auth.ts");
   });
 });
+
+describe("stack user:role", () => {
+  type Row = { id: string; email: string; role: "admin" | "user" };
+  /** An app whose `auth.users` keeps these rows and enforces the last-admin rule, as setRole does. */
+  function withUsers(rows: Row[], opts: { env?: Env; branches?: string[] } = { env: LOCAL }) {
+    const t = fakeCli(opts);
+    const imported: string[] = [];
+    const setRoles: unknown[][] = [];
+    const users = {
+      list: async () => rows.map((r) => ({ ...r, name: null, createdAt: new Date(0) })),
+      setRole: async (id: string, role: "admin" | "user") => {
+        setRoles.push([id, role]);
+        const row = rows.find((r) => r.id === id);
+        if (!row) throw Object.assign(new Error("User not found"), { name: "UserNotFoundError" });
+        if (
+          row.role === "admin" &&
+          role === "user" &&
+          rows.filter((r) => r.role === "admin").length <= 1
+        ) {
+          throw Object.assign(new Error("There must be at least one admin"), {
+            name: "LastAdminError",
+          });
+        }
+        row.role = role;
+      },
+    };
+    t.deps.importModule = async (specifier) => {
+      imported.push(specifier);
+      return { auth: { users } };
+    };
+    return { ...t, rows, imported, setRoles };
+  }
+  const people = (): Row[] => [
+    { id: "u1", email: "admin@example.com", role: "admin" },
+    { id: "u2", email: "member@example.com", role: "user" },
+  ];
+
+  it("makes a user an admin, matching the email as it is stored", async () => {
+    const t = withUsers(people());
+    expect(await runCli(["user:role", "  Member@Example.com ", "admin"], t.deps)).toBe(0);
+    expect(t.setRoles).toEqual([["u2", "admin"]]);
+    expect(t.imported).toEqual(["file:///app/src/lib/auth.ts"]);
+    expect(t.out.join("\n")).toContain("member@example.com is now an admin");
+  });
+
+  it("makes an admin a user when another admin remains", async () => {
+    const rows = people();
+    rows[1] = { ...(rows[1] as Row), role: "admin" };
+    const t = withUsers(rows);
+    expect(await runCli(["user:role", "admin@example.com", "user"], t.deps)).toBe(0);
+    expect(t.rows[0]?.role).toBe("user");
+  });
+
+  it("surfaces the last-admin refusal, changing nothing", async () => {
+    const t = withUsers(people());
+    expect(await runCli(["user:role", "admin@example.com", "user"], t.deps)).toBe(1);
+    expect(t.err.join("\n")).toContain("There must be at least one admin");
+    expect(t.rows[0]?.role).toBe("admin");
+  });
+
+  it("fails clearly on an unknown email", async () => {
+    const t = withUsers(people());
+    expect(await runCli(["user:role", "nobody@example.com", "admin"], t.deps)).toBe(1);
+    expect(t.err.join("\n")).toContain("no user with the email nobody@example.com");
+    expect(t.setRoles).toEqual([]);
+  });
+
+  it("says so when the role is already the one asked for", async () => {
+    const t = withUsers(people());
+    expect(await runCli(["user:role", "admin@example.com", "admin"], t.deps)).toBe(0);
+    expect(t.out.join("\n")).toContain("already an admin");
+    expect(t.setRoles).toEqual([]);
+  });
+
+  it.each([[["a@b.co"]], [["a@b.co", "owner"]], [[]], [["a@b.co", "admin", "extra"]]])(
+    "needs an email and admin or user: %j",
+    async (args) => {
+      const t = withUsers(people());
+      expect(await runCli(["user:role", ...args], t.deps)).toBe(2);
+      expect(t.err.join("\n")).toContain("usage: stack user:role");
+      expect(t.imported).toEqual([]);
+    },
+  );
+
+  it("works on your Neon dev branch when nothing else names a database", async () => {
+    const t = withUsers(people(), { branches: ["production", "dev/wc"] });
+    expect(await runCli(["user:role", "member@example.com", "admin"], t.deps)).toBe(0);
+    expect(t.deps.env.DATABASE_URL).toContain(hostOf("dev/wc", true));
+  });
+
+  it("refuses a dev branch name that is production, changing no one", async () => {
+    const t = withUsers(people(), { env: { NEON_DEV_BRANCH: "production" } });
+    expect(await runCli(["user:role", "member@example.com", "admin"], t.deps)).toBe(1);
+    expect(t.imported).toEqual([]);
+  });
+
+  it("uses ENV_FILE, the production opt-in, without asking Neon", async () => {
+    const t = withUsers(people(), { env: { ENV_FILE: "/nonexistent/.env.production-admin" } });
+    await runCli(["user:role", "member@example.com", "admin"], t.deps);
+    expect(t.calls.filter((c) => c.command === "neon")).toEqual([]);
+  });
+});

@@ -3,19 +3,27 @@ import { spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { type Cli, type CliDeps, CliError, type ExecOptions, resolveDeps } from "./context.ts";
+import { dev } from "./dev.ts";
+import { doctor } from "./doctor.ts";
 import { devSetup, neonSeed, resetPreview, withNeon } from "./neon.ts";
+import { runScript } from "./run.ts";
 import { syncBlocksCommand } from "./sync-blocks.ts";
-import { userCreate } from "./user-create.ts";
+import { userCreate, userRole } from "./user-create.ts";
 import { vercelBuild } from "./vercel-build.ts";
 
 const USAGE = `usage: stack <command>
-  with-neon <command> [args]   run a command against your Neon dev branch
-  dev-setup                    create your dev branch from seed and migrate it
-  neon seed                    (re)create the seed branch and load the app's seed data
-  neon reset-preview           (re)create the shared preview branch from seed
-  vercel-build                 Vercel's build command: migrate, then next build
-  user:create <email> [--admin]  add a user through the app's auth
-  sync-blocks [--check]        refresh the stack-owned blocks in AGENTS.md, CLAUDE.md, .gitignore, .env.example`;
+  with-neon <command> [args]       run a command against your Neon dev branch
+  dev [--pglite] [next dev args]    next dev on your dev branch; --pglite: on PGlite in .local-db/, no Neon
+  dev-setup                        create your dev branch from seed and migrate it
+  run <script> [args]              run an app script with Node, with the app's database and .env
+  neon seed                        (re)create the seed branch and load the app's seed data
+  neon reset-preview [--set-vercel]  (re)create the shared preview branch from seed;
+                                   --set-vercel writes its URLs into Vercel's Preview variables
+  vercel-build                     Vercel's build command: migrate, then next build
+  doctor                           audit the linked Vercel project's setup (read-only)
+  user:create <email> [--admin]    add a user through the app's auth
+  user:role <email> <admin|user>   change a user's role through the app's auth
+  sync-blocks [--check]            refresh the stack-owned blocks in AGENTS.md, CLAUDE.md, .gitignore, .env.example`;
 
 /** The testable entry: every outside effect arrives through `deps`; the exit code comes back. */
 export async function runCli(argv: string[], deps: CliDeps): Promise<number> {
@@ -25,16 +33,24 @@ export async function runCli(argv: string[], deps: CliDeps): Promise<number> {
     switch (command) {
       case "with-neon":
         return await withNeon(cli, args);
+      case "dev":
+        return await dev(cli, args);
       case "dev-setup":
         return await devSetup(cli);
+      case "run":
+        return await runScript(cli, args);
       case "neon":
         if (args[0] === "seed") return await neonSeed(cli);
-        if (args[0] === "reset-preview") return await resetPreview(cli);
+        if (args[0] === "reset-preview") return await resetPreview(cli, args.slice(1));
         break;
       case "vercel-build":
         return await vercelBuild(cli);
+      case "doctor":
+        return await doctor(cli);
       case "user:create":
         return await userCreate(cli, args);
+      case "user:role":
+        return await userRole(cli, args);
       case "sync-blocks":
         return await syncBlocksCommand(cli, args);
     }
@@ -52,13 +68,21 @@ export async function runCli(argv: string[], deps: CliDeps): Promise<number> {
   return 2;
 }
 
-/** Runs a program with an argument array (never a shell), forwarding signals to an inherited child. */
-function exec(command: string, args: string[], options: ExecOptions = {}) {
+/**
+ * Runs a program with an argument array (never a shell), forwarding signals to an inherited child. `input` is written to the child's stdin whole, then closed.
+ */
+export function exec(command: string, args: string[], options: ExecOptions = {}) {
   return new Promise<{ stdout: string; code: number }>((resolve, reject) => {
+    const stdin = options.input === undefined ? "ignore" : "pipe";
     const child = spawn(command, args, {
       env: options.env as NodeJS.ProcessEnv | undefined,
-      stdio: options.inherit ? "inherit" : ["ignore", "pipe", "inherit"],
+      stdio: options.inherit ? "inherit" : [stdin, "pipe", "inherit"],
     });
+    if (options.input !== undefined && child.stdin) {
+      // A child that exits without reading reports EPIPE here; its exit code says what happened.
+      child.stdin.on("error", () => {});
+      child.stdin.end(options.input);
+    }
     let stdout = "";
     child.stdout?.on("data", (chunk) => {
       stdout += chunk;

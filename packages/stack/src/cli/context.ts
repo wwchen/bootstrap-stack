@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import pg from "pg";
 import { explicitSslMode } from "../db/ssl.ts";
+import { startPgliteServer } from "../db/testing/pglite.ts";
 import { loadEnvFile } from "../env/index.ts";
 
 export type Env = Record<string, string | undefined>;
@@ -12,7 +13,14 @@ export type ExecOptions = {
   env?: Env;
   /** Hand the child this terminal (a dev server, a build) instead of capturing its stdout. */
   inherit?: boolean;
+  /**
+   * Written to the child's stdin, then closed: how a secret reaches another CLI without appearing in its arguments. Pass a value already held in full, never a stream still arriving: a CLI that reads stdin at start-up takes whatever is there, which may be nothing yet.
+   */
+  input?: string;
 };
+
+/** A Postgres served on loopback for `stack dev --pglite`. */
+export type LocalDatabase = { url: string; stop(): Promise<void> };
 
 /**
  * Everything the CLI touches outside its own process, so a test can replace it. Only the entry
@@ -31,6 +39,12 @@ export type CliDeps = {
   importModule?(specifier: string): Promise<Record<string, unknown>>;
   /** Runs one SQL statement against a database, for emptying the new `seed` branch. */
   sql?(url: string, statement: string): Promise<Record<string, unknown>[]>;
+  /** The Node binary `stack run` starts an app script with. */
+  execPath?: string;
+  /**
+   * Serves PGlite on a free loopback port with its data in `dataDir`, for `stack dev --pglite`. PGlite and pglite-socket are loaded from the app (its devDependencies), never from this package.
+   */
+  startLocalDatabase?(dataDir: string): Promise<LocalDatabase>;
 };
 
 export type Cli = Required<CliDeps>;
@@ -40,6 +54,8 @@ export function resolveDeps(deps: CliDeps): Cli {
     log: (message) => console.log(message),
     error: (message) => console.error(message),
     username: userInfo().username,
+    execPath: process.execPath,
+    startLocalDatabase: (dataDir) => startPgliteServer({ dataDir, resolveFrom: deps.cwd }),
     importModule: (specifier) => import(specifier),
     sql: async (url, statement) => {
       const client = new pg.Client({ connectionString: explicitSslMode(url) });

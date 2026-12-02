@@ -11,6 +11,7 @@ storybook-static
 .neon
 .pglite/
 .pglite.lock
+.local-db/
 .magic-links.log
 
 # Secrets: only the example is committed. Keep this last.

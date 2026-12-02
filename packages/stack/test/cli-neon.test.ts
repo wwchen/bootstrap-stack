@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runCli } from "../src/cli/index.ts";
-import { fakeCli, hostOf, neonCalls } from "./helpers/fake-cli.ts";
+import { fakeCli, hostOf, neonCalls, urlOf } from "./helpers/fake-cli.ts";
 
 // R31: a dev branch is never one of the shared branches or production, under either name. The
 // project here calls production `main`, and also has a non-default branch named `production`.
@@ -412,6 +415,139 @@ describe("stack neon reset-preview", () => {
     const create = neonCalls(t.calls).find((a) => a[1] === "create");
     expect(create).toEqual(expect.arrayContaining(["--name", "preview", "--parent", "seed"]));
     expect(t.out.join("\n")).toContain(hostOf("preview", true));
+    expect(t.calls.some((c) => c.command === "vercel")).toBe(false);
+  });
+
+  describe("--set-vercel", () => {
+    let dir = "";
+    beforeEach(() => {
+      dir = mkdtempSync(join(tmpdir(), "stack-set-vercel-"));
+      mkdirSync(join(dir, ".vercel"));
+      writeFileSync(
+        join(dir, ".vercel", "project.json"),
+        JSON.stringify({ projectId: "prj_fake", orgId: "team_fake" }),
+      );
+    });
+    afterEach(() => rmSync(dir, { recursive: true, force: true }));
+    /** The fake CLI, run in a directory `vercel link` has linked. */
+    const linked = (t: ReturnType<typeof fakeCli>) => {
+      t.deps.cwd = dir;
+      return t;
+    };
+    /** The `vercel env add` calls (the guard's `vercel api` metadata reads are not writes). */
+    const vercelAdds = (t: ReturnType<typeof fakeCli>) =>
+      t.calls.filter((c) => c.command === "vercel" && c.args[0] === "env");
+
+    it("writes preview's pooled and direct URLs as sensitive Preview variables, via stdin", async () => {
+      const t = linked(fakeCli({ branches: ["production", "seed", "preview"] }));
+      expect(await runCli(["neon", "reset-preview", "--set-vercel"], t.deps)).toBe(0);
+      expect(vercelAdds(t).map((c) => c.args)).toEqual([
+        [
+          "env",
+          "add",
+          "DATABASE_URL",
+          "--environment",
+          "preview",
+          "--sensitive",
+          "--force",
+          "--yes",
+        ],
+        [
+          "env",
+          "add",
+          "DATABASE_URL_UNPOOLED",
+          "--environment",
+          "preview",
+          "--sensitive",
+          "--force",
+          "--yes",
+        ],
+      ]);
+      expect(t.vercelEnv).toEqual({
+        DATABASE_URL: urlOf("preview", true),
+        DATABASE_URL_UNPOOLED: urlOf("preview", false),
+      });
+    });
+
+    it("never prints either URL, nor puts one in an argument", async () => {
+      const t = linked(fakeCli({ branches: ["production", "seed", "preview"] }));
+      expect(await runCli(["neon", "reset-preview", "--set-vercel"], t.deps)).toBe(0);
+      const printed = [...t.out, ...t.err].join("\n");
+      expect(printed).not.toContain("s3cret");
+      expect(printed).not.toContain(hostOf("preview", true));
+      expect(printed).not.toContain(hostOf("preview", false));
+      for (const call of vercelAdds(t)) expect(call.args.join(" ")).not.toContain("s3cret");
+    });
+
+    // `vercel env add` reads stdin as it starts: a value still on its way arrives as empty.
+    it("reads every URL in full before the first vercel env add starts", async () => {
+      const t = linked(fakeCli({ branches: ["production", "seed", "preview"] }));
+      expect(await runCli(["neon", "reset-preview", "--set-vercel"], t.deps)).toBe(0);
+      const order = t.calls.map((c) => `${c.command} ${c.args[0]}`);
+      const lastNeon = order.lastIndexOf("neon connection-string");
+      expect(lastNeon).toBeLessThan(order.indexOf("vercel env"));
+      for (const call of vercelAdds(t)) expect(call.options?.input).toMatch(/^postgres:\/\/\S+$/);
+    });
+
+    it("refuses, setting nothing, when preview resolves to production's endpoint", async () => {
+      const t = linked(
+        fakeCli({ branches: ["production", "seed", "preview"], asProduction: ["preview"] }),
+      );
+      expect(await runCli(["neon", "reset-preview", "--set-vercel"], t.deps)).toBe(1);
+      expect(t.err.join("\n")).toContain("production's endpoint");
+      expect(vercelAdds(t)).toEqual([]);
+    });
+
+    it("fails, naming the variable and not its value, when vercel env add fails", async () => {
+      const t = linked(
+        fakeCli({ branches: ["production", "seed", "preview"], vercelEnvAddCode: 1 }),
+      );
+      expect(await runCli(["neon", "reset-preview", "--set-vercel"], t.deps)).toBe(1);
+      const printed = [...t.out, ...t.err].join("\n");
+      expect(printed).toContain("vercel env add DATABASE_URL failed");
+      expect(printed).not.toContain("s3cret");
+      expect(vercelAdds(t)).toHaveLength(1);
+    });
+
+    it("refuses, changing nothing, when Preview's variable is shared with Production", async () => {
+      const shared = {
+        id: "env_1",
+        key: "DATABASE_URL",
+        type: "encrypted",
+        target: ["production", "preview"],
+        value: "FAKE-VALUE-NEVER-PRINTED",
+      };
+      const t = linked(
+        fakeCli({ branches: ["production", "seed", "preview"], vercelEnvs: [shared] }),
+      );
+      expect(await runCli(["neon", "reset-preview", "--set-vercel"], t.deps)).toBe(1);
+      const printed = [...t.out, ...t.err].join("\n");
+      expect(printed).toContain("DATABASE_URL is one Vercel variable for Preview and production");
+      expect(printed).not.toContain("FAKE-VALUE-NEVER-PRINTED");
+      // Nothing changed: no branch was re-cut and nothing was written to Vercel.
+      expect(neonCalls(t.calls).some((a) => a[1] === "delete" || a[1] === "create")).toBe(false);
+      expect(t.calls.some((c) => c.command === "vercel" && c.args[0] === "env")).toBe(false);
+    });
+
+    it("replaces a Preview-only variable, and ignores other environments' own ones", async () => {
+      const t = linked(
+        fakeCli({
+          branches: ["production", "seed", "preview"],
+          vercelEnvs: [
+            { id: "env_p", key: "DATABASE_URL", type: "encrypted", target: ["production"] },
+            { id: "env_v", key: "DATABASE_URL", type: "encrypted", target: ["preview"] },
+            {
+              id: "env_u",
+              key: "DATABASE_URL_UNPOOLED",
+              type: "encrypted",
+              target: ["development"],
+            },
+          ],
+        }),
+      );
+      expect(await runCli(["neon", "reset-preview", "--set-vercel"], t.deps)).toBe(0);
+      expect(Object.keys(t.vercelEnv).sort()).toEqual(["DATABASE_URL", "DATABASE_URL_UNPOOLED"]);
+    });
   });
 });
 

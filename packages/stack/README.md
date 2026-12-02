@@ -52,10 +52,14 @@ The callback lands on `next` with `?connection=<provider>&result=<code>`, where 
 |---|---|
 | `stack dev-setup` | creates your Neon dev branch from `seed` and migrates it |
 | `stack with-neon <cmd>` | runs `<cmd>` against your dev branch; refuses production, `seed` and `preview` |
+| `stack dev [--pglite]` | `next dev` on your dev branch; `--pglite`: on PGlite in `.local-db/` (migrated, seeded once), no Neon |
+| `stack run <script> [args]` | runs an app script with Node (type stripping) and the app's database and `.env`; `ENV_FILE` opts in to another |
 | `stack neon seed` | rebuilds the `seed` branch (fake data) and runs the app's `db/seed.ts` |
-| `stack neon reset-preview` | re-cuts the shared `preview` branch from `seed` |
+| `stack neon reset-preview [--set-vercel]` | re-cuts the shared `preview` branch from `seed`; `--set-vercel` writes its URLs as Vercel's sensitive Preview `DATABASE_URL`/`DATABASE_URL_UNPOOLED` |
 | `stack vercel-build` | Vercel's build command: migrate the deployment's database, then `next build` |
+| `stack doctor` | read-only audit of the linked Vercel project (framework, Neon integration, shared secrets, database variables); exits 1 on an error |
 | `stack user:create <email> [--admin]` | adds a user through the app's `src/lib/auth.ts` |
+| `stack user:role <email> <admin\|user>` | changes a user's role through the app's `src/lib/auth.ts`; never leaves the app without an admin |
 | `stack sync-blocks [--check]` | refreshes the stack blocks in `AGENTS.md`, `CLAUDE.md`, `.gitignore`, `.env.example` |
 
 `NEON_PROJECT_ID` comes from the environment; nothing in the package names a project or domain.

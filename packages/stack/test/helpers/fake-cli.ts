@@ -29,6 +29,10 @@ export function fakeCli(
     asProduction?: string[];
     /** The project's default branch, production; Neon names it `main` on a new project. */
     defaultBranch?: string;
+    /** Exit code the fake gives `vercel env add`; 0 by default. */
+    vercelEnvAddCode?: number;
+    /** What `vercel api …/env` lists for the linked project: variable metadata, no values. */
+    vercelEnvs?: unknown[];
   } = {},
 ) {
   const defaultBranch = opts.defaultBranch ?? "production";
@@ -59,6 +63,8 @@ export function fakeCli(
     },
   );
   let schemasAtMigrate: Record<string, string[]> | undefined;
+  /** What `vercel env add` received: name -> the value on its stdin. */
+  const vercelEnv: Record<string, string | undefined> = {};
 
   const deps: CliDeps = {
     env: { NEON_PROJECT_ID: "proj-1", ...opts.env },
@@ -69,6 +75,22 @@ export function fakeCli(
     exec: async (command, args, options) => {
       calls.push({ command, args, options });
       if (args.includes("migrate")) schemasAtMigrate ??= structuredClone(schemas);
+      if (command === "vercel" && args[0] === "api") {
+        const path = String(args[1]);
+        if (/^\/v10\/projects\/[^/]+\/env/.test(path)) {
+          const envs = opts.vercelEnvs ?? [];
+          return { stdout: JSON.stringify({ envs, pagination: { next: null } }), code: 0 };
+        }
+        if (/^\/v9\/projects\//.test(path)) {
+          return { stdout: JSON.stringify({ name: "app", framework: "nextjs" }), code: 0 };
+        }
+        return { stdout: "", code: 1 };
+      }
+      if (command === "vercel" && args[0] === "env" && args[1] === "add") {
+        const code = opts.vercelEnvAddCode ?? 0;
+        if (code === 0) vercelEnv[args[2] as string] = options?.input;
+        return { stdout: "", code };
+      }
       if (command !== "neon") return { stdout: "", code: 0 };
       const [group, verb] = args;
       if (group === "branches" && verb === "list") {
@@ -143,6 +165,7 @@ export function fakeCli(
     sqlUrls,
     schemas,
     schemasAtMigrate: () => schemasAtMigrate,
+    vercelEnv,
   };
 }
 
