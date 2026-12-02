@@ -1,3 +1,4 @@
+// Owned by @wwchen/stack: `copier update` rewrites this file. Put this app's own Storybook setup in `.storybook/preview.tsx`.
 import type { StorybookConfig } from "@storybook/nextjs-vite";
 import tailwindcss from "@tailwindcss/vite";
 
