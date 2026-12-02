@@ -5,7 +5,7 @@
   "scripts": {
     "build": "pnpm -r build",
     "test": "pnpm -r test",
-    "lint": "biome ci --error-on-warnings . && pnpm -r lint",
+    "lint": "biome ci --error-on-warnings . && pnpm -r lint && node scripts/check-wraps.mjs",
     "typecheck": "pnpm -r typecheck",
     "sync-pins": "node scripts/sync-pins.mjs && pnpm install"
   },
