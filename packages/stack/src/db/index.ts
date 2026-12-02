@@ -2,6 +2,7 @@ import { attachDatabasePool } from "@vercel/functions";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { ExplainingPool } from "./explaining-pool.ts";
+import { explicitSslMode } from "./ssl.ts";
 
 /**
  * The one place a connection pool is created. Pass Neon's **pooled** URL (`-pooler`, PgBouncer in
@@ -18,7 +19,8 @@ export function createDb<S extends Record<string, unknown>>(opts: {
 }): { db: NodePgDatabase<S>; pool: Pool } {
   const pglite = opts.pglite === true;
   const pool = new (pglite ? ExplainingPool : Pool)({
-    connectionString: opts.url,
+    // Neon: `sslmode=require` spelled out as the `verify-full` pg already applies (`ssl.ts`).
+    connectionString: pglite ? opts.url : explicitSslMode(opts.url),
     // Neon: a Vercel instance serves a handful of concurrent requests, and many instances share
     // Neon's pooler, so each holds few connections. PGlite allows exactly one.
     max: pglite ? 1 : (opts.max ?? 5),
@@ -45,6 +47,7 @@ export function createDb<S extends Record<string, unknown>>(opts: {
 
 export { ExplainingPool, PGLITE_HINT } from "./explaining-pool.ts";
 export { migrationStatus } from "./migration-status.ts";
+export { explicitSslMode } from "./ssl.ts";
 export {
   assertDevDatabase,
   type DatabaseTargetOptions,
