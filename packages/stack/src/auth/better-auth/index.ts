@@ -303,4 +303,4 @@ async function attempt(what: string, call: () => Promise<unknown>): Promise<Auth
 }
 
 export { type AuthTables, authTables } from "./tables.ts";
-export { DuplicateUserError, LastAdminError, UserNotFoundError } from "./users.ts";
+export { DuplicateUserError, LastAdminError, normaliseEmail, UserNotFoundError } from "./users.ts";

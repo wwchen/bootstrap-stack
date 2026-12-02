@@ -18,8 +18,10 @@ import { boolean, check, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-c
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 const updatedAt = () => timestamp("updated_at", { withTimezone: true }).notNull().defaultNow();
 
-export function authTables(opts: { userTable?: string } = {}) {
-  const userTable = opts.userTable ?? "app_user";
+export function authTables<TUser extends string = "app_user">(opts: { userTable?: TUser } = {}) {
+  // The name stays a literal type ("app_user", or cc's "user"): Drizzle keys a joined select's
+  // result by table name, so a plain `string` would merge every joined table's columns into one.
+  const userTable = (opts.userTable ?? "app_user") as TUser;
 
   const appUser = pgTable(
     userTable,
