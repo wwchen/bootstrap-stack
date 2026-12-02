@@ -1,0 +1,26 @@
+# Dependabot for this repository. Apps made from the template use Renovate (template/renovate.json).
+version: 2
+updates:
+  # Action SHAs, in this repo's workflows and the template's (the example is the template rendered, so the three move in one PR or the example check fails).
+  - package-ecosystem: github-actions
+    directories:
+      - "/"
+      - "/template"
+      - "/examples/basic"
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
+
+  # npm: security updates only. Versions are pinned in the package, the template and the example together, and move with a stack release, not one file at a time.
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: fix
+      include: scope
