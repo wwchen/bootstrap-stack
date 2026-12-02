@@ -122,6 +122,27 @@ describe("workflows", () => {
     });
   });
 
+  it("publishes the release's own tag, never the commit the run started from", () => {
+    const workflow = read(".github/workflows/release.yml");
+    const publish = workflow.split("\n  publish:")[1] ?? "";
+    // A re-run of an older run publishes that commit's version otherwise (0.2.1 was tagged but
+    // npm refused a second 0.2.0).
+    expect(publish).toMatch(/ref: refs\/tags\/\$\{\{ env\.TAG \}\}/);
+    expect(publish).toMatch(/needs\.release-please\.outputs\.tag_name/);
+    expect(publish).toMatch(/refusing to publish/);
+    expect(workflow).toMatch(/tag_name: \$\{\{ steps\.release\.outputs\.tag_name \}\}/);
+  });
+
+  it("can publish an existing release tag by hand, and only a vX.Y.Z tag", () => {
+    const workflow = read(".github/workflows/release.yml");
+    expect(workflow).toMatch(/workflow_dispatch:\n\s+inputs:\n\s+tag:/);
+    const publish = workflow.split("\n  publish:")[1] ?? "";
+    expect(publish).toContain("github.event_name == 'workflow_dispatch'");
+    expect(publish).toContain("^v[0-9]+\\.[0-9]+\\.[0-9]+$");
+    // The input reaches the shell only through the TAG variable, never interpolated into a script.
+    expect(publish.split("steps:")[1] ?? "").not.toContain("inputs.tag");
+  });
+
   it("the release-please job may manage labels", () => {
     const job = read(".github/workflows/release.yml").split("\n  publish:")[0];
     expect(job).toMatch(/issues:\s*write/);

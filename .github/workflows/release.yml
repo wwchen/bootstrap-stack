@@ -3,17 +3,28 @@
 # @wwchen/stack to npm with provenance, through npm trusted publishing (OIDC, no token).
 #
 # Before the first publish, and for the bot-PR token, see docs/runbook.md.
+#
+# Publishing always builds the release's own tag, never the commit the run started from: a re-run of
+# an older run would otherwise publish that commit's version. To publish an existing release tag
+# again (a publish that failed), run this workflow by hand with that tag.
 name: release
 
 on:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "An existing release tag to publish, e.g. v0.2.1"
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   release-please:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -22,6 +33,7 @@ jobs:
       issues: write
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
       # PRs opened with the default GITHUB_TOKEN do not trigger CI; RELEASE_PLEASE_TOKEN (a GitHub
       # App or fine-grained token) does. Without it the release PR still works, but its CI must be
@@ -35,14 +47,38 @@ jobs:
 
   publish:
     needs: release-please
-    if: needs.release-please.outputs.release_created == 'true'
+    # After release-please tags a release, or by hand for an existing tag (release-please is skipped
+    # then, so `!cancelled()` lets this run without it).
+    if: >-
+      !cancelled() && (needs.release-please.outputs.release_created == 'true' ||
+      github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
       id-token: write
+    env:
+      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || needs.release-please.outputs.tag_name }}
     steps:
+      - name: Check the tag
+        run: |
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Not a release tag: '$TAG'"
+            exit 1
+          fi
+
+      # The release's own tag, never github.sha.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+
+      - name: The tag carries its own version
+        run: |
+          version="v$(node -p "require('./packages/stack/package.json').version")"
+          if [ "$version" != "$TAG" ]; then
+            echo "::error::$TAG's packages/stack/package.json says $version; refusing to publish"
+            exit 1
+          fi
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
