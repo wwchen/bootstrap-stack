@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.2](https://github.com/wwchen/bootstrap-stack/compare/v0.2.1...v0.2.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **release:** publish the release's own tag, and allow publishing an existing tag by hand ([#10](https://github.com/wwchen/bootstrap-stack/issues/10)) ([2d646b0](https://github.com/wwchen/bootstrap-stack/commit/2d646b0f5dee9a68b7ee665acb0f8c173a793f3a))
+
 ## [0.2.1](https://github.com/wwchen/bootstrap-stack/compare/v0.2.0...v0.2.1) (2026-12-02)
 
 
