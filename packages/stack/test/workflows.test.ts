@@ -302,6 +302,18 @@ describe("workflows", () => {
     });
   });
 
+  it("Dependabot moves action SHAs in the repo, template and example together, and npm only for security", () => {
+    const config = read(".github/dependabot.yml");
+    const actions =
+      config.split("package-ecosystem: github-actions")[1]?.split("package-ecosystem:")[0] ?? "";
+    for (const dir of ['"/"', '"/template"', '"/examples/basic"']) expect(actions).toContain(dir);
+    expect(actions).toMatch(/groups:\n\s+actions:\n\s+patterns: \["\*"\]/);
+    expect(actions).toMatch(/prefix: ci/);
+    const npm = config.split("package-ecosystem: npm")[1] ?? "";
+    expect(npm).toMatch(/open-pull-requests-limit: 0/);
+    expect(npm).toMatch(/prefix: fix\n\s+include: scope/);
+  });
+
   it("the release-please job may manage labels", () => {
     const job = read(".github/workflows/release.yml").split("\n  publish:")[0];
     expect(job).toMatch(/issues:\s*write/);
