@@ -1,32 +1,17 @@
 # Upgrading an app
 
-A stack release (`vX.Y.Z`) moves four things together: the `@wwchen/stack` package, the exact
-versions of its peers (`next`, `react`, `react-dom`, `drizzle-orm`, the lew-ds packages), the
-shared CI workflow (`app-ci.yml@vX.Y.Z`) and the Copier template's files. CI runs
-`stack sync-blocks --check` and the template's tests against the package, so an app takes all four
-in **one PR per release**, opened by its `copier-update` workflow.
+A stack release (`vX.Y.Z`) moves four things together: the `@wwchen/stack` package, the exact versions of its peers (`next`, `react`, `react-dom`, `drizzle-orm`, the lew-ds packages), the shared CI workflow (`app-ci.yml@vX.Y.Z`) and the Copier template's files. CI runs `stack sync-blocks --check` and the template's tests against the package, so an app takes all four in **one PR per release**, opened by its `copier-update` workflow.
 
-1. **Let `copier-update` open the PR.** Weekly (Monday 06:00 UTC), or now from the Actions tab
-   (`workflow_dispatch`, optionally with a `version`), it moves the app to the latest release:
-   - sets `@wwchen/stack` in `package.json` to the exact version, and the stack's peers to the
-     exact versions that release names;
+1. **Let `copier-update` open the PR.** Weekly (Monday 06:00 UTC), or now from the Actions tab (`workflow_dispatch`, optionally with a `version`), it moves the app to the latest release:
+   - sets `@wwchen/stack` in `package.json` to the exact version, and the stack's peers to the exact versions that release names;
    - points `.github/workflows/ci.yml` at `app-ci.yml@vX.Y.Z`;
    - runs `pnpm install`, then `copier update --vcs-ref vX.Y.Z`, then `stack sync-blocks`;
    - commits and opens `stack/vX.Y.Z`.
-2. **Review and merge it** once CI is green. Read the release notes for anything to do by hand.
-   Stack-owned files change; scaffold-once files (including `vercel.json`, `src/lib/*.ts`,
-   `src/app/globals.css`, `package.json` beyond the versions above) never do. If Copier could not
-   merge a change it leaves `.rej` files or conflict markers: the PR is opened as a **draft**, the
-   workflow run fails and lists the files. Resolve them on the branch, then mark it ready. A later
-   run never overwrites your commits: while the branch holds any commit it did not make, it leaves
-   the branch alone and says so on the PR (delete the branch to have it rebuilt).
+2. **Review and merge it** once CI is green. Read the release notes for anything to do by hand. Stack-owned files change; scaffold-once files (including `vercel.json`, `src/lib/*.ts`, `src/app/globals.css`, `package.json` beyond the versions above) never do. If Copier could not merge a change it leaves `.rej` files or conflict markers: the PR is opened as a **draft**, the workflow run fails and lists the files. Resolve them on the branch, then mark it ready. A later run never overwrites your commits: while the branch holds any commit it did not make, it leaves the branch alone and says so on the PR (delete the branch to have it rebuilt).
 
-Renovate does not touch `@wwchen/stack`, its peers, or the stack-owned workflows (`ci.yml`,
-`copier-update.yml`, action SHAs included): only this PR moves them, so the package, the workflow
-and the template are never on different versions. Renovate keeps the app's other dependencies.
+Renovate does not touch `@wwchen/stack`, its peers, or the stack-owned workflows (`ci.yml`, `copier-update.yml`, action SHAs included): only this PR moves them, so the package, the workflow and the template are never on different versions. Renovate keeps the app's other dependencies.
 
-If a release adds an environment variable, it appears in the `.env.example` block: set it in Vercel
-(Production, and Preview with a preview-only value) before deploying.
+If a release adds an environment variable, it appears in the `.env.example` block: set it in Vercel (Production, and Preview with a preview-only value) before deploying.
 
 To upgrade by hand instead, do the same steps in the same order on a clean branch:
 

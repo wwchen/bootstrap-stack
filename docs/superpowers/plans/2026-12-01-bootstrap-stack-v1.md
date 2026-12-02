@@ -62,8 +62,7 @@ bootstrap-stack/
   docs/runbook.md  docs/upgrading.md
 ```
 
-`package.json` `exports` map (Task 1 creates it, each task fills its entry):
-`./env`, `./db`, `./db/testing`, `./db/testing/isolate`, `./mail`, `./auth`, `./auth/better-auth`, `./auth/proxy`, `./next`, `./ui`, `./ui/globals.css`, `./ui/app.css`, `./configs/tsconfig.next.json`, `./configs/biome.json`, `./configs/vitest`, `./blocks/*`; `bin: { "stack": "dist/cli/index.js" }`.
+`package.json` `exports` map (Task 1 creates it, each task fills its entry): `./env`, `./db`, `./db/testing`, `./db/testing/isolate`, `./mail`, `./auth`, `./auth/better-auth`, `./auth/proxy`, `./next`, `./ui`, `./ui/globals.css`, `./ui/app.css`, `./configs/tsconfig.next.json`, `./configs/biome.json`, `./configs/vitest`, `./blocks/*`; `bin: { "stack": "dist/cli/index.js" }`.
 
 ---
 
@@ -373,8 +372,7 @@ test("custom user table name is honoured", async () => { /* authTables({ userTab
 
 **Interfaces:**
 - Produces:
-  - `configs/tsconfig.next.json`: cc's compiler options plus the `next` plugin and `paths: { "@/*": ["./src/*"] }`.
-    **Changed during build (rulings R21, R21'):** a relative `paths` target resolves against the config that declares it, so the shared file uses `"${configDir}/src/*"` (TypeScript 5.5+); Turbopack does not support `${configDir}`, so the template's own `tsconfig.json` declares `paths` itself.
+  - `configs/tsconfig.next.json`: cc's compiler options plus the `next` plugin and `paths: { "@/*": ["./src/*"] }`. **Changed during build (rulings R21, R21'):** a relative `paths` target resolves against the config that declares it, so the shared file uses `"${configDir}/src/*"` (TypeScript 5.5+); Turbopack does not support `${configDir}`, so the template's own `tsconfig.json` declares `paths` itself.
   - `configs/biome.json`: cc's formatter and linter settings, ignoring `.next`, `drizzle`, `dist` and `coverage`.
   - `stackVitestConfig(overrides?: UserConfig): UserConfig`, built from cc's settings:
     - node environment, `pool: "forks"`, 60 s timeouts;
@@ -534,8 +532,7 @@ test("--check reports stale files without writing", async () => {});
 
     Every `uses:` is pinned to a commit SHA, with the version in a comment.
   - **This repo's `ci.yml`:** package lint, build and test; the example build and test; `check-example.mjs` (installs `uv`); `actionlint`.
-  - **`release.yml`:** release-please creates a single version and tag `vX.Y.Z` for the package, template and workflow together. Publishing runs `npm publish --provenance --access public` from `packages/stack` with `id-token: write` (trusted publishing).
-    **Changed during build (ruling R26 and the Task 14 decisions):** tags are plain `vX.Y.Z` (`include-component-in-tag: false`), one `"."` release-please package of type `simple` whose `extra-files` bump `packages/stack/package.json` and `copier.yml`'s `stack_version` default (`x-release-please-version`); the first release is pinned with `release-as: 1.0.0` until it ships; the first publish is manual (`docs/runbook.md`).
+  - **`release.yml`:** release-please creates a single version and tag `vX.Y.Z` for the package, template and workflow together. Publishing runs `npm publish --provenance --access public` from `packages/stack` with `id-token: write` (trusted publishing). **Changed during build (ruling R26 and the Task 14 decisions):** tags are plain `vX.Y.Z` (`include-component-in-tag: false`), one `"."` release-please package of type `simple` whose `extra-files` bump `packages/stack/package.json` and `copier.yml`'s `stack_version` default (`x-release-please-version`); the first release is pinned with `release-as: 1.0.0` until it ships; the first publish is manual (`docs/runbook.md`).
   - **Template `renovate.json`:** groups `@wwchen/stack`, its peer dependencies, and `wwchen/bootstrap-stack` workflow refs into one PR. A custom regex manager handles `uses: wwchen/bootstrap-stack/.github/workflows/app-ci.yml@vX.Y.Z`.
   - **`docs/runbook.md`** covers:
     - creating the Neon project and running `stack neon seed`;
