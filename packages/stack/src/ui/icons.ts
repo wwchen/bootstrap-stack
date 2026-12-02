@@ -31,6 +31,21 @@ const GLYPH = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 /** A file that imports the design system, where `icon: "…"` in an object is an option's glyph. */
 const IMPORTS_LDS = /from "(?:@wwchen\/stack\/ui|@lew-ds\/lds-react)"/;
 
+/** An icon named as data: `icon: "home"` (or `iconStart`/`iconEnd`) in an object literal. */
+const ICON_DATA = /\b(?:icon|iconStart|iconEnd):\s*"([^"]+)"/g;
+
+/**
+ * Whether the file renders an LDS component, however it imports it: an app's own re-export
+ * (`@/components/ui/lds`) is as much LDS as `@wwchen/stack/ui`. A file that does is where a glyph
+ * listed as data (`{ href: "/", icon: "home" }`, handed on as `<Icon name={view.icon} />`) is drawn.
+ */
+function rendersLds(text: string): boolean {
+  for (const tag of text.matchAll(/<([A-Z]\w*)/g)) {
+    if (LDS_COMPONENTS.has(tag[1] as string)) return true;
+  }
+  return false;
+}
+
 /** The text of a `{…}` attribute value starting at `open`, braces balanced. */
 function braced(text: string, open: number): string {
   let depth = 0;
@@ -73,7 +88,8 @@ function enclosingTag(text: string, at: number): string | undefined {
  * Every glyph name a JSX source hands an LDS component: a literal (`iconStart="edit"`) or any
  * string in an expression (`iconStart={open ? "chevron-up" : "chevron-down"}`), except an
  * attribute value nested inside it (`type="button"` on an element passed as the icon). Also an
- * `icon: "…"` in an object literal (a SegmentedControl option), in a file that imports LDS.
+ * `icon: "…"` in an object literal (a SegmentedControl option, a nav's list of views), in a file
+ * that imports LDS or renders an LDS component.
  */
 function glyphNamesIn(text: string): string[] {
   const found: string[] = [];
@@ -91,8 +107,8 @@ function glyphNamesIn(text: string): string[] {
       }
     }
   }
-  if (IMPORTS_LDS.test(text)) {
-    for (const option of text.matchAll(/\bicon:\s*"([^"]+)"/g)) found.push(option[1] as string);
+  if (IMPORTS_LDS.test(text) || rendersLds(text)) {
+    for (const option of text.matchAll(ICON_DATA)) found.push(option[1] as string);
   }
   return found;
 }

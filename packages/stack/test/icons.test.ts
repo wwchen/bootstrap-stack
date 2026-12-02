@@ -59,6 +59,24 @@ describe("checkIcons", () => {
     expect(checkIcons({ srcDir, appIcons: ["add"] }).unknown).toEqual([]);
   });
 
+  it("counts icons listed as data in a file that renders LDS through the app's own re-export", () => {
+    const srcDir = project({
+      "nav.tsx": `import { Icon } from "@/components/ui/lds";
+export const VIEWS = [
+  { href: "/", label: "Home", icon: "home" },
+  { href: "/cards", label: "Cards", iconStart: "zzz-missing" },
+];
+export const Nav = () => VIEWS.map((v) => <Icon name={v.icon} />);`,
+      "plain.tsx": `const o = [{ icon: "zzz-not-lds" }];
+export const P = () => <div>{o.length}</div>;`,
+    });
+    expect(checkIcons({ srcDir, appIcons: ["home"] })).toEqual({
+      unknown: ["zzz-missing"],
+      unused: [],
+      notInOpenIcons: [],
+    });
+  });
+
   it("does not read native elements' name or icon attributes after an LDS tag", () => {
     const srcDir = project({
       "a.tsx": `<Icon name="add" />
