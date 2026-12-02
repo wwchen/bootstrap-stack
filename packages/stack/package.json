@@ -1,6 +1,6 @@
 {
   "name": "@wwchen/stack",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Shared Next.js, Neon, Better Auth, Resend and lew-ds building blocks.",
   "license": "MIT",
   "repository": {
