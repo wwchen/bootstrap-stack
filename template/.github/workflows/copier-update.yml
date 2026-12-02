@@ -1,0 +1,183 @@
+# Owned by @wwchen/stack: `copier update` rewrites this file.
+#
+# One PR per stack release, the whole upgrade in it (docs/upgrading.md in bootstrap-stack): weekly,
+# or by hand from the Actions tab, it takes this app to the latest @wwchen/stack release (or the
+# `version` given), in this order:
+#   1. sets @wwchen/stack in package.json to that exact version, and the stack's peers (next, react,
+#      drizzle-orm, the lew-ds packages) to the exact versions it names;
+#   2. points .github/workflows/ci.yml at the matching `app-ci.yml@vX.Y.Z`;
+#   3. `pnpm install`;
+#   4. `copier update --vcs-ref vX.Y.Z` (the template files of that release);
+#   5. `stack sync-blocks`, then commits and opens `stack/vX.Y.Z`.
+# Renovate leaves @wwchen/stack, its peers and this file alone, so CI on the PR sees package,
+# workflow and template at one version. A PR with Copier conflicts (`.rej` files or conflict
+# markers) is opened as a draft (an open one goes back to draft) and this run fails, so a person
+# resolves it. A re-run never overwrites a person's commits on the branch.
+#
+# Needs the STACK_BOT_TOKEN secret (a GitHub App or fine-grained token with contents,
+# pull-requests and workflows write), and stops at once without it: every upgrade changes
+# .github/workflows/ci.yml, which a push with the default GITHUB_TOKEN may not do, and a PR opened
+# with GITHUB_TOKEN would not trigger CI. The token is in the environment of the step that pushes
+# and opens the PR only: the checkout does not keep it, no other step is given it, and that step
+# runs no installed code and none of the app's git hooks. Earlier steps of this job (`pnpm install`
+# scripts, Copier's tasks) still run first on the same machine and could steer that step, through
+# $GITHUB_ENV, $GITHUB_PATH or ~/.gitconfig; pushing from a separate job would close that too (a
+# possible follow-up).
+name: copier-update
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "The @wwchen/stack version to move to (default: the latest release)"
+        required: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Require STACK_BOT_TOKEN
+        env:
+          STACK_BOT_TOKEN: ${{ secrets.STACK_BOT_TOKEN }}
+        run: |
+          if [ -z "$STACK_BOT_TOKEN" ]; then
+            echo "::error::Set the STACK_BOT_TOKEN secret (contents, pull-requests and workflows write): the upgrade changes .github/workflows/ci.yml, which GITHUB_TOKEN cannot push. See docs/runbook.md in bootstrap-stack." >&2
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          # No credential left in .git/config for the steps below; the push brings its own.
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      # pnpm from npm at the pinned version, not Corepack.
+      - run: npm install -g pnpm@12.14.0
+
+      - run: pipx install copier==9.19.1
+
+      - name: Pick the release
+        id: release
+        env:
+          REQUESTED: ${{ inputs.version }}
+        run: |
+          version="${REQUESTED:-$(npm view @wwchen/stack version)}"
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "Not a release version: ${version}" >&2
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Bump the package, its peers and the workflow ref
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          npm view "@wwchen/stack@${VERSION}" peerDependencies --json > "${RUNNER_TEMP}/peers.json"
+          node --input-type=module -e '
+            import { readFileSync, writeFileSync } from "node:fs";
+            const [version, peersFile] = process.argv.slice(1);
+            const peers = JSON.parse(readFileSync(peersFile, "utf8"));
+            const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+            pkg.dependencies["@wwchen/stack"] = version;
+            for (const section of [pkg.dependencies, pkg.devDependencies]) {
+              for (const name of Object.keys(section ?? {})) {
+                if (name in peers) section[name] = peers[name];
+              }
+            }
+            writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+          ' "$VERSION" "${RUNNER_TEMP}/peers.json"
+          sed -i -E "s#(wwchen/bootstrap-stack/\.github/workflows/app-ci\.yml@)v[0-9]+\.[0-9]+\.[0-9]+#\1v${VERSION}#" .github/workflows/ci.yml
+          pnpm install --no-frozen-lockfile
+          # Copier updates only a clean tree.
+          if [ -n "$(git status --porcelain)" ]; then
+            git commit -am "chore: bump @wwchen/stack to ${VERSION}"
+          fi
+
+      - name: Update from the template
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          copier update --trust --defaults --vcs-ref "v${VERSION}" --data "stack_version=${VERSION}"
+          pnpm exec stack sync-blocks
+
+      - name: Open the PR
+        env:
+          GH_TOKEN: ${{ secrets.STACK_BOT_TOKEN }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          # The app's git hooks (husky, lefthook) are its own code: never run them with the token
+          # in the env, or with the token URL as pre-push's argument. Every git call here skips them.
+          git() { command git -c core.hooksPath=/dev/null "$@"; }
+          git add -A
+          if [ -n "$(git status --porcelain)" ]; then
+            git commit --no-verify -m "chore: update template files to @wwchen/stack v${VERSION}"
+          fi
+          if [ -z "$(git log --oneline "origin/${GITHUB_REF_NAME}..HEAD")" ]; then
+            echo "Already on @wwchen/stack ${VERSION}."
+            exit 0
+          fi
+          conflicts="$(git ls-files '*.rej'; git grep -l -e '^<<<<<<< ' -e '^>>>>>>> ' || true)"
+          branch="stack/v${VERSION}"
+          # The bot token, on this command line only: never written to .git/config. Actions masks it
+          # in the log.
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          # A branch already out is rebuilt only while every commit on it is this workflow's, and
+          # the push is leased to the tip checked here. A person's commit (a conflict fix, a merge)
+          # is never overwritten: the run leaves the branch and says so on the PR, once per tip.
+          lease=()
+          pushed="$(git ls-remote "$remote" "refs/heads/${branch}" | cut -f1)"
+          if [ -n "$pushed" ]; then
+            git fetch -q "$remote" "refs/heads/${branch}"
+            others="$(git log --format='%ae%n%ce' "origin/${GITHUB_REF_NAME}..${pushed}" | grep -vxF "$(git config user.email)" || true)"
+            if [ -n "$others" ]; then
+              echo "${branch} has commits this workflow did not make; leaving it as it is."
+              marker="<!-- copier-update: left ${pushed} -->"
+              said="$(gh pr view "$branch" --json comments --jq '.comments[].body' 2>/dev/null || true)"
+              case "$said" in
+                *"$marker"*) ;;
+                *)
+                  gh pr comment "$branch" --body "copier-update ran again for @wwchen/stack v${VERSION} and left this branch as it is: it has commits the workflow did not make, and a re-run never overwrites them. Bring it up to date by hand if it falls behind (docs/upgrading.md in bootstrap-stack), or delete the branch to have the next run rebuild it.
+
+          ${marker}" || echo "No PR for ${branch} to comment on."
+                  ;;
+              esac
+              exit 0
+            fi
+            lease=("--force-with-lease=refs/heads/${branch}:${pushed}")
+          fi
+          git switch -C "$branch"
+          git push --no-verify "${lease[@]}" "$remote" "$branch"
+          body="@wwchen/stack ${VERSION} in one PR: the package and its peers, the app-ci.yml ref, \`copier update\` to v${VERSION} and \`stack sync-blocks\`. Read the release notes for anything to do by hand."
+          create=(--title "chore: @wwchen/stack v${VERSION}")
+          if [ -n "$conflicts" ]; then
+            body="${body}
+
+          **Copier left conflicts to resolve before merging:**
+
+          $(printf '%s\n' "$conflicts" | sed 's/^/- /')"
+            create+=(--draft)
+          fi
+          if gh pr view "$branch" > /dev/null 2>&1; then
+            # An update with conflicts is not ready to merge, whatever the PR was before.
+            if [ -n "$conflicts" ]; then gh pr ready "$branch" --undo; fi
+          else
+            gh pr create "${create[@]}" --body "$body"
+          fi
+          if [ -n "$conflicts" ]; then
+            echo "Copier left conflicts in:" >&2
+            printf '%s\n' "$conflicts" >&2
+            exit 1
+          fi

@@ -1,0 +1,18 @@
+# Dependencies and build output
+node_modules
+.next
+dist
+*.tsbuildinfo
+next-env.d.ts
+.vercel
+storybook-static
+
+# Local state
+.neon
+.pglite/
+.pglite.lock
+.magic-links.log
+
+# Secrets: only the example is committed. Keep this last.
+.env*
+!.env.example

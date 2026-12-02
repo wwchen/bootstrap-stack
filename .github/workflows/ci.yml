@@ -1,0 +1,116 @@
+# CI for this repository: the package, the generated example, the example's drift check, the tests
+# on a real Postgres, and the workflows themselves.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SKIP_ENV_VALIDATION: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      - run: npm i -g pnpm@12.14.0
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm lint
+
+      # Builds the package, then the example app (`next build`).
+      - run: pnpm -r build
+
+      - run: pnpm typecheck
+
+      # The package tests (including the packed tarball) and the example's tests.
+      - run: pnpm test
+
+      # uv runs Copier; the check regenerates examples/basic and fails on any difference.
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      - run: node scripts/check-example.mjs
+
+  # The tests again on a real Postgres (TEST_DATABASE_URL), the mode every app's required
+  # integration job runs in.
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+      SKIP_ENV_VALIDATION: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      - run: npm i -g pnpm@12.14.0
+
+      - run: pnpm install --frozen-lockfile
+
+      # The example's tests run the built package and its CLI.
+      - run: pnpm --filter @wwchen/stack build
+
+      - run: pnpm test
+
+  actionlint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The download script is pinned to the same commit as the version it installs.
+      - name: Install actionlint
+        run: bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/914e7df21a07ef503a81201c76d2b11c789d3fca/scripts/download-actionlint.bash) 1.7.12
+
+      # The template's workflows are linted as rendered in the example.
+      - run: ./actionlint -color .github/workflows/*.yml examples/basic/.github/workflows/*.yml
+
+  ci-passed:
+    if: always()
+    needs: [check, postgres, actionlint]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every job succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "job results: ${RESULTS}"
+          for result in ${RESULTS}; do
+            if [ "${result}" != "success" ]; then
+              echo "A required job did not succeed." >&2
+              exit 1
+            fi
+          done

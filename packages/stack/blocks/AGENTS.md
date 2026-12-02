@@ -1,0 +1,77 @@
+<!-- Owned by @wwchen/stack: `stack sync-blocks` rewrites everything between these markers. Put your own text outside them. -->
+
+## Commands (stack apps)
+
+| Task | Command |
+|---|---|
+| Install | `pnpm install --frozen-lockfile` |
+| Dev server | `pnpm dev` (http://localhost:3000) |
+| Your own Neon dev branch | `stack dev-setup` once; `stack with-neon <command>` runs a command against it |
+| Build | `pnpm build` |
+| Typecheck | `pnpm typecheck` |
+| Lint / format | `pnpm lint` · `pnpm lint:fix` |
+| Tests | `pnpm test` · one file: `pnpm test tests/unit/<name>.test.ts` |
+| Migrate / seed | `pnpm db:migrate` · `pnpm db:seed` |
+| Add a user | `stack user:create <email> [--admin]` (on your dev branch; production: the runbook's "First admin") |
+| Refresh the stack blocks in this file | `stack sync-blocks` (`--check` in CI) |
+
+**Gate:** `pnpm typecheck && pnpm lint && pnpm test` must pass before any task is marked done.
+
+## Stack rules
+
+1. Never commit secrets or `.env`. `.env.example` lists names only, with empty values.
+2. Never edit a generated migration by hand. Migrations run in the build or as an explicit command,
+   never on app boot, and every migration is expand-then-contract.
+3. Relative imports carry `.ts`. The `@/` alias is only for `src/app/**`, `src/components/**` and
+   `tests/**`; code the CLI imports as plain Node (`src/lib/**`, `src/db/**`, `db/seed.ts`) uses
+   relative imports.
+4. Server components by default. `"use client"` only for state, effects or event handlers, on the
+   smallest leaf, never on a layout.
+5. Validate at the edge: parse every route handler's input with zod before any logic.
+6. Authorization is server-side on every request. Another user's row answers 404, never 403.
+7. Everyone signs in by email; sign-in never creates a user.
+
+## Next.js notes
+
+The request hook is `src/proxy.ts`, not `middleware.ts`. Next's own agent rules block
+(written by `next dev`) lives outside this block; leave it alone.
+
+## Design system
+
+The design system is LDS (Lew Design System), product theme: `@lew-ds/lds`, `@lew-ds/lds-react`
+and `@lew-ds/open-icons`, pinned exactly in `package.json`.
+
+- Components come from `@lew-ds/lds-react`, imported through `@wwchen/stack/ui`, which routes
+  `Button`, `Link` and `Row` hrefs through `next/link`. An icon-only action is `IconButton`.
+- Never hand-roll a pill, button, input, table or banner. If LDS lacks something, fix it upstream
+  in LDS, never at a call site.
+- LDS paints through its own class names; the app never restyles them. The app's own `app.css` is
+  the only place it fills a gap.
+- Tailwind is for layout only. Its colour, type, radius and shadow utilities resolve to LDS roles
+  through the stack's `globals.css`. No raw hex or px in a component.
+- A design change lands in the component and its stories in the same change.
+
+## Database
+
+- Postgres on Neon, with Drizzle. Local dev runs on your own Neon branch cut from `seed`, never
+  from production; previews get their own branch, also from `seed`. Other people's data stays out
+  of dev and previews.
+- Local tooling refuses the production database unless you opt in deliberately.
+- Tests run on PGlite (one connection only) and, in CI, a real Postgres.
+- Every user has an email: required, unique, lower-cased and trimmed.
+- Schema changes go through `pnpm db:generate` and a reviewed migration, never through the Neon
+  console or a database MCP server.
+
+## Security
+
+1. `CRON_SECRET` can only trigger scheduled jobs; admin and data access never accept it.
+2. Never render free text from a URL; redirects carry short codes.
+3. Sign-in links are single-use and expire. OAuth `state` is signed and bound to the browser that
+   started the flow.
+4. Sessions are HttpOnly, Secure (when https), SameSite=Lax. Mutations require JSON and a
+   same-origin request.
+5. Magic links are anti-enumeration, with hashed tokens and sign-in rate limits.
+6. Connected-account tokens are encrypted at rest; Better Auth never stores third-party API tokens.
+7. Previews get their own secrets and no production third-party keys.
+8. Never write a deployment's domain in the repo. Name variables (`APP_URL`, `EMAIL_FROM`), never
+   a host.

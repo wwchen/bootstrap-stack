@@ -1,0 +1,89 @@
+# The Copier template for apps on @wwchen/stack. The template's files live in `template/`.
+#
+# This file sits at the repository root, not in `template/`, because Copier only versions a
+# template whose `copier.yml` is at the root of its git repository: that is what lets an app run
+# `copier copy gh:wwchen/bootstrap-stack my-app` and later `copier update` to a release tag.
+#
+# Every templated file is in exactly one of three classes (docs: the design spec, "Copier template"):
+# - stack-owned: rewritten on update; apps do not edit them (everything not listed below);
+# - marked blocks: AGENTS.md, CLAUDE.md, .gitignore, .env.example are scaffolded once and only the
+#   block between the `stack` markers is refreshed, by `stack sync-blocks` (a task below);
+# - scaffold once: written for a new app and never touched again (`_skip_if_exists`).
+
+_min_copier_version: "9.19.1"
+_subdirectory: template
+_templates_suffix: .jinja
+_answers_file: .copier-answers.yml
+
+_skip_if_exists:
+  # Marked-block files: the blocks are refreshed by `stack sync-blocks`, the rest is the app's.
+  - AGENTS.md
+  - CLAUDE.md
+  - .gitignore
+  - .env.example
+  # Scaffold once.
+  - package.json
+  - pnpm-workspace.yaml
+  - tsconfig.json
+  - biome.json
+  - vitest.config.ts
+  - drizzle.config.ts
+  - postcss.config.mjs
+  - next.config.app.ts
+  # The app's: its crons are the app's own schedules (src/jobs.ts). Keep the stack's installCommand
+  # and buildCommand (`pnpm exec stack vercel-build`, which migrates before building) as scaffolded.
+  - vercel.json
+  - .claude/launch.json
+  - drizzle
+  - drizzle/**
+  - db/seed.ts
+  - src/app/layout.tsx
+  - src/app/globals.css
+  - src/app/(auth)/sign-in/page.tsx
+  - src/app/(app)/layout.tsx
+  - src/app/(app)/page.tsx
+  - src/components/app-icons.ts
+  - src/db/schema.ts
+  - src/jobs.ts
+  - src/lib/env.ts
+  - src/lib/db.ts
+  - src/lib/auth.ts
+  - src/lib/mail.ts
+  - tests/**
+
+_tasks:
+  - pnpm install
+  - pnpm exec stack sync-blocks
+
+app_name:
+  type: str
+  help: The app's name, as people read it (page titles, the sign-in page)
+  default: My App
+  # Rendered into TypeScript strings (as JSON) and JSX text: refuse what would break either.
+  validator: >-
+    {% if not app_name.strip() %}The name cannot be blank.{% elif app_name |
+    regex_search('["\\\\{}<>]') %}Leave out double quotes, backslashes, braces and angle
+    brackets.{% endif %}
+
+app_slug:
+  type: str
+  help: The package name (lower-case letters, digits and hyphens)
+  default: "{{ app_name | lower | regex_replace('[^a-z0-9]+', '-') | regex_replace('^-+|-+$', '') }}"
+  validator: >-
+    {% if not (app_slug | regex_search('^[a-z0-9]+(-[a-z0-9]+)*$')) %}Use lower-case letters,
+    digits and single hyphens.{% endif %}
+
+google_sign_in:
+  type: bool
+  help: Offer "Continue with Google" for users already added (needs GOOGLE_CLIENT_ID/SECRET)
+  default: false
+
+cron_route:
+  type: bool
+  help: Add a scheduled-job route (/api/cron/<job>) and a daily Vercel cron
+  default: true
+
+stack_version:
+  type: str
+  help: The @wwchen/stack release to depend on (and the CI workflow tag to call)
+  default: "0.0.0" # x-release-please-version

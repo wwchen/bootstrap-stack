@@ -1,0 +1,88 @@
+import { sql } from "drizzle-orm";
+import { boolean, check, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+
+/**
+ * Self-hosted Better Auth's four tables, as Drizzle definitions the app re-exports from its own
+ * schema so drizzle-kit generates them into the app's one migration history. The package never
+ * migrates anything itself.
+ *
+ * **One user table.** Better Auth's user model *is* the app's user table (`app_user`, or the name
+ * the app passes — cc keeps `user`): there is no second identity table to keep in sync, so removing
+ * a person cannot leave a sign-in-able account behind. App tables reference `appUser.id`, a uuid.
+ * `role` is declared to Better Auth as an additional field it never takes from a caller, and is set
+ * only by `users.ts`.
+ *
+ * Better Auth owns exactly these columns: no app column is ever added to them.
+ */
+
+const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+const updatedAt = () => timestamp("updated_at", { withTimezone: true }).notNull().defaultNow();
+
+export function authTables(opts: { userTable?: string } = {}) {
+  const userTable = opts.userTable ?? "app_user";
+
+  const appUser = pgTable(
+    userTable,
+    {
+      id: uuid("id").primaryKey().defaultRandom(),
+      name: text("name").notNull(),
+      email: text("email").notNull().unique(),
+      emailVerified: boolean("email_verified").notNull().default(false),
+      image: text("image"),
+      createdAt: createdAt(),
+      updatedAt: updatedAt(),
+      role: text("role").notNull().default("user"),
+    },
+    (t) => [
+      // Every user has an email, trimmed and lower-cased, so the unique constraint is also
+      // case-insensitive. `users.add` normalises; this refuses any other path that does not.
+      check(`${userTable}_email_normalised`, sql`${t.email} = lower(btrim(${t.email}))`),
+    ],
+  );
+
+  const session = pgTable("session", {
+    id: text("id").primaryKey(),
+    token: text("token").notNull().unique(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    ipAddress: text("ip_address"),
+    userAgent: text("user_agent"),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => appUser.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  });
+
+  const account = pgTable("account", {
+    id: text("id").primaryKey(),
+    accountId: text("account_id").notNull(),
+    providerId: text("provider_id").notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => appUser.id, { onDelete: "cascade" }),
+    // Better Auth's columns for a provider's tokens. The provider never fills them: Google is used
+    // to sign in, not to call Google (index.ts strips them before every write).
+    accessToken: text("access_token"),
+    refreshToken: text("refresh_token"),
+    idToken: text("id_token"),
+    accessTokenExpiresAt: timestamp("access_token_expires_at", { withTimezone: true }),
+    refreshTokenExpiresAt: timestamp("refresh_token_expires_at", { withTimezone: true }),
+    scope: text("scope"),
+    password: text("password"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  });
+
+  const verification = pgTable("verification", {
+    id: text("id").primaryKey(),
+    identifier: text("identifier").notNull(),
+    value: text("value").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  });
+
+  return { appUser, session, account, verification };
+}
+
+export type AuthTables = ReturnType<typeof authTables>;

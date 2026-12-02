@@ -1,0 +1,67 @@
+import { userInfo } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import pg from "pg";
+import { loadEnvFile } from "../env/index.ts";
+
+export type Env = Record<string, string | undefined>;
+export type ExecResult = { stdout: string; code: number };
+export type ExecOptions = {
+  /** The child's environment; defaults to the CLI's own. */
+  env?: Env;
+  /** Hand the child this terminal (a dev server, a build) instead of capturing its stdout. */
+  inherit?: boolean;
+};
+
+/**
+ * Everything the CLI touches outside its own process, so a test can replace it. Only the entry
+ * point reads `process.env`: it passes it in as `env`, and nothing below reads it directly.
+ * `exec` runs a program with an argument array, never a shell string.
+ */
+export type CliDeps = {
+  env: Env;
+  exec(command: string, args: string[], options?: ExecOptions): Promise<ExecResult>;
+  cwd: string;
+  /** The OS user, for the default `dev/<user>` branch name. */
+  username?: string;
+  log?(message: string): void;
+  error?(message: string): void;
+  /** Imports the app's own TypeScript (`src/lib/auth.ts`, `db/seed.ts`) with Node's type stripping. */
+  importModule?(specifier: string): Promise<Record<string, unknown>>;
+  /** Runs one SQL statement against a database, for emptying the new `seed` branch. */
+  sql?(url: string, statement: string): Promise<Record<string, unknown>[]>;
+};
+
+export type Cli = Required<CliDeps>;
+
+export function resolveDeps(deps: CliDeps): Cli {
+  return {
+    log: (message) => console.log(message),
+    error: (message) => console.error(message),
+    username: userInfo().username,
+    importModule: (specifier) => import(specifier),
+    sql: async (url, statement) => {
+      const client = new pg.Client({ connectionString: url });
+      await client.connect();
+      try {
+        return (await client.query(statement)).rows;
+      } finally {
+        await client.end();
+      }
+    },
+    ...deps,
+  };
+}
+
+/** Loads the app's `.env` (or the file `ENV_FILE` names) into `env`; real variables always win. */
+export function loadAppEnv(cli: Cli): void {
+  loadEnvFile(cli.env.ENV_FILE?.trim() ? undefined : join(cli.cwd, ".env"), cli.env);
+}
+
+/** Imports a file of the app by path relative to its root. */
+export function importApp(cli: Cli, path: string): Promise<Record<string, unknown>> {
+  return cli.importModule(pathToFileURL(join(cli.cwd, path)).href);
+}
+
+/** A failure the CLI reports as one line and a non-zero exit, with no stack trace. */
+export class CliError extends Error {}

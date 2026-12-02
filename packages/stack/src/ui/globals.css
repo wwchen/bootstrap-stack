@@ -1,0 +1,152 @@
+/*
+ * The design system is LDS (Lew Design System), product theme: the `@lew-ds/lds` package.
+ * LDS paints components through its own class names (`lds-btn`, `lds-tag`, `lds-table`, …), which
+ * `@lew-ds/lds-react`'s components emit. Tailwind is kept for LAYOUT, and every colour, radius
+ * and shadow utility below resolves to an LDS role, so there is one palette, not two.
+ *
+ * Import this file FIRST in the app's stylesheet, then Tailwind:
+ *
+ *   @import "@wwchen/stack/ui/globals.css";
+ *   @import "tailwindcss";
+ *
+ * The layer order below must be the first `@layer` statement Tailwind's own sees: LDS sits after
+ * Tailwind's preflight (so it styles bare buttons and links) and before `components` and
+ * `utilities` (so a layout utility on an LDS element still wins). LDS's root tokens therefore also
+ * win over any Tailwind default that shares their name (`--radius-lg`, `--shadow-sm`,
+ * `--leading-tight`): LDS is the system.
+ */
+@layer theme, base, lds, components, utilities;
+
+@import "@lew-ds/lds/css/palette" layer(lds);
+@import "@lew-ds/lds/css/lds" layer(lds);
+@import "@lew-ds/lds/css/themes/product" layer(lds);
+@import "./app.css" layer(lds);
+
+/*
+ * Dark mode is LDS's `mode-dark` class, which the SERVER writes onto <html> from the theme cookie
+ * beside `theme-product` (see `htmlClassName`): never a media query and never a client-side flip,
+ * so the first response is already correct.
+ */
+@custom-variant dark (&:where(.mode-dark, .mode-dark *));
+
+/*
+ * `inline`: each utility emits the LDS variable itself (`color: var(--text)`), so it re-resolves
+ * wherever an LDS emphasis or mode class re-points the role, the way LDS's own components do.
+ */
+@theme inline {
+  /* ---- surfaces, borders and text: LDS's object-colour roles ---- */
+  --color-bg: var(--surface-page);
+  --color-surface: var(--surface-base);
+  --color-surface-raised: var(--surface-raised);
+  --color-sunken: var(--surface-sunken);
+  /* The 1px hairline that separates sections, and the quieter one inside a bounded panel. */
+  --color-border: var(--border);
+  --color-border-subdued: var(--border-subdued);
+  --color-fg: var(--text);
+  /* LDS has two text tiers: text and text-subdued. */
+  --color-fg-subdued: var(--text-subdued);
+  /* Glyphs and dashed tracks. NEVER body text. */
+  --color-icon: var(--icon);
+  --color-accent: var(--text-accent);
+  --color-link: var(--link);
+  /* LDS's soft emphasis (c-100 on c-800, mirrored in dark): a selected nav item. */
+  --color-tint: var(--app-tint);
+  --color-tint-fg: var(--app-tint-fg);
+  --color-danger: var(--app-danger);
+
+  /* ---- type: LDS product's scale (Inter; metadata in the theme's mono) ---- */
+  --font-sans: var(--th-body);
+  --font-mono: var(--th-mono);
+
+  --text-micro: var(--size-0);
+  --text-micro--line-height: var(--leading-normal);
+  --text-secondary: var(--size-1);
+  --text-secondary--line-height: var(--leading-normal);
+  --text-small: var(--size-2);
+  --text-small--line-height: var(--leading-normal);
+  /* LDS's body (13px under theme-product). Named `copy` because LDS owns `--text-body`. */
+  --text-copy: var(--text-body);
+  --text-copy--line-height: var(--leading-body);
+  --text-emphasis: var(--size-3);
+  --text-emphasis--line-height: var(--leading-normal);
+  --text-emphasis--font-weight: var(--weight-semibold);
+  --text-brand: var(--size-4);
+  --text-brand--line-height: var(--leading-tight);
+  --text-brand--font-weight: var(--weight-semibold);
+  --text-section: var(--size-4);
+  --text-section--line-height: var(--leading-tight);
+  --text-section--font-weight: var(--weight-semibold);
+  /* The page h1: LDS's title (19px under theme-product). */
+  --text-headline: var(--text-title);
+  --text-headline--line-height: var(--leading-tight);
+  --text-headline--font-weight: var(--weight-semibold);
+
+  /* ---- spacing: LDS's 4px scale ---- */
+  --spacing: var(--space-1);
+
+  /* ---- radius and elevation: LDS product ---- */
+  /* Panels take the theme's base radius (10px), not LDS's 28px card radius: a dense table frame. */
+  --radius-card: var(--radius);
+  --radius-control: var(--pill);
+  --shadow-panel: var(--shadow-base);
+
+  /* ---- layout ---- */
+  --container-page: 1280px;
+  --container-form: 960px;
+
+  /* ---- motion ---- */
+  --ease-out-ui: var(--ease-standard);
+}
+
+:root {
+  color-scheme: light;
+}
+
+:root.mode-dark {
+  color-scheme: dark;
+}
+
+@layer base {
+  /*
+   * The root stays 14px (LDS's size-3): every rem-based utility (the container widths) is measured
+   * from it, and LDS's own sizes are px. Text takes LDS's 13px body from the `text-copy` on <body>,
+   * not from here.
+   */
+  html {
+    font-size: var(--size-3);
+    line-height: var(--leading-body);
+  }
+
+  body {
+    background-color: var(--surface-page);
+    color: var(--text);
+  }
+
+  /* A visible focus ring at >= 3:1, on everything, in both themes: LDS's 2px accent outline. */
+  :focus-visible {
+    outline: 2px solid var(--text-accent);
+    outline-offset: 2px;
+  }
+
+  /* Money and count figures are tabular everywhere: misaligned digits in a column are a bug. */
+  [data-numeric] {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/*
+ * Reduced motion, deliberately OUTSIDE every layer: unlayered CSS wins over `@layer utilities`
+ * whatever the specificity, so this needs no `!important` to switch off a `duration-*` utility. It
+ * covers LDS's own hover, focus and press transitions too.
+ */
+@media (prefers-reduced-motion: reduce) {
+  [class*="duration-"],
+  [class*="lds-"] {
+    transition-duration: 0s;
+    animation-duration: 0s;
+  }
+
+  .lds-btn:active {
+    transform: none;
+  }
+}

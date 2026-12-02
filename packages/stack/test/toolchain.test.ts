@@ -1,0 +1,143 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+const repoRoot = new URL("../../../", import.meta.url);
+const read = (path: string) => readFileSync(fileURLToPath(new URL(path, repoRoot)), "utf8");
+
+const rootPkg = JSON.parse(read("package.json"));
+const stackPkg = JSON.parse(read("packages/stack/package.json"));
+
+/** Every package source file as [path under src/, code with comments removed]. */
+function sourceFiles(): [string, string][] {
+  const src = fileURLToPath(new URL("packages/stack/src/", repoRoot));
+  return readdirSync(src, { recursive: true, encoding: "utf8" })
+    .filter((f) => /\.tsx?$/.test(f))
+    .map((f) => [
+      f.split("\\").join("/"),
+      readFileSync(`${src}${f}`, "utf8")
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .replace(/(^|[^:])\/\/.*$/gm, "$1"),
+    ]);
+}
+
+describe("toolchain", () => {
+  it("node, pnpm and engines agree", () => {
+    expect(read(".nvmrc").trim()).toBe("24");
+    expect(rootPkg.packageManager).toBe("pnpm@12.14.0");
+    expect(stackPkg.engines.node).toBe("24.x");
+  });
+
+  it("pinned and peer dependencies match the spec exactly", () => {
+    expect(stackPkg.dependencies).toEqual({
+      "@vercel/functions": "3.12.0",
+      "better-auth": "1.7.29",
+      pg: "8.23.1",
+      zod: "4.6.7",
+    });
+    expect(stackPkg.peerDependencies).toMatchObject({
+      next: "16.4.6",
+      react: "19.3.1",
+      "react-dom": "19.3.1",
+      "drizzle-orm": "0.45.4",
+      "@lew-ds/lds": "1.2.0",
+      "@lew-ds/lds-react": "2.0.0",
+      "@lew-ds/open-icons": "1.1.0",
+    });
+  });
+
+  it("every exports entry points into dist", () => {
+    for (const [key, target] of Object.entries(stackPkg.exports)) {
+      expect(JSON.stringify(target), key).toMatch(/"\.\/(dist|configs|blocks)\//);
+    }
+  });
+
+  // Built on Next's internals, which move with the pinned `next`: shipped in the package so an
+  // app's tests take the fix with the stack, never as a scaffold-once copy in the app.
+  it("the Next request-scope test helper is a package export, not a template file", async () => {
+    expect(stackPkg.exports["./testing/next"]).toEqual({
+      types: "./dist/testing/next.d.ts",
+      default: "./dist/testing/next.js",
+    });
+    const helper = await import("../src/testing/next.ts");
+    expect(typeof helper.inServerAction).toBe("function");
+    expect(typeof helper.thrownBy).toBe("function");
+    const template = fileURLToPath(new URL("template/tests/helpers/next-request.ts", repoRoot));
+    expect(() => readFileSync(template)).toThrow();
+    expect(read("template/tests/integration/routes.test.ts.jinja")).toContain(
+      'from "@wwchen/stack/testing/next"',
+    );
+  });
+
+  // Standing rules from the spec: the package reads the environment only in src/env/ (and the CLI
+  // entry, which passes it in), and ships no server-action module.
+  it("package source touches process.env only in src/env/ and the CLI entry", () => {
+    for (const [file, code] of sourceFiles()) {
+      if (file.startsWith("env/") || file === "cli/index.ts") continue;
+      expect(code, file).not.toMatch(/\bprocess\.env\b/);
+    }
+  });
+
+  it('package source has no "use server" module', () => {
+    for (const [file, code] of sourceFiles()) {
+      expect(code, file).not.toMatch(/^\s*["']use server["']/m);
+    }
+  });
+
+  // The app's name lands in TypeScript source: a quote or backslash would break the string, a
+  // brace or angle bracket the JSX text it also appears in.
+  it("copier.yml refuses app names that would break the source they render into", () => {
+    const validator = read("copier.yml").split("\napp_name:")[1]?.split("\napp_slug:")[0] ?? "";
+    expect(validator).toContain("regex_search('[\"\\\\\\\\{}<>]')");
+    const templates = readdirSync(fileURLToPath(new URL("template/", repoRoot)), {
+      recursive: true,
+      encoding: "utf8",
+    }).filter((f) => /\.tsx?\.jinja$/.test(f));
+    for (const file of templates) {
+      const text = read(`template/${file}`);
+      expect(text, file).not.toMatch(/["'`]\{\{\s*app_name/);
+    }
+    expect(read("template/src/app/layout.tsx.jinja")).toContain("title: {{ app_name | tojson }},");
+  });
+
+  // `next` has no exports map, so plain Node (the `stack` CLI loading an app's src/lib/auth.ts)
+  // resolves `next/headers.js` but not `next/headers`. Bundlers accept both.
+  it("package source imports next subpaths by file", () => {
+    const src = fileURLToPath(new URL("packages/stack/src/", repoRoot));
+    const files = readdirSync(src, { recursive: true, encoding: "utf8" }).filter((f) =>
+      /\.tsx?$/.test(f),
+    );
+    for (const file of files) {
+      const bare = readFileSync(`${src}${file}`, "utf8").match(/from "next\/[^"]*(?<!\.js)"/g);
+      expect(bare, file).toBeNull();
+    }
+  });
+
+  // The two rules above meet at `next/navigation`. Next's bundler gives server code its own
+  // `redirect`/`notFound` only for the bare specifier; `next/navigation.js` is the client module,
+  // whose router context does not exist in a route handler, so `next build` of any app whose
+  // route imports `@wwchen/stack/auth` fails. Plain Node cannot resolve the bare specifier, so it
+  // is imported on call, where only a request (never the CLI) reaches it.
+  it("package source imports next/navigation only on call, by its bare name", () => {
+    const src = fileURLToPath(new URL("packages/stack/src/", repoRoot));
+    const files = readdirSync(src, { recursive: true, encoding: "utf8" }).filter((f) =>
+      /\.tsx?$/.test(f),
+    );
+    let lazy = 0;
+    for (const file of files) {
+      const text = readFileSync(`${src}${file}`, "utf8");
+      expect(text, file).not.toMatch(/["']next\/navigation\.js["']/);
+      expect(text, file).not.toMatch(/from ["']next\/navigation["']/);
+      lazy += text.match(/\bimport\("next\/navigation"\)/g)?.length ?? 0;
+    }
+    expect(lazy).toBeGreaterThan(0);
+  });
+
+  // Next's bundler traces every file a `readFileSync` of a computed path could reach; for the
+  // `.env` loader that is the whole project, which would ship every source file with each server
+  // function. The loader reads only at runtime, from the working directory, so it opts out.
+  it("the .env loader's read opts out of Turbopack's file tracing", () => {
+    const source = read("packages/stack/src/env/load-env-file.ts");
+    expect(source).toMatch(/readFileSync\(\/\* turbopackIgnore: true \*\/ file,/);
+  });
+});

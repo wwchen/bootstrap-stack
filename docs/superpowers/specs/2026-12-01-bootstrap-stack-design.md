@@ -55,9 +55,14 @@ sync over years is the point; a one-time starter that drifts is a failure.
   Hobby allowances, and Resend's free plan allows few sending domains, so all apps send from one
   verified domain. The runbook keeps a running budget per app.
 - Versions (from cc-rewards-tracker, the working reference): Node 24, pnpm 12.14, Next 16.4,
-  React 19.3, TypeScript 6, Tailwind 4.3, Better Auth 1.7.6, drizzle-orm 0.45, pg 8.23, zod 4,
+  React 19.3, TypeScript 6, Tailwind 4.3, Better Auth 1.7.29, drizzle-orm 0.45, pg 8.23, zod 4,
   Vitest 5, Playwright 1.64, Storybook 10, Biome 2.5, `@lew-ds/lds` 1.2.0 /
   `@lew-ds/lds-react` 2.0.0 / `@lew-ds/open-icons` 1.1.0 (exact pins).
+  *Changed during build (ruling R25, security):* the first scan found a critical Better Auth
+  advisory (GHSA-965c-763c-88jm, an OAuth state usable as a magic link) in 1.7.6 and moderate Next
+  advisories in 16.4.2, so the pins are Better Auth 1.7.29, Next 16.4.6 and `@vercel/functions`
+  3.12.0 (3.9.10 pulled zod 4.1.11, a high advisory). Magic links issued before the upgrade is
+  deployed are refused afterwards (at most 15 minutes); see `docs/runbook.md`.
 - Next 16 specifics: `src/proxy.ts` (not middleware); the Next agent-rules block in `AGENTS.md`.
 - **Everyone signs in by email** (magic link, optionally Google) — Will's decision, ifttt included.
   Provider accounts an app needs for its own work (ifttt's Foursquare) are *connected* after
@@ -204,9 +209,22 @@ const connections = createConnections({
   production**: `seed` holds fake users and fixture data (the app's `db/seed.ts`, run by
   `stack neon seed`), so friends' location history, emails and tokens never reach a laptop or a
   preview. Per-developer branch `dev/<os-user>` via `stack with-neon`.
+  *Changed during build (ruling R23):* `stack neon seed` builds the new seed as `seed-next`, cleans,
+  migrates and seeds it, and only then swaps it in for `seed`; any failure deletes `seed-next`, so a
+  half-built branch never holds production data under the name everything is cut from. A `seed` with
+  child branches is refused up front, listing them (Neon cannot delete a parent); the command never
+  deletes dev or preview branches.
+  *Changed during build (ruling R28):* however `seed-next` was created (schema-only or a full copy),
+  every non-system schema on it is dropped (`public`, drizzle's journal, `neon_auth`; Postgres's own
+  and the Data API's `auth`/`pgrst` stay), `public` is recreated and the migrations run from
+  nothing, so `seed` is exactly the migrations plus `db/seed.ts`.
 - Previews get one branch each, parented on `seed`. If the Neon↔Vercel integration can't use a
   non-default parent, `stack vercel-build` creates/reset the preview branch from `seed` itself via
   the Neon API (builder verifies which).
+  *Changed during build (Task 11 decision):* a build step cannot change the `DATABASE_URL` a preview
+  deployment uses at runtime, so v1 has **one shared `preview` branch** cut from `seed`, whose URL
+  is a Preview-scoped Vercel variable. `stack vercel-build` migrates it; `stack neon reset-preview`
+  re-cuts it from `seed`. Per-PR preview branches are a later improvement (`docs/runbook.md`).
 - **Previews get their own secrets**: their own `TOKEN_ENCRYPTION_KEY`, no production third-party
   keys (Google service account, provider OAuth secrets), and Deployment Protection on. A preview
   can never write to real people's calendars or decrypt production tokens.
@@ -230,14 +248,22 @@ Resend through one `fetch`; dev/test write links to a sink file that the e2e hel
   - **Stack-owned** (rewritten on update; apps don't edit them): `next.config.ts` (just
     `withStack(appConfig)` importing the app-owned `next.config.app.ts`), `src/proxy.ts`,
     `src/app/api/auth/[...all]/route.ts`, `src/app/(auth)/actions.ts` (thin `"use server"`
-    wrappers), `vercel.json`, `.github/workflows/*` (calling the reusable workflow),
+    wrappers), `.github/workflows/*` (calling the reusable workflow),
     `renovate.json`, `copier-update.yml`, `.claude/rules/stack-*.md`.
+    *Changed during build (ruling R27):* `vercel.json` is **scaffold-once**, not stack-owned: an
+    app's crons are its own schedules, which a rewritten file would erase. The app keeps the
+    scaffolded `installCommand` and `buildCommand` (`pnpm exec stack vercel-build`).
   - **Marked blocks** (only the block between `<!-- BEGIN:stack -->` and `<!-- END:stack -->` is
     updated, like Next's own `AGENTS.md` block): `AGENTS.md`, `CLAUDE.md`, `.gitignore`
     (`!.env.example` stays the block's last line), `.env.example`.
   - **Scaffold once** (`_skip_if_exists`; written for new apps, never touched again):
     `src/app/layout.tsx` (renders the package's `<StackRoot>` for theme classes and the icon
-    sprite), `src/app/globals.css` (imports the package partials), `src/lib/{env,auth,db,mail}.ts`,
+    sprite), `src/app/globals.css` (imports the package partials; *changed during build (ruling
+    R18):* `@import "@wwchen/stack/ui/globals.css"` first, then `@import "tailwindcss"`, because the
+    package's layer order must be declared first and it cannot resolve Tailwind under pnpm),
+    `src/lib/{env,auth,db,mail}.ts`, `vercel.json`, `tsconfig.json` (*changed during build (ruling
+    R21'):* it declares `paths` itself; `${configDir}` in the shared config does not work under
+    Turbopack, so the shared config keeps it for tsc-only consumers),
     `next.config.app.ts`, `src/db/schema.ts`, `db/seed.ts`, the example pages.
 - `examples/basic/` is generated from the template and built/tested in this repo's CI, so a
   template that doesn't build can't be released.
@@ -259,8 +285,10 @@ Resend through one `fetch`; dev/test write links to a sink file that the e2e hel
   breaking change ships migration notes in the changelog.
 - **One-time credential (Will):** PRs opened by automation with GitHub's default token don't
   trigger CI, so the weekly template-update and release workflows need a GitHub App (roadtrip's
-  self-approve app may be reusable) or a stored token. Until it exists, those PRs need a manual
-  re-run of CI.
+  self-approve app may be reusable) or a stored token. The template-update workflow requires it
+  (`STACK_BOT_TOKEN`; every upgrade changes a workflow file, which the default token cannot push)
+  and stops without it; the release workflow falls back to the default token, and its PR then
+  needs a manual re-run of CI.
 
 ## v1 scope
 

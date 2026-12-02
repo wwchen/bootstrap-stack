@@ -1,0 +1,18 @@
+# Owned by @wwchen/stack: `copier update` rewrites this file.
+#
+# The stack's shared CI: lint, build, typecheck, tests, the stack-block check, and the integration
+# tests on a real Postgres, ending in one `ci-passed` check. Pinned to the release tag that matches
+# @wwchen/stack in package.json; the copier-update workflow moves the two together.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: wwchen/bootstrap-stack/.github/workflows/app-ci.yml@main
