@@ -64,19 +64,19 @@ describe("magic link", () => {
   it("sends an added user a link that signs them in once", async () => {
     await h.provider.users.add("once@example.com");
 
-    const link = await requestLink("once@example.com", "/cards");
+    const link = await requestLink("once@example.com", "/things");
     expect(link).toContain(`${BASE_URL}/api/auth/magic-link/verify?token=`);
 
     const first = await h.provider.handler(new Request(link));
     expect(first.status).toBe(302);
-    expect(new URL(first.headers.get("location") ?? "", link).pathname).toBe("/cards");
+    expect(new URL(first.headers.get("location") ?? "", link).pathname).toBe("/things");
     expect(sessionCookie(first)).toBeDefined();
 
     const second = await h.provider.handler(new Request(link));
     expect(second.status).toBe(302);
     const refused = new URL(second.headers.get("location") ?? "", link);
     expect(refused.pathname).toBe("/sign-in");
-    expect(refused.searchParams.get("next")).toBe("/cards");
+    expect(refused.searchParams.get("next")).toBe("/things");
     expect(refused.searchParams.get("error")).not.toBeNull();
     expect(sessionCookie(second)).toBeUndefined();
   });
@@ -427,7 +427,7 @@ describe("Google", () => {
   });
 
   it("starts the redirect flow for signIn.oauth", async () => {
-    const result = await google.signIn.oauth("google", "/cards");
+    const result = await google.signIn.oauth("google", "/things");
 
     if (!result.ok || !result.redirect) throw new Error("no redirect");
     const url = new URL(result.redirect);

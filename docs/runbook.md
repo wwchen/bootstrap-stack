@@ -57,10 +57,10 @@ Production variables are the names in `.env.example`: `DATABASE_URL`, `DATABASE_
 
 **Don't use the Neon Vercel integration's preview branches.** The integration creates a branch for each preview from production, so it copies production's data into it, and sets the preview's `DATABASE_URL` to that branch. Set Preview's `DATABASE_URL` yourself, from `stack neon reset-preview` (§2).
 
-**Preview gets its own secrets**, so a preview can never write to real people's calendars or decrypt production tokens:
+**Preview gets its own secrets**, so a preview can never act on real people's connected accounts or decrypt production tokens:
 
 - its own `TOKEN_ENCRYPTION_KEY` (the key an app uses to encrypt third-party tokens at rest; never production's), and its own `BETTER_AUTH_SECRET`;
-- **no production third-party keys**: no Google service account, no provider OAuth secrets. Vercel previews run with `NODE_ENV=production`, so the mailer needs Resend there too: give Preview its own Resend API key (on the shared domain), not production's;
+- **no production third-party keys**: no production service credentials, no provider OAuth secrets. Vercel previews run with `NODE_ENV=production`, so the mailer needs Resend there too: give Preview its own Resend API key (it may send from the same verified domain), not production's;
 - Preview `DATABASE_URL` pointing at the `preview` branch only.
 
 **Deployment Protection**: keep it on for Preview deployments (Project settings, Deployment Protection), so previews are not publicly reachable.
@@ -121,27 +121,21 @@ An app that already runs in production keeps its Vercel project and its Neon pro
 3. **`DATABASE_URL_UNPOOLED`** for Production: production's direct (non `-pooler`) URL, so the build migrates through the direct endpoint.
 4. **`seed` and `preview` before the first preview build.** Run `stack neon seed`, then `stack neon reset-preview --set-vercel`, before pushing the branch that moves the app; a preview build with no Preview `DATABASE_URL` fails. Set `PRODUCTION_DATABASE_HOST` in all three environments (§3) and give Preview its own secrets. If the Neon Vercel integration was connected, turn off its preview branches and remove the variables it created.
 5. **Run `stack doctor`** and fix every error before merging.
-6. **Keep the old tables** until the move is checked in production: migrations are expand-then-contract, so the stack's tables are added beside the old ones and the old ones are dropped in a later migration. Or skip moving data and have people set up again: connections are re-made by each person, and the first sync covers the recent past.
+6. **Keep the old tables** until the move is checked in production: migrations are expand-then-contract, so the stack's tables are added beside the old ones and the old ones are dropped in a later migration. Or skip moving data and have people set up again: connections are re-made by each person.
 7. **The first admin** is added with `user:create` and `ENV_FILE`, as in "First admin (production)" above; `stack user:role` promotes anyone else.
 8. **Never change `TOKEN_ENCRYPTION_KEY` if tokens move.** A new key cannot decrypt the stored tokens, and every connection breaks. Keep the old value in Production (Preview still gets its own).
 
-## 5. Email: the shared Resend domain
+## 5. Email: a verified Resend domain
 
-Resend's free plan allows few sending domains, so every app sends from one verified domain. Set `EMAIL_FROM` to an address on that domain (for example `My App <login@mail.example.com>`); Resend rejects a sender on an unverified domain. Add the app's name to the display name, not a new domain.
+Resend's free plan allows few sending domains, so several apps can share one verified domain. Set `EMAIL_FROM` to an address on that domain (for example `My App <login@mail.example.com>`); Resend rejects a sender on an unverified domain. Add the app's name to the display name, not a new domain.
 
-## 6. Scheduled jobs: UptimeRobot and `CRON_SECRET`
+## 6. Scheduled jobs: `CRON_SECRET`
 
-Vercel Hobby crons run at most daily. For anything more frequent, point an UptimeRobot monitor at the job route with the header `Authorization: Bearer <CRON_SECRET>`. Jobs answer only that bearer secret (set `CRON_SECRET` in Vercel; Vercel's own cron sends it too). The health route `/api/health` never wakes the database unless called with `HEALTH_TOKEN` as the bearer.
+On Vercel's Hobby plan crons run at most daily. For anything more frequent, point an external uptime monitor (UptimeRobot, say) at the job route with the header `Authorization: Bearer <CRON_SECRET>`. Jobs answer only that bearer secret (set `CRON_SECRET` in Vercel; Vercel's own cron sends it too). The health route `/api/health` never wakes the database unless called with `HEALTH_TOKEN` as the bearer.
 
 ## 7. Shared free-plan budgets
 
-Every app on the Vercel Hobby account draws on the same allowances; Neon's free plan is per project but also limited in compute hours. Keep this table current when an app is added:
-
-| App | Vercel crons | Function time | Neon project | Sends mail |
-|---|---|---|---|---|
-| (add a row per app) | | | | |
-
-Hobby: daily cron schedules only, 60s function limit. If a new app pushes the account past a limit, move its schedule to UptimeRobot or retire an app's cron first.
+Apps on one Vercel Hobby account draw on the same allowances (daily cron schedules only, 60s function limit), and Neon's free plan limits compute hours per project. Track each app's crons, function time and mail outside this repository, and if a new app pushes the account past a limit, move a schedule to an external monitor or retire a cron first.
 
 ## 8. Releases
 
@@ -151,7 +145,7 @@ One version covers the package, the template and the shared workflow: release-pl
 - **Release runs go one at a time**, and `publish` checks out the release's tag and refuses a `packages/stack` version that is not the tag's.
 - **To publish a tagged release that never reached npm**, run the `release` workflow by hand (Actions → release → Run workflow) with its tag, `vX.Y.Z`.
 
-### First publish (manual, by Will)
+### First publish (manual, by the owner)
 
 Trusted publishing can only be configured on a package that already exists, so the first version is published by hand.
 

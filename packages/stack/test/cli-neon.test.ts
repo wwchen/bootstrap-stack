@@ -87,7 +87,7 @@ describe("stack with-neon", () => {
   it("stands aside when DATABASE_URL or ENV_FILE is already set", async () => {
     for (const env of [
       { DATABASE_URL: "postgres://u:p@127.0.0.1/db" },
-      { ENV_FILE: ".env.neon" },
+      { ENV_FILE: ".env.production-admin" },
     ]) {
       const t = fakeCli({ env });
       expect(await runCli(["with-neon", "pnpm", "dev"], t.deps)).toBe(0);

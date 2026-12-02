@@ -41,7 +41,7 @@ export function assertDevBranchName(name: string, production: Branch): void {
   const yours = "set NEON_DEV_BRANCH to your own branch (default dev/<os user>)";
   if (name === production.name || name === "production") {
     throw new CliError(
-      `${name} is production, not a dev branch: production commands use ENV_FILE=.env.neon; ${yours}.`,
+      `${name} is production, not a dev branch: production commands use ENV_FILE=<production env file>; ${yours}.`,
     );
   }
   if (name === SEED || name === SEED_NEXT || name === PREVIEW) {

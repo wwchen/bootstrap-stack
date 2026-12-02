@@ -64,7 +64,7 @@ describe("checkIcons", () => {
       "nav.tsx": `import { Icon } from "@/components/ui/lds";
 export const VIEWS = [
   { href: "/", label: "Home", icon: "home" },
-  { href: "/cards", label: "Cards", iconStart: "zzz-missing" },
+  { href: "/things", label: "Things", iconStart: "zzz-missing" },
 ];
 export const Nav = () => VIEWS.map((v) => <Icon name={v.icon} />);`,
       "plain.tsx": `const o = [{ icon: "zzz-not-lds" }];

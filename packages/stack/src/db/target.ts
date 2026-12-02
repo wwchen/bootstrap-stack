@@ -41,7 +41,7 @@ export type DatabaseTargetOptions = {
   nodeEnv: string | undefined;
   /** `ALLOW_REMOTE_DATABASE`; only "1" opens the guard. */
   allowRemote: string | undefined;
-  /** `ENV_FILE`: set when the caller named an env file on purpose (e.g. `.env.neon`). */
+  /** `ENV_FILE`: set when the caller named an env file on purpose (e.g. `.env.production-admin`). */
   envFile: string | undefined;
   /** `PRODUCTION_DATABASE_HOST`: production's Neon host, pooled or direct. */
   productionHost: string | undefined;
@@ -65,7 +65,7 @@ export function assertDevDatabase(
   if ((envFile ?? "").trim() !== "") return;
 
   const host = connectionString ? hostOf(connectionString) : "(not set)";
-  const optIn = "Use `ENV_FILE=.env.neon …` for a deliberate production command.";
+  const optIn = "Use `ENV_FILE=<production env file> …` for a deliberate production command.";
   if (!connectionString) {
     throw new Error(
       `Refusing to run with no DATABASE_URL. Point it at your Neon dev branch. ${optIn}`,

@@ -70,7 +70,7 @@ The design system is LDS (Lew Design System), product theme: `@lew-ds/lds`, `@le
 - Migrations run in the Vercel build (`stack vercel-build`) or as an explicit command, never on app boot. A preview build migrates its own Neon branch and refuses production's endpoint; a production build migrates production's database before building.
 - The app uses `pg` on the pooled `DATABASE_URL`; migrations use `DATABASE_URL_UNPOOLED` when set.
 - Dev and preview branches come from `seed`, never from production, so other people's data stays out of dev and previews. Previews get their own secrets and no production third-party keys.
-- Money, if any, is integer cents; reconcile from source rows, never increment.
+- Money, if any, is stored as integer minor units, never floats.
 - Every user has an email: required, unique, lower-cased and trimmed.
 
 ## Security rules

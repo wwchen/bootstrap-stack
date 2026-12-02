@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { safeNext } from "../src/auth/safe-next.ts";
 
 describe("safeNext", () => {
-  it.each(["/", "/cards", "/cards?x=1", "/cards?x=1#top", "/a/b/c"])(
+  it.each(["/", "/things", "/things?x=1", "/things?x=1#top", "/a/b/c"])(
     "keeps the same-site path %s",
     (path) => {
       expect(safeNext(path)).toBe(path);
@@ -11,11 +11,11 @@ describe("safeNext", () => {
 
   it.each([
     ["protocol-relative", "//evil.com"],
-    ["protocol-relative with a path", "//evil.com/cards"],
+    ["protocol-relative with a path", "//evil.com/things"],
     ["absolute https", "https://evil.com"],
     ["absolute http", "http://evil.com/"],
     ["backslash, which browsers read as a slash", "/\\evil.com"],
-    ["backslash later in the path", "/cards\\..\\..\\evil"],
+    ["backslash later in the path", "/things\\..\\..\\evil"],
     ["javascript:", "javascript:alert(1)"],
     ["data:", "data:text/html,hi"],
     ["a tab the URL parser strips", "/\t/evil.com"],
@@ -28,22 +28,22 @@ describe("safeNext", () => {
     ["a mixed-case encoded parent segment", "/%2E%2e//evil.com"],
     ["dot segments with a query", "/a/b/../..//evil.com?x=1"],
     ["a dot segment before a stripped tab", "/./\t/evil.com"],
-    ["relative without a slash", "cards"],
+    ["relative without a slash", "things"],
     ["empty", ""],
   ])("refuses %s", (_label, raw) => {
     expect(safeNext(raw)).toBe("/");
   });
 
   it("answers the path as a browser resolves it, so what it keeps is what a router follows", () => {
-    expect(safeNext("/a/../cards?x=1#top")).toBe("/cards?x=1#top");
-    expect(safeNext("/./cards")).toBe("/cards");
+    expect(safeNext("/a/../things?x=1#top")).toBe("/things?x=1#top");
+    expect(safeNext("/./things")).toBe("/things");
     expect(safeNext("/..")).toBe("/");
   });
 
   it("refuses anything that is not a string", () => {
     expect(safeNext(undefined)).toBe("/");
     expect(safeNext(null)).toBe("/");
-    expect(safeNext(["/cards"])).toBe("/");
+    expect(safeNext(["/things"])).toBe("/");
     expect(safeNext(42)).toBe("/");
   });
 

@@ -1,8 +1,8 @@
 /**
- * Helpers for scheduled jobs that work for many people (one run syncs everyone).
+ * Helpers for scheduled jobs that work for many people (one run does the work for everyone).
  *
  * **Alert on new failures only.** An uptime monitor that calls the job alerts when it answers 500.
- * If every failure answered 500, one person whose sync is broken would hold the monitor down for
+ * If every failure answered 500, one person whose runs keep failing would hold the monitor down for
  * good, and the next person to break would raise no alert. So a failure counts as *new* for its
  * first `ALERT_FOR_HOURS` (24h) and the job answers 500 only while someone's failure is new
  * (`cronRoute` does that when the job returns `alerting: true`). The person stays marked failing in
@@ -25,8 +25,8 @@ const iso = (t: Timestamp) => (typeof t === "string" ? t : t.toISOString());
 
 /**
  * When `run`'s failure streak began: the previous run's streak start when that one failed too,
- * otherwise `run` itself. Null for a successful run. `previous` is the person's last real (not
- * dry-run) run before this one.
+ * otherwise `run` itself. Null for a successful run. `previous` is the person's run before this
+ * one.
  */
 export function failingSince(
   run: { ok: boolean; startedAt: Timestamp },

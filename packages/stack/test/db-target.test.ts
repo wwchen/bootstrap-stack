@@ -65,7 +65,7 @@ describe("assertDevDatabase", () => {
     expect(() => assertDevDatabase(production.replace("-pooler", ""), dev)).toThrow(
       /production database/,
     );
-    expect(() => assertDevDatabase(production, dev)).toThrow(/ENV_FILE=\.env\.neon/);
+    expect(() => assertDevDatabase(production, dev)).toThrow(/ENV_FILE=<production env file>/);
     try {
       assertDevDatabase(production, dev);
     } catch (error) {
@@ -84,7 +84,9 @@ describe("assertDevDatabase", () => {
     expect(() => assertDevDatabase(undefined, dev)).toThrow(/Refusing/);
   });
   it("allows production when ENV_FILE is set", () => {
-    expect(() => assertDevDatabase(production, { ...dev, envFile: ".env.neon" })).not.toThrow();
+    expect(() =>
+      assertDevDatabase(production, { ...dev, envFile: ".env.production-admin" }),
+    ).not.toThrow();
   });
   it("allows production when ALLOW_REMOTE_DATABASE=1", () => {
     expect(() => assertDevDatabase(production, { ...dev, allowRemote: "1" })).not.toThrow();
