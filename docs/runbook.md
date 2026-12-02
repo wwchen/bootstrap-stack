@@ -36,6 +36,21 @@ A build step cannot change the `DATABASE_URL` a preview deployment uses at runti
 3. `stack vercel-build` migrates `preview` at build time. It refuses when either of a preview's database URLs (`DATABASE_URL` or `DATABASE_URL_UNPOOLED`) points at production's endpoint, pooled or direct host, and refuses any preview build where `PRODUCTION_DATABASE_HOST` is not set (§3).
 4. Re-run `stack neon reset-preview` to throw away preview data and start from `seed` again.
 
+### Signing in on a preview
+
+`preview` holds only `db/seed.ts`'s fake users, and sign-in never creates one: an email that is not a user is sent nothing and shown no error (the anti-enumeration guard), so your own email silently gets no link. `with-neon` and `user:create` refuse `preview`, so add yourself in the Neon SQL editor, on the `preview` branch, with the row `users.add` writes:
+
+```sql
+insert into app_user (id, name, email, email_verified, role)
+values (gen_random_uuid(), 'you', 'you@example.com', true, 'admin')
+on conflict (email) do nothing;
+```
+
+- The email trimmed and lower-cased (a check constraint refuses any other form), `name` its part before the `@`, `role` `'admin'` or `'user'`. The table is `app_user` unless the app passes another name to `authTables()`.
+- Only your own email: other people's data stays out of previews.
+- `stack neon reset-preview` re-cuts `preview` from `seed` and drops the row: add it again after each reset.
+- Then ask for a link on the preview. Previews run with `NODE_ENV=production`, so it is mailed through Preview's own `RESEND_API_KEY` and `EMAIL_FROM` (§3), and it points at the deployment's own URL as long as Preview leaves `APP_URL` unset (the stack derives it from `VERCEL_BRANCH_URL`, else `VERCEL_URL`).
+
 ## 3. Vercel: environments and secrets
 
 Production variables are the names in `.env.example`: `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `PRODUCTION_DATABASE_HOST`, `APP_URL`, `BETTER_AUTH_SECRET`, `RESEND_API_KEY`, `EMAIL_FROM`, `CRON_SECRET`, `HEALTH_TOKEN`, plus `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` when the app offers Google sign-in. `vercel.json` is the app's: keep its `"framework": "nextjs"` (it overrides the Vercel project's framework preset, which an existing project moved onto the stack may still have set to "Other"), its `installCommand` and `buildCommand` (`pnpm exec stack vercel-build`), and add a cron per scheduled job. An app made before this line was in the template adds it by hand: `copier update` never rewrites `vercel.json`.
