@@ -46,27 +46,45 @@ describe("GET /api/health", () => {
 });
 {%- if cron_route %}
 
-describe("GET /api/cron/[job]", () => {
+describe("GET|HEAD /api/cron/[job]", () => {
+  /** The route, and the app's first job: whatever `src/jobs.ts` names it. */
+  async function load() {
+    const { jobs } = await import("@/jobs");
+    const job = Object.keys(jobs)[0] ?? "none";
+    const route = await import("@/app/api/cron/[job]/route");
+    const call = (method: "GET" | "HEAD", authorization?: string) =>
+      route[method](
+        new Request(`http://localhost:3000/api/cron/${job}`, {
+          method,
+          headers: authorization ? { authorization } : {},
+        }),
+        { params: Promise.resolve({ job }) },
+      );
+    return { call };
+  }
+
   it("refuses every call while CRON_SECRET is unset", async () => {
     vi.stubEnv("CRON_SECRET", "");
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const { GET } = await import("@/app/api/cron/[job]/route");
-    const call = (authorization?: string) =>
-      GET(
-        new Request("http://localhost:3000/api/cron/daily", {
-          headers: authorization ? { authorization } : {},
-        }),
-        { params: Promise.resolve({ job: "daily" }) },
-      );
+    const { call } = await load();
 
     for (const authorization of [undefined, "Bearer ", "Bearer undefined"]) {
-      const response = await call(authorization);
+      const response = await call("GET", authorization);
       expect(response.status).toBe(401);
       expect(await response.json()).toEqual({
         error: { code: "unauthenticated", message: "Invalid cron credentials." },
       });
     }
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("CRON_SECRET not set"));
+  });
+
+  it("answers HEAD, an uptime monitor's default, as GET does but with no body", async () => {
+    vi.stubEnv("CRON_SECRET", "");
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { call } = await load();
+    const response = await call("HEAD");
+    expect(response.status).toBe(401);
+    expect(await response.text()).toBe("");
   });
 });
 {%- endif %}
