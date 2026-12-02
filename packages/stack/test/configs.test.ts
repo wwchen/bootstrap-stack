@@ -10,7 +10,7 @@ const run = (cmd: string, args: string[]) =>
   spawnSync(cmd, args, { cwd: consumer, encoding: "utf8" });
 
 describe("shared configs", () => {
-  it("the consumer's tsconfig inherits the next plugin and cc's compiler options", () => {
+  it("the consumer's tsconfig inherits the next plugin and the shared compiler options", () => {
     const res = run(`${pkgRoot}node_modules/.bin/tsc`, ["--showConfig", "-p", "tsconfig.json"]);
     expect(res.status, res.stderr).toBe(0);
     const { compilerOptions } = JSON.parse(res.stdout);

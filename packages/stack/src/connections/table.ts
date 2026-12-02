@@ -2,9 +2,7 @@ import { pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import type { AuthTables } from "../auth/better-auth/tables.ts";
 
 /**
- * The `connection` table: an account at another service that a signed-in person connected so the
- * app can work on their behalf (ifttt's Foursquare). The app re-exports it from its schema next to
- * the auth tables, so drizzle-kit generates it into the app's own migrations.
+ * The `connection` table: an account at another service that a signed-in person connected so the app can work on their behalf. The app re-exports it from its schema next to the auth tables, so drizzle-kit generates it into the app's own migrations.
  *
  * - One connection per person per provider (reconnecting replaces the token).
  * - One person per provider account (`subject`): an account already connected to someone else is

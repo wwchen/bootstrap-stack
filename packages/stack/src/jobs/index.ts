@@ -1,5 +1,5 @@
 /**
- * Helpers for scheduled jobs that work for many people (ifttt syncs everyone's check-ins).
+ * Helpers for scheduled jobs that work for many people (one run syncs everyone).
  *
  * **Alert on new failures only.** An uptime monitor that calls the job alerts when it answers 500.
  * If every failure answered 500, one person whose sync is broken would hold the monitor down for
@@ -48,10 +48,7 @@ export function isNewFailure(
 }
 
 /**
- * `fn` over `items`, at most `limit` at a time, results in input order. A job that works for many
- * people shares one external quota (ifttt: one Google service account) and one function timeout,
- * so it neither runs them one by one nor all at once. A rejection rejects the whole call: `fn`
- * catches its own per-person failures.
+ * `fn` over `items`, at most `limit` at a time, results in input order. A job that works for many people shares one external quota and one function timeout, so it neither runs them one by one nor all at once. A rejection rejects the whole call: `fn` catches its own per-person failures.
  */
 export async function mapLimit<T, R>(
   items: readonly T[],

@@ -74,7 +74,7 @@ const SIGN_IN_BUDGET_PATH = "/api/auth/sign-in/magic-link";
 
 /**
  * Better Auth's password routes. Passwords are off unless an app opts in with
- * `betterAuthProvider({ emailAndPassword })` (as cc needs); it then calls
+ * `betterAuthProvider({ emailAndPassword })`; it then calls
  * `provider.instance.api.signInEmail / changePassword / verifyPassword` in-process from its own
  * server action, with a budget of its own. Served here too, each would be a second door with its
  * own budget, multiplying the guesses an attacker gets. Answered 404 whether or not the option is

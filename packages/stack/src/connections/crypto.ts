@@ -1,10 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 
 /**
- * Connected-account tokens are encrypted at rest with AES-256-GCM under `TOKEN_ENCRYPTION_KEY`
- * (32 bytes, base64: `openssl rand -base64 32`), so a database leak alone exposes nobody's account.
- * The format is ifttt's — `v1:<iv>:<tag>:<ciphertext>`, base64url parts — so tokens it stored move
- * across unchanged. Changing the key makes every stored token unreadable: everyone reconnects.
+ * Connected-account tokens are encrypted at rest with AES-256-GCM under `TOKEN_ENCRYPTION_KEY` (32 bytes, base64: `openssl rand -base64 32`), so a database leak alone exposes nobody's account. The format is fixed — `v1:<iv>:<tag>:<ciphertext>`, base64url parts — so a token stored by any version decrypts in every later one. Changing the key makes every stored token unreadable: everyone reconnects.
  */
 
 const VERSION = "v1";
