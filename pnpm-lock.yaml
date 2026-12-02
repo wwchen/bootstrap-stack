@@ -173,11 +173,11 @@ importers:
   examples/basic:
     dependencies:
       '@lew-ds/lds':
-        specifier: 1.2.0
-        version: 1.2.0
+        specifier: 1.3.0
+        version: 1.3.0
       '@lew-ds/lds-react':
-        specifier: 2.0.0
-        version: 2.0.0(react@19.3.1)
+        specifier: 2.1.0
+        version: 2.1.0(react@19.3.1)
       '@lew-ds/open-icons':
         specifier: 1.1.0
         version: 1.1.0
@@ -252,11 +252,11 @@ importers:
   packages/stack:
     dependencies:
       '@lew-ds/lds':
-        specifier: 1.2.0
-        version: 1.2.0
+        specifier: 1.3.0
+        version: 1.3.0
       '@lew-ds/lds-react':
-        specifier: 2.0.0
-        version: 2.0.0(react@19.3.1)
+        specifier: 2.1.0
+        version: 2.1.0(react@19.3.1)
       '@lew-ds/open-icons':
         specifier: 1.1.0
         version: 1.1.0
@@ -1252,13 +1252,13 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@lew-ds/lds-react@2.0.0':
-    resolution: {integrity: sha512-BBMAi/ADVvlIh5xFtaQMbEqh0NQGtrpZHhtGoVBFZXcT2icvdeiF+kpa2X/EyiquMCkBSkNLYvhBzpeQhzZBMw==}
+  '@lew-ds/lds-react@2.1.0':
+    resolution: {integrity: sha512-zQ2D/RNpx8sFYPuv6/zJp+c3sX/onTOALfq51ARqxRQBsAFOhhH50n6YE4VTexStR7j129UBuLHwp/y9woJ2Mw==}
     peerDependencies:
       react: ^19.0.0
 
-  '@lew-ds/lds@1.2.0':
-    resolution: {integrity: sha512-SRERcixjDjImPk/r5zzyg1mwIM98vrbplnvHR8D2cKq78ELlKU7lWUvbG1MD0hw+iq+7eIX85nGRLwSHIqpIOQ==}
+  '@lew-ds/lds@1.3.0':
+    resolution: {integrity: sha512-qT85wmzEEqmTf5Qdmcg+TAlOYWYUMfnAz0NOnBx6vXEdVM+jhiY+0LRljhOK3UbetkJL2rIf9dSKmta9bxM/xQ==}
 
   '@lew-ds/open-icons@1.1.0':
     resolution: {integrity: sha512-R5M+CO3P8r3CRgC9U6xhjtO/G7TgjGZuDGFWrbT9l5eH0jiK3G0UrsELoPVjrjaEdRdw9roFLwW+pxYmJWOuoA==}
@@ -3819,13 +3819,13 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.3
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@lew-ds/lds-react@2.0.0(react@19.3.1)':
+  '@lew-ds/lds-react@2.1.0(react@19.3.1)':
     dependencies:
-      '@lew-ds/lds': 1.2.0
+      '@lew-ds/lds': 1.3.0
       '@lew-ds/open-icons': 1.1.0
       react: 19.3.1
 
-  '@lew-ds/lds@1.2.0':
+  '@lew-ds/lds@1.3.0':
     dependencies:
       '@lew-ds/open-icons': 1.1.0
 
