@@ -1,13 +1,8 @@
 # @wwchen/stack
 
-Shared building blocks for Next.js 16 apps on Neon, Better Auth, Resend and lew-ds. Apps are
-normally created from the Copier template in
-[wwchen/bootstrap-stack](https://github.com/wwchen/bootstrap-stack), which wires everything below;
-this README is the package's reference.
+Shared building blocks for Next.js 16 apps on Neon, Better Auth, Resend and lew-ds. Apps are normally created from the Copier template in [wwchen/bootstrap-stack](https://github.com/wwchen/bootstrap-stack), which wires everything below; this README is the package's reference.
 
-Requires Node 24. The peer dependencies are exact pins: `next`, `react`, `react-dom`,
-`drizzle-orm`, `@lew-ds/lds`, `@lew-ds/lds-react`, `@lew-ds/open-icons`. `@electric-sql/pglite` and
-`@electric-sql/pglite-socket` are optional peers for tests and local development.
+Requires Node 24. The peer dependencies are exact pins: `next`, `react`, `react-dom`, `drizzle-orm`, `@lew-ds/lds`, `@lew-ds/lds-react`, `@lew-ds/open-icons`. `@electric-sql/pglite` and `@electric-sql/pglite-socket` are optional peers for tests and local development.
 
 ## Entry points
 
@@ -27,15 +22,11 @@ Requires Node 24. The peer dependencies are exact pins: `next`, `react`, `react-
 | `@wwchen/stack/configs/tsconfig.next.json`, `/configs/biome.json`, `/configs/vitest` | shared tool configs, consumed with `extends` or an import |
 | `@wwchen/stack/testing/next` | tests only: `inServerAction` runs a function in a real Next server-action scope, `thrownBy` reads a `redirect()`/`notFound()` |
 
-Sign-in never creates users: every user is added first (`stack user:create`), has an email, and the
-email is unique, trimmed and lower-cased.
+Sign-in never creates users: every user is added first (`stack user:create`), has an email, and the email is unique, trimmed and lower-cased.
 
 ### Connected accounts
 
-An app that works on someone's behalf at another service (ifttt reads Foursquare check-ins) has the
-person connect that account after signing in. A connection never signs anyone in and never creates
-a user. Wiring, with `TOKEN_ENCRYPTION_KEY` set (`openssl rand -base64 32`, and kept forever: a new
-key makes every stored token unreadable):
+An app that works on someone's behalf at another service (ifttt reads Foursquare check-ins) has the person connect that account after signing in. A connection never signs anyone in and never creates a user. Wiring, with `TOKEN_ENCRYPTION_KEY` set (`openssl rand -base64 32`, and kept forever: a new key makes every stored token unreadable):
 
 ```ts
 // src/db/schema.ts
@@ -53,12 +44,7 @@ export const connections = createConnections({
 //   return connections.callback(request, session?.user.id ?? null);
 ```
 
-The callback lands on `next` with `?connection=<provider>&result=<code>`, where the code is one of
-`connected`, `invalid`, `expired`, `wrong_user`, `denied`, `exchange` or `taken`. It accepts a code
-only when the signed state holds, has not expired (10 minutes), this browser started the flow (a
-one-off HttpOnly cookie) and the same person is still signed in. Register
-`<APP_URL>/api/connections/<provider>/callback` as the provider's redirect URL. One account at a
-provider can be connected to one person here; removing a person removes their connections.
+The callback lands on `next` with `?connection=<provider>&result=<code>`, where the code is one of `connected`, `invalid`, `expired`, `wrong_user`, `denied`, `exchange` or `taken`. It accepts a code only when the signed state holds, has not expired (10 minutes), this browser started the flow (a one-off HttpOnly cookie) and the same person is still signed in. Register `<APP_URL>/api/connections/<provider>/callback` as the provider's redirect URL. One account at a provider can be connected to one person here; removing a person removes their connections.
 
 ## The `stack` command
 
@@ -76,5 +62,4 @@ provider can be connected to one person here; removing a person removes their co
 
 ## Versioning
 
-The package, the Copier template and the shared CI workflow share one version, tagged `vX.Y.Z`.
-Releases are published to npm with provenance.
+The package, the Copier template and the shared CI workflow share one version, tagged `vX.Y.Z`. Releases are published to npm with provenance.
