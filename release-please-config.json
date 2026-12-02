@@ -17,7 +17,8 @@
           "path": "copier.yml"
         }
       ],
-      "release-as": "1.0.0"
+      "release-as": "0.1.0",
+      "bump-minor-pre-major": true
     }
   }
 }
