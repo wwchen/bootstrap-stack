@@ -60,6 +60,25 @@ describe("toolchain", () => {
     expect(template).toContain('"storybook:build": "storybook build"');
   });
 
+  // Storybook's Vite runs Tailwind as a Vite plugin (`.storybook/main.ts`), at the version of `tailwindcss` the template installs.
+  it("the template's Storybook runs Tailwind's Vite plugin, at the template's Tailwind version", () => {
+    const template = read("template/package.json.jinja");
+    const tailwind = template.match(/"tailwindcss": "([^"]+)"/)?.[1];
+    expect(tailwind).toBeTruthy();
+    expect(template).toContain(`"@tailwindcss/vite": "${tailwind}"`);
+    expect(read("template/.storybook/main.ts")).toContain("tailwindcss()");
+  });
+
+  // Storybook's config is the stack's, so its fixes reach existing apps with `copier update`; the app's own setup (stylesheet, font, icons) is its preview.
+  it("the template's .storybook/main.ts is stack-owned and its preview is the app's", () => {
+    const skipped = read("copier.yml").split("_skip_if_exists:")[1] ?? "";
+    expect(skipped).not.toContain("- .storybook/main.ts");
+    expect(skipped).toContain("- .storybook/preview.tsx");
+    expect(read("template/.storybook/main.ts")).toMatch(
+      /^\/\/ Owned by @wwchen\/stack: `copier update` rewrites this file\./,
+    );
+  });
+
   // A second Vercel project rooted at storybook-deploy/: it must not inherit the root vercel.json (the migrating build and the crons), and installs pnpm as the app's own project does.
   it("the template's Storybook project builds from the repo root with the pinned pnpm", () => {
     const config = JSON.parse(read("template/storybook-deploy/vercel.json"));

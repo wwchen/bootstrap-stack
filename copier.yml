@@ -46,8 +46,7 @@ _skip_if_exists:
   # and buildCommand (`pnpm exec stack vercel-build`, which migrates before building) as scaffolded.
   - vercel.json
   - .claude/launch.json
-  # The app's Storybook: its preview imports the app's own stylesheet, font and icons, and the second Vercel project's config is the app's (runbook: "Storybook previews").
-  - .storybook/main.ts
+  # The app's Storybook preview: it imports the app's own stylesheet, font and icons; and the second Vercel project's config is the app's (runbook: "Storybook previews"). `.storybook/main.ts` is the stack's, so its fixes arrive with `copier update`.
   - .storybook/preview.tsx
   - storybook-deploy/vercel.json
   - drizzle
