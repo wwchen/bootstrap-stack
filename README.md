@@ -30,6 +30,8 @@ node scripts/check-example.mjs   # needs Copier: `uv` or `copier` on PATH
 
 Commits follow conventional-commit style: release-please reads them to choose the next version.
 
+Prose is never hard-wrapped: each paragraph or list item in a comment or a Markdown file is one line. `pnpm lint` fails on a wrapped one, and `node scripts/check-wraps.mjs --fix` joins it.
+
 To move a pinned version (a dependency or peer of the stack: `next`, `react`, the lew-ds packages, …), edit it in `packages/stack/package.json` only, then run `pnpm sync-pins`: it writes the version into the template and the example and updates the lockfile. The toolchain test fails while they disagree.
 
 | Path | What it is |
