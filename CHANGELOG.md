@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/wwchen/bootstrap-stack/compare/v0.2.2...v0.3.0) (2026-12-02)
+
+
+### Features
+
+* **cli:** stack doctor, run, dev --pglite, user:role, and neon reset-preview --set-vercel ([#13](https://github.com/wwchen/bootstrap-stack/issues/13)) ([aac578c](https://github.com/wwchen/bootstrap-stack/commit/aac578c7d6d32685f2a909e9771a27ee3125108d))
+
 ## [0.2.2](https://github.com/wwchen/bootstrap-stack/compare/v0.2.1...v0.2.2) (2026-12-02)
 
 
