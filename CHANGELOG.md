@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/wwchen/bootstrap-stack/compare/v0.2.0...v0.2.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **template:** set "framework": "nextjs" in vercel.json ([#7](https://github.com/wwchen/bootstrap-stack/issues/7)) ([165563f](https://github.com/wwchen/bootstrap-stack/commit/165563fe4ca1270b94a0a619cb3b1d89d11b1dcf))
+
 ## [0.2.0](https://github.com/wwchen/bootstrap-stack/compare/v0.1.0...v0.2.0) (2026-12-02)
 
 
