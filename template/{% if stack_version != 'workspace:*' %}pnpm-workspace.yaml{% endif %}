@@ -7,7 +7,7 @@ allowBuilds:
   core-js: false
   sharp: false
   unrs-resolver: false
-# The stack's packages, the upgrade that `copier update` runs with `pnpm dlx`, and LDS (which the stack pins exactly) are exempt by name from the app's release-age hold, where it sets one (minimumReleaseAge), so the copier-update PR can install and run a release on the day it ships.
+# The stack's packages and LDS (which the stack pins exactly) are exempt by name from the app's release-age hold, where it sets one (minimumReleaseAge), so the copier-update PR can install a release on the day it ships. The upgrade that `copier update` runs with `pnpm dlx` is listed so the list names the whole suite, for an app that also installs it: a hold set in this file never reaches `pnpm dlx`.
 minimumReleaseAgeExclude:
   - "@wwchen/stack"
   - "@wwchen/stack-auth"

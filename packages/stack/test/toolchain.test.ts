@@ -129,7 +129,7 @@ describe("toolchain", () => {
     );
   });
 
-  // The app imports auth, infra and notify itself, so it depends on them at the stack's version; the app's release-age hold, where it sets one, would stop the copier-update PR installing a release on the day it ships; the upgrade, which Copier's task runs with `pnpm dlx`, is exempt with them.
+  // The app imports auth, infra and notify itself, so it depends on them at the stack's version; the app's release-age hold, where it sets one, would stop the copier-update PR installing a release on the day it ships. The upgrade, which Copier's task runs with `pnpm dlx` (out of that hold's reach), is listed with them so the list names the whole suite, for an app that also installs it.
   it("the template depends on the suite's packages at the stack's version, exempt from pnpm's release-age hold with the upgrade", () => {
     expect(appPackages).toEqual([
       "@wwchen/stack-auth",

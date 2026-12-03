@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // `stack-upgrade`: moves the app in the working directory onto this release of `@wwchen/stack`. Run as `pnpm dlx @wwchen/stack-upgrade@<version>` (Copier's task on `copier update`, or by hand), never installed in the app. It refuses unless the app has that version of the stack installed, then runs the suite move and this release's edits. Every edit is worked out, and every file it rewrites formatted, before any file is written; each edit is a no-op on an app already moved, and whatever it cannot rewrite is printed as `<file>:<line>: <what to do>`, with exit 0.
 import { spawn } from "node:child_process";
-import { realpathSync, writeFileSync } from "node:fs";
+import { appendFileSync, realpathSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { format, hasBiome, installedStackVersion, sourceFiles } from "./app.ts";
 import {
@@ -162,7 +162,7 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
   if (workspace !== undefined && hasConflictMarkers(workspace)) {
     todos.push(`${WORKSPACE}: resolve the merge conflict, then run the upgrade again`);
   } else {
-    // The upgrade package itself is exempt too, so the next release's upgrade runs on the day it ships.
+    // The upgrade is listed too, so the list names the whole suite for an app that also installs it. It is not what lets Copier's task run it: a hold set in pnpm-workspace.yaml never reaches `pnpm dlx`.
     const exempt = [...suitePackages(packages.text), UPGRADE].sort();
     const edit = releaseAgeEdit(workspace, exempt);
     if (edit.text !== undefined) files.write(WORKSPACE, edit.text);
@@ -182,8 +182,7 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
   // A listed path is indented under its heading; every other line names the command.
   const prefixed = (part: string) => (part.startsWith("  ") ? part : `stack-upgrade: ${part}`);
   deps.log(lines.flatMap((line) => line.split("\n").map(prefixed)).join("\n"));
-  const todoFile = deps.env[TODO_FILE_VARIABLE];
-  if (todoFile && todos.length > 0) writeFileSync(todoFile, `${todos.join("\n")}\n`);
+  if (todos.length > 0) reportTodos(todos, deps);
 
   // stack.config.ts imports @wwchen/stack-infra, and every `stack` command loads that config: Copier's next tasks (`stack db:upgrade`, `stack sync-blocks`) fail unless the packages just added are installed. So the install runs here, before the upgrade exits, never after. A new exemption from the release-age hold takes an install too, to settle the lockfile.
   if (!written.includes("package.json") && !written.includes(WORKSPACE)) return 0;
@@ -194,6 +193,52 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
   if (code !== 0) deps.error("stack-upgrade: pnpm install failed; run it again in the app.");
   return code;
 }
+
+/** The heading the lines to do by hand go under, in the run's summary as in the upgrade PR. */
+export const TODO_HEADING = "stack-upgrade left these to change by hand";
+
+/**
+ * Where the lines to do by hand go besides the log. The copier-update workflow sets `STACK_UPGRADE_TODO_FILE` and lists them in the PR. Every step of an Actions run, Copier's tasks included, inherits `GITHUB_STEP_SUMMARY`: the lines are appended there as a list, and with `GITHUB_ACTIONS=true` each is a warning annotation on its file and line, so a workflow from a release before that variable still shows them on the run's page.
+ */
+function reportTodos(todos: string[], deps: UpgradeDeps): void {
+  const todoFile = deps.env[TODO_FILE_VARIABLE];
+  if (todoFile) writeFileSync(todoFile, `${todos.join("\n")}\n`);
+  const summary = deps.env.GITHUB_STEP_SUMMARY;
+  if (summary) {
+    try {
+      appendFileSync(summary, todoSummary(todos));
+    } catch (error) {
+      // The lines are in the log above, and in the annotations on Actions.
+      deps.error(
+        `stack-upgrade: could not add the lines to do by hand to the step summary (${summary}): ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+  if (deps.env.GITHUB_ACTIONS === "true") deps.log(todos.map(annotation).join("\n"));
+}
+
+/** The lines to do by hand as a Markdown list under a heading, worded as the upgrade PR words them: an indented line continues the item above it. */
+export function todoSummary(todos: string[]): string {
+  const items = todos
+    .flatMap((todo) => todo.split("\n"))
+    .map((line) => (line.startsWith(" ") ? line : `- ${line}`));
+  return `### ${TODO_HEADING}\n\n${items.join("\n")}\n`;
+}
+
+/** A line to do by hand as a GitHub Actions warning annotation, on its file and line when it starts with them. */
+export function annotation(todo: string): string {
+  const at = /^([^\s:]+?)(?::(\d+))?: /.exec(todo);
+  const props = at
+    ? ` file=${property(at[1] as string)}${at[2] === undefined ? "" : `,line=${at[2]}`}`
+    : "";
+  return `::warning${props}::${data(at ? todo.slice(at[0].length) : todo)}`;
+}
+
+/** Escapes an annotation's message, as the Actions runner reads it. */
+const data = (text: string) =>
+  text.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
+/** Escapes an annotation's property value. */
+const property = (text: string) => data(text).replaceAll(":", "%3A").replaceAll(",", "%2C");
 
 const listed = (paths: string[], what: string) =>
   [

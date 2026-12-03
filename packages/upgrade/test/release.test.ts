@@ -1,11 +1,11 @@
-import { readdirSync, readFileSync, rmSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { OWN_VERSION } from "../src/context.ts";
-import { editFile } from "../src/index.ts";
+import { annotation, editFile, TODO_HEADING, todoSummary } from "../src/index.ts";
 import { FRAGMENTS } from "../src/release-0-10/env.ts";
 import type { FileEdit } from "../src/release-0-10/index.ts";
 import {
@@ -176,6 +176,82 @@ export const GET = apiHandler(shared, async () => Response.json({ ok: true }));
     expect(out).toBe(`stack-upgrade: ${line}`);
     // The copier-update workflow lists the same lines in the upgrade PR.
     expect(readFileSync(todoFile, "utf8")).toBe(`${line}\n`);
+  });
+
+  describe("on an Actions run, where a workflow from an earlier release sets no to-do file", () => {
+    const line = `${ROUTE}:7: ${cannotRead}`;
+
+    it("appends the lines to the step summary under a heading, after what the step wrote", async () => {
+      const root = app("already-upgraded", {
+        extra: { [ROUTE]: route("export const label = auth;") },
+      });
+      const summary = join(tempDir(), "summary.md");
+      writeFileSync(summary, "earlier\n");
+      const { code: exit, out } = await upgrade(root, { env: { GITHUB_STEP_SUMMARY: summary } });
+      expect(exit).toBe(0);
+      expect(out).toBe(`stack-upgrade: ${line}`);
+      expect(readFileSync(summary, "utf8")).toBe(`earlier\n### ${TODO_HEADING}\n\n- ${line}\n`);
+    });
+
+    it("says a summary it cannot write to, and still lists the lines", async () => {
+      const root = app("already-upgraded", {
+        extra: { [ROUTE]: route("export const label = auth;") },
+      });
+      const summary = join(tempDir(), "missing", "summary.md");
+      const {
+        code: exit,
+        out,
+        err,
+      } = await upgrade(root, { env: { GITHUB_STEP_SUMMARY: summary } });
+      expect(exit).toBe(0);
+      expect(out).toBe(`stack-upgrade: ${line}`);
+      expect(err).toContain(
+        `could not add the lines to do by hand to the step summary (${summary})`,
+      );
+    });
+
+    it("annotates each line on its file and line when GITHUB_ACTIONS is true", async () => {
+      const root = app("already-upgraded", {
+        extra: { [ROUTE]: route("export const label = auth;") },
+      });
+      const { code: exit, out } = await upgrade(root, { env: { GITHUB_ACTIONS: "true" } });
+      expect(exit).toBe(0);
+      expect(out).toBe(`stack-upgrade: ${line}\n::warning file=${ROUTE},line=7::${cannotRead}`);
+    });
+
+    it("writes neither outside Actions", async () => {
+      const root = app("already-upgraded", {
+        extra: { [ROUTE]: route("export const label = auth;") },
+      });
+      const { code: exit, out } = await upgrade(root, { env: { GITHUB_ACTIONS: "false" } });
+      expect(exit).toBe(0);
+      expect(out).toBe(`stack-upgrade: ${line}`);
+    });
+
+    it("words a line of several, a line with no file and one with no line number", () => {
+      const todos = [
+        "Biome could not format a.ts; run `pnpm lint:fix`.\nBiome said, of a.ts:\n  50% wrong",
+        "stack.config.ts: add authCommands(…) to its packages",
+        "src/a,b.ts:3: one: two",
+      ];
+      expect(todoSummary(todos)).toBe(
+        [
+          `### ${TODO_HEADING}`,
+          "",
+          "- Biome could not format a.ts; run `pnpm lint:fix`.",
+          "- Biome said, of a.ts:",
+          "  50% wrong",
+          "- stack.config.ts: add authCommands(…) to its packages",
+          "- src/a,b.ts:3: one: two",
+          "",
+        ].join("\n"),
+      );
+      expect(todos.map(annotation)).toEqual([
+        "::warning::Biome could not format a.ts; run `pnpm lint:fix`.%0ABiome said, of a.ts:%0A  50%25 wrong",
+        "::warning file=stack.config.ts::add authCommands(…) to its packages",
+        "::warning file=src/a%2Cb.ts,line=3::one: two",
+      ]);
+    });
   });
 
   it("counts a line to do by hand in the file as Biome leaves it", async () => {
