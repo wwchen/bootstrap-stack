@@ -16,6 +16,8 @@ A new app takes the required packages and picks the rest. Every package is `@wwc
 | `stack-fe` | no | LDS wiring, theme, icons, CSS, Storybook helpers and config, the Storybook CI job and preview deploy | core |
 | `stack-connections` | no | linked third-party accounts, token encryption | core, auth, db |
 
+Schema: one migration history per app, owned by the app. A package with tables ships definitions, never runs migrations, changes them only additively, and drops something only through a release that names a required prior release. The full process is in the auth and notify design (Schema changes); every package with tables follows it.
+
 The rule: a package may depend on the core and on other packages' interfaces, never the reverse. The core knows no optional package. One version for all means a change to any package releases all of them; the changelog says which changed.
 
 ## Extension points

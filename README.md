@@ -25,7 +25,7 @@ Where it is going: a suite of `@wwchen/stack-*` packages, with a required core a
 |---|---|---|
 | Hosting | Vercel only; migrations run in the build (`stack vercel-build`), never on boot | The old deployment serves while the new one builds, so every migration is expand-then-contract |
 | Framework | Next.js App Router; server components by default; `src/proxy.ts` for the request hook | Less client code; the proxy only redirects, every page and route checks the session itself |
-| Database | Neon Postgres, a branch per developer cut from `seed`; Drizzle; PGlite in tests | Real Postgres everywhere without real people's data outside production |
+| Database | Neon Postgres, a branch per developer cut from `seed`; Drizzle; PGlite in tests; one migration history per app, in which the stack's tables are definitions the app generates | Real Postgres everywhere without real people's data outside production; every statement that runs against an app's database is in that app's repository |
 | Auth | Better Auth in the app, invite-only, magic links by default, Google for added users, passwords opt-in and never served over HTTP; database sessions | Removing a user signs them out at once; no sign-up surface |
 | Email | Resend over plain `fetch` in production; a file sink everywhere else | No SDK; tests and dev sign in with no mail account |
 | Frontend | LDS through the stack; Tailwind for layout only; container queries; theme from a cookie | One design system, correct on the first render, no hand-rolled controls |
