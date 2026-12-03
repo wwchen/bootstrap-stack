@@ -115,7 +115,10 @@ describe("workflows", () => {
     });
 
     it("skips an app with no Storybook", () => {
-      expect(buildStorybook({ test: "vitest run" })).toEqual({ status: 0, pnpm: "" });
+      expect(buildStorybook({ test: "vitest run" })).toEqual({
+        status: 0,
+        pnpm: "",
+      });
     });
 
     it("runs in the gate job, after the tests", () => {
@@ -170,6 +173,134 @@ describe("workflows", () => {
     expect(text.slice(at("- name: Open the PR"), at("gh pr create"))).toMatch(
       /GH_TOKEN: \$\{\{ secrets\.STACK_BOT_TOKEN \}\}/,
     );
+  });
+
+  describe("copier-update's Pick the release step, run as Actions runs it", () => {
+    const step = () =>
+      runBlock(read("template/.github/workflows/copier-update.yml"), "Pick the release", 10);
+
+    /** Runs the step in an app on `current`, with an `npm` that answers `stack.requiresDeployed` with `required`. */
+    function pick(opts: {
+      current: string;
+      required?: string;
+      requested?: string;
+      latest?: string;
+    }) {
+      const dir = mkdtempSync(join(tmpdir(), "copier-update-pick-"));
+      try {
+        writeFileSync(
+          join(dir, "package.json"),
+          JSON.stringify({ dependencies: { "@wwchen/stack": opts.current } }),
+        );
+        mkdirSync(join(dir, "bin"));
+        writeFileSync(
+          join(dir, "bin/npm"),
+          `#!/bin/sh\ncase "$*" in\n  *stack.requiresDeployed*) echo '${opts.required ?? ""}' ;;\n  *) echo '${opts.latest ?? "0.9.0"}' ;;\nesac\n`,
+          { mode: 0o755 },
+        );
+        const out = join(dir, "output");
+        writeFileSync(out, "");
+        const script = `PATH="${join(dir, "bin")}:$PATH"\n${step()}`;
+        const result = runShell(
+          script,
+          { REQUESTED: opts.requested ?? "", GITHUB_OUTPUT: out },
+          dir,
+        );
+        return { status: result.status, output: readFileSync(out, "utf8") };
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+
+    it("reads stack.requiresDeployed of the chosen release", () => {
+      expect(step()).toContain("stack.requiresDeployed");
+    });
+
+    it("stops at the required release when the app is older than it", () => {
+      const { status, output } = pick({
+        current: "0.4.0",
+        required: "0.6.0",
+        requested: "0.9.0",
+      });
+      expect(status).toBe(0);
+      expect(output).toContain("version=0.6.0\n");
+      expect(output).toContain("wanted=0.9.0\n");
+    });
+
+    it("compares each part as a number, not as text", () => {
+      const { output } = pick({
+        current: "0.9.0",
+        required: "0.10.0",
+        requested: "0.11.0",
+      });
+      expect(output).toContain("version=0.10.0\n");
+    });
+
+    it("goes on to the chosen release when the app is on the required one, or newer", () => {
+      for (const current of ["0.6.0", "0.7.3", "1.0.0"]) {
+        const { output } = pick({
+          current,
+          required: "0.6.0",
+          requested: "0.9.0",
+        });
+        expect(output, current).toContain("version=0.9.0\n");
+        expect(output, current).toContain("wanted=0.9.0\n");
+      }
+    });
+
+    it("does not stop when the release requires nothing, or something that is not a version", () => {
+      for (const required of ["", "latest", "0.6", "^0.6.0"]) {
+        const { status, output } = pick({
+          current: "0.4.0",
+          required,
+          requested: "0.9.0",
+        });
+        expect(status, required).toBe(0);
+        expect(output, required).toContain("version=0.9.0\n");
+      }
+    });
+
+    it("does not stop when the app's own version is not a plain X.Y.Z", () => {
+      for (const current of ["workspace:*", "^0.4.0", "0.4.0-rc.1"]) {
+        const { output } = pick({
+          current,
+          required: "0.6.0",
+          requested: "0.9.0",
+        });
+        expect(output, current).toContain("version=0.9.0\n");
+      }
+    });
+
+    it("does not stop at a release that is not older than the one chosen", () => {
+      const { output } = pick({
+        current: "0.4.0",
+        required: "0.9.0",
+        requested: "0.9.0",
+      });
+      expect(output).toContain("version=0.9.0\n");
+    });
+
+    it("takes the latest release when none is requested", () => {
+      const { output } = pick({
+        current: "0.4.0",
+        required: "0.6.0",
+        latest: "0.8.0",
+      });
+      expect(output).toContain("version=0.6.0\n");
+      expect(output).toContain("wanted=0.8.0\n");
+    });
+
+    it("still refuses a requested version that is not X.Y.Z", () => {
+      expect(pick({ current: "0.4.0", requested: "latest" }).status).not.toBe(0);
+    });
+  });
+
+  it("copier-update says on the PR that it stopped, and why", () => {
+    const text = read("template/.github/workflows/copier-update.yml");
+    const open = text.slice(text.indexOf("- name: Open the PR"));
+    expect(open).toMatch(/WANTED: \$\{\{ steps\.release\.outputs\.wanted \}\}/);
+    expect(open).toContain("requires it deployed first");
+    expect(open).toContain("follows on the next run");
   });
 
   it("copier-update flags Copier conflicts: a draft PR and a failed run", () => {

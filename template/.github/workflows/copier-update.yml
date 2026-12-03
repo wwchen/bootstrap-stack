@@ -1,6 +1,6 @@
 # Owned by @wwchen/stack: `copier update` rewrites this file.
 #
-# One PR per stack release, the whole upgrade in it (docs/upgrading.md in bootstrap-stack): weekly, or by hand from the Actions tab, it takes this app to the latest @wwchen/stack release (or the `version` given), in this order:
+# One PR per stack release, the whole upgrade in it (docs/upgrading.md in bootstrap-stack): weekly, or by hand from the Actions tab, it takes this app to the latest @wwchen/stack release (or the `version` given), or to the release that one requires deployed first (`stack.requiresDeployed` in its package.json; the later release follows on the next run), in this order:
 #   1. sets @wwchen/stack in package.json to that exact version, and the stack's peers (next, react, drizzle-orm, the lew-ds packages) to the exact versions it names;
 #   2. points .github/workflows/ci.yml at the matching `app-ci.yml@vX.Y.Z`;
 #   3. `pnpm install`;
@@ -63,7 +63,23 @@ jobs:
             echo "Not a release version: ${version}" >&2
             exit 1
           fi
-          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          # A release that drops what an earlier one stopped using names that earlier release in package.json's "stack.requiresDeployed": an app older than it stops there first, one hop, and the next run takes the rest.
+          required="$(npm view "@wwchen/stack@${version}" stack.requiresDeployed)"
+          stop="$(WANTED="$version" REQUIRED="$required" node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const { WANTED, REQUIRED } = process.env;
+            const plain = /^[0-9]+\.[0-9]+\.[0-9]+$/;
+            const older = (a, b) => {
+              const [x, y] = [a, b].map((v) => v.split(".").map(Number));
+              const i = x.findIndex((n, k) => n !== y[k]);
+              return i !== -1 && x[i] < y[i];
+            };
+            const current = JSON.parse(readFileSync("package.json", "utf8")).dependencies?.["@wwchen/stack"] ?? "";
+            const stop = plain.test(REQUIRED) && plain.test(current) && older(current, REQUIRED) && older(REQUIRED, WANTED);
+            console.log(stop ? REQUIRED : WANTED);
+          ')"
+          echo "version=${stop}" >> "$GITHUB_OUTPUT"
+          echo "wanted=${version}" >> "$GITHUB_OUTPUT"
 
       - name: Bump the package, its peers and the workflow ref
         env:
@@ -103,6 +119,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.STACK_BOT_TOKEN }}
           VERSION: ${{ steps.release.outputs.version }}
+          WANTED: ${{ steps.release.outputs.wanted }}
         run: |
           # The app's git hooks (husky, lefthook) are its own code: never run them with the token in the env, or with the token URL as pre-push's argument. Every git call here skips them.
           git() { command git -c core.hooksPath=/dev/null "$@"; }
@@ -143,6 +160,11 @@ jobs:
           git switch -C "$branch"
           git push --no-verify "${lease[@]}" "$remote" "$branch"
           body="@wwchen/stack ${VERSION} in one PR: the package and its peers, the app-ci.yml ref, \`copier update\` to v${VERSION} and \`stack sync-blocks\`. Read the release notes for anything to do by hand."
+          if [ "$WANTED" != "$VERSION" ]; then
+            body="${body}
+
+          This upgrade stops at ${VERSION} because ${WANTED} requires it deployed first. Merge and deploy this PR; ${WANTED} follows on the next run."
+          fi
           create=(--title "chore: @wwchen/stack v${VERSION}")
           if [ -n "$conflicts" ]; then
             body="${body}
