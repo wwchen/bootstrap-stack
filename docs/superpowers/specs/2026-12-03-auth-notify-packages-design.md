@@ -8,9 +8,9 @@ The repository becomes a suite of packages an app picks from, named `@wwchen/sta
 
 ## Scope
 
-In: the two packages, the password interface, migrating existing apps, releasing three packages.
+In: the two packages, the password interface, migrating existing apps, releasing three packages, and the stack no longer depending on auth once the re-exports go.
 
-Out: assume-roles (next project), splitting anything else, notify channels other than email, any change to schema, cookies or sign-in behaviour.
+Out: assume-roles and a template for apps without auth, such as an anonymous static site (later projects), splitting anything else, notify channels other than email, any change to schema, cookies or sign-in behaviour.
 
 ## Packages
 
@@ -53,9 +53,13 @@ Apps' `package.json` and most auth-importing files are never rewritten by `copie
 - `release.yml`: `pnpm pack` (rewrites `workspace:*`), then `npm publish` each tarball, in the order notify, auth, stack. A version already on npm is skipped.
 - Owner, once: publish a `0.0.0` placeholder of each new name by hand, then add the trusted publisher. This must happen right before merging release N, since the configuration expires after two days without a publish.
 
-## Open question
+## The stack without auth
 
-When the re-exports go, should `@wwchen/stack` stop depending on auth? That means structural types in `connections`, `next/api` and the CLI, auth as an optional peer, and the auth and mail env vars leaving the stack's production-required list. Until then, an app on the stack still installs Better Auth.
+Auth is optional; the stack's core is not. When the re-exports go (N+1), `@wwchen/stack` stops depending on `@wwchen/stack-auth`, so an app without auth installs neither it nor Better Auth:
+
+- `next/api`, `connections` and the CLI use small structural types defined in the stack (`{ getSession(headers) }`, a user table with a uuid `id`, `{ users }`) instead of importing auth's.
+- Env: `coreEnvSchema` and its production-required list hold only what every app needs. Auth and notify export their own fragments (`authEnvSchema`, `notifyEnvSchema`, each with its production-required names), which the template spreads in. `stackEnvSchema` stays as a deprecated union of all three, so existing apps' `env.ts` keeps working.
+- Until N+1 the stack still depends on auth, for the re-exports.
 
 ## Left to the builder
 
