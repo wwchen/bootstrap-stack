@@ -97,7 +97,7 @@ export default defineStack({
 ```
 
 - A package that needs app code takes a loader in its factory. The app says where its auth object is; no package assumes `src/lib/auth.ts`.
-- `user:create` and `user:role` reach the database the way they do today (the dev branch, or the shared preview branch with `--preview`, then `.env`, then the app's auth object), through a public function of the core's db module, `databaseEnv(ctx, { preview })`, which returns the variables to set before the loader runs. Auth imports it from the core's public `./db` export, the allowed direction; step 3 re-points that import to `stack-db`, which auth then takes as an optional peer.
+- `user:create` and `user:role` reach the database the way they do today (the dev branch, or the shared preview branch with `--preview`, then `.env`, then the app's auth object), through a public function of the core's db module, `databaseEnv(ctx, { preview })`, which returns the variables to set before the loader runs. Auth imports it from the core's public `./db/branches` export, the allowed direction (never `./db`, which the app's runtime bundles); step 3 re-points that import to `stack-db`, which auth then takes as an optional peer.
 - The core's own commands (`sync-blocks`, and until step 3 the database, Neon, `dev` and `run` commands and the migrate build step) are a built-in `StackPackage` the host always includes. Step 3 moves that part into `stack-db`'s package unchanged.
 
 ### The CLI host
@@ -132,8 +132,8 @@ export const api = (label: string, opts?: { admin?: boolean }) => (fn) =>
 
 - `defineEnv({ fragments, schema, productionRequired, groups })` merges fragments, then the app's own; a name defined twice is an error at startup naming both sources.
 - The core's fragment: `NODE_ENV`, `APP_URL`, `CRON_SECRET`, `HEALTH_TOKEN`, `TRUSTED_PROXY_HOPS`, `LOG_LEVEL`.
-- `dbEnv` (core's db module until step 3): `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `PRODUCTION_DATABASE_HOST`, with `DATABASE_URL`'s build placeholder as `buildPlaceholders`. `defineEnv` no longer names `DATABASE_URL`.
-- `connectionsEnv` (core until step 5): `TOKEN_ENCRYPTION_KEY`.
+- `dbEnv` (core's db module until step 3, at the light `./db/env` export so `env.ts` loads no database driver): `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `PRODUCTION_DATABASE_HOST`, with `DATABASE_URL`'s build placeholder as `buildPlaceholders`. `defineEnv` no longer names `DATABASE_URL`.
+- `connectionsEnv` (core until step 5, at `./connections/env`): `TOKEN_ENCRYPTION_KEY`.
 - `authEnv` (`@wwchen/stack-auth`): `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, the `google` group.
 - `notifyEnv` (`@wwchen/stack-notify`): `RESEND_API_KEY`, `EMAIL_FROM`, `MAGIC_LINK_SINK_PATH`.
 - Test defaults follow their variables: the core's Vitest config sets only the core's; `authTestEnv` (auth) supplies `BETTER_AUTH_SECRET`, and the template's `vitest.config.ts` passes it in.

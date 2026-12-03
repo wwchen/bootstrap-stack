@@ -17,6 +17,9 @@
 - A package reaches another only through its public `exports`, never `dist/` paths or internals. `@wwchen/stack-notify` imports no stack package, not even a type.
 - Imports go one way only: auth and infra take the core as a **peer** (`"@wwchen/stack": "workspace:*"` in `peerDependencies`, plus `devDependencies` for tests). The core never imports them.
 - Silent failure is forbidden. A command claimed by two packages refuses to run and names both. A `--check` against a stale or orphaned block fails. A codemod shape it cannot rewrite is printed as `<file>:<line>: <what to do>`.
+- A package's `/stack` entry is light: every `stack` command imports it through `stack.config.ts`, so at module load it imports only its own small modules and `@wwchen/stack` types. A command's code (and `better-auth`, `typescript`, the Vercel CLI wrapper) loads only in that command's loader. Each package's boundary test checks this statically: no specifier in the files its `dist/stack.js` imports at load names `better-auth` or `next`.
+- An app's `env.ts` loads light entries only: `@wwchen/stack/env`, `@wwchen/stack/db/env`, `@wwchen/stack/connections/env`, `@wwchen/stack-auth/env`, `@wwchen/stack-notify`. None of them imports `pg`, `@vercel/functions` or `better-auth`.
+- Implementation starts on `claude/nifty-knuth-niz8xl` once the docs PR that carries this plan has merged (one branch per repo).
 - Relative imports carry `.ts`. Every new package copies `packages/notify`'s layout: `tsconfig.json`, `tsconfig.build.json`, `vitest.config.ts`, `LICENSE`, `README.md`, `files: ["dist"]`, and `build` / `test` / `typecheck` scripts.
 - The repo's rules: rule 9 (describe what is, never what was), no hard-wrapped prose, never name a downstream app. Commits use a conventional subject and at most a one-line body, ending with the session trailers.
 - Gate per task: `pnpm example && pnpm lint && pnpm -r build && pnpm typecheck && pnpm test`, all green.
@@ -28,7 +31,7 @@
 2. **`stack.config.ts` that throws on import, or has no default export**: the host reports one line naming the file and exits 1. It never falls back to built-ins silently. Test: Task 1.
 3. **A build step that throws on Vercel**: the build fails, naming the step, and `next build` never runs. Test: Task 7.
 4. **An env name defined by two fragments, or by a fragment and the app** (`APP_URL` re-declared in the app's schema): an error at startup that names both sources. Test: Task 2.
-5. **An app's hand-written `apiHandler` call in a non-literal shape** (options built in a variable, spread): the codemod leaves it and prints its file and line. Test: Task 8.
+5. **`copier update` leaves a 3-way-merge conflict in a file the codemod edits** (`env.ts`, `vitest.config.ts`): the codemod leaves the file as it is and prints it as a to-do, never parses past `<<<<<<<` markers. Test: Task 8.
 
 ---
 
@@ -40,7 +43,7 @@
 | `packages/stack/src/cli/host.ts` (new) | Loads `stack.config.ts`, merges packages, clash and usage, `CommandContext` from `Cli` |
 | `packages/stack/src/cli/builtin.ts` (new) | The built-in `StackPackage` (name `stack`): the core's commands, the migrate build step, the db and connections doctor checks, the core's blocks |
 | `packages/stack/src/http/{safe-next,client-ip,index}.ts` | `safeNext` and `clientIp`, moved from auth; the new `./http` export |
-| `packages/stack/src/db/{env,health,database-env}.ts` (new) | `dbEnv`, `databaseCheck` and `databaseEnv`, exported from `@wwchen/stack/db` |
+| `packages/stack/src/db/{env,health,branches}.ts` (new) | `dbEnv` (`@wwchen/stack/db/env`), `databaseCheck` (`@wwchen/stack/db`) and `databaseEnv` (`@wwchen/stack/db/branches`) |
 | `packages/stack/src/db/doctor.ts` (new) | The db doctor checks and the migrate build step, taken out of `cli/doctor.ts` and `cli/vercel-build.ts` |
 | `packages/infra/` (new) | `@wwchen/stack-infra`: `/stack` exports `infra()` with `vercel-build` and `doctor`; `src/vercel.ts` reads the hosting facts |
 | `packages/auth/src/{stack,env,gate}.ts` (new) | `authCommands()`, `user:create` / `user:role`, `authEnv` / `authTestEnv`, the auth block, `auth.gate` |
@@ -94,7 +97,7 @@ it("loads a command's module only when that command runs", ...);                
 
 **Files:**
 - Modify: `packages/stack/src/env/define-env.ts`, `src/env/stack-env.ts` (becomes `coreEnv`), `src/env/index.ts`, `src/configs/vitest.ts` (drop `BETTER_AUTH_SECRET`), `src/env/testing.ts` (unchanged API)
-- Create: `packages/stack/src/db/env.ts` (`dbEnv`, exported from `@wwchen/stack/db`), `packages/stack/src/connections/env.ts` (`connectionsEnv`, exported from `@wwchen/stack/connections`), `packages/auth/src/env.ts` (new export `@wwchen/stack-auth/env`), `packages/notify/src/env.ts` (re-exported from notify's `.`)
+- Create: `packages/stack/src/db/env.ts` (`dbEnv`, its own export `@wwchen/stack/db/env`), `packages/stack/src/connections/env.ts` (`connectionsEnv`, its own export `@wwchen/stack/connections/env`); both import only `zod`, `packages/auth/src/env.ts` (new export `@wwchen/stack-auth/env`), `packages/notify/src/env.ts` (re-exported from notify's `.`)
 - Modify: `packages/notify/package.json` (add `"zod": "4.6.7"` to `dependencies`; the commit body gives the reason: notify's env fragment is a zod shape), `packages/auth/package.json` (`"@wwchen/stack": "workspace:*"` in `peerDependencies` and `devDependencies`: `authEnv` `satisfies EnvFragment`), `packages/auth/test/boundary.test.ts` (`@wwchen/stack` is allowed only in those two sections), `template/src/lib/env.ts`, `template/vitest.config.ts`
 - Test: `packages/stack/test/env.test.ts`, `packages/auth/test/env.test.ts`, `packages/notify/test/env.test.ts`
 
@@ -215,7 +218,7 @@ it("leaves an app's own text between blocks untouched", ...);
 
 **Files:**
 - Move: `packages/stack/src/cli/user-create.ts` → `packages/auth/src/commands/users.ts`; `packages/stack/test/user-create.test.ts` → `packages/auth/test/user-commands.test.ts`
-- Create: `packages/stack/src/db/database-env.ts` (exported from `@wwchen/stack/db`)
+- Create: `packages/stack/src/db/branches.ts`, its own export `@wwchen/stack/db/branches`. It is never re-exported from `@wwchen/stack/db`, which the app's runtime bundles: `cli/context.ts` reads the package's `package.json` at load and reaches the PGlite helpers.
 - Modify: `packages/auth/src/stack.ts` (adds the commands), `packages/stack/src/cli/builtin.ts` (drops them), `packages/stack/package.json` (removes `@wwchen/stack-auth` and `@wwchen/stack-notify`)
 - Create: `packages/stack/test/boundary.test.ts`
 - Test: the files above
@@ -230,6 +233,7 @@ it("leaves an app's own text between blocks untouched", ...);
 ```ts
 it("declares no @wwchen/stack-* package in any dependency section", ...);
 it("imports no @wwchen/stack-*, better-auth or resend in src/", ...);   // regex over import/export-from/dynamic import specifiers in every src file
+it("keeps src/cli/ out of @wwchen/stack/db's import graph", ...);    // walk relative imports from src/db/index.ts: none resolves under src/cli/
 ```
 
 - [ ] **Step 2: Run it.** It should FAIL (`dependencies` holds both packages).
@@ -243,7 +247,7 @@ it("imports no @wwchen/stack-*, better-auth or resend in src/", ...);   // regex
 - Create: `packages/infra/` (the layout from Global Constraints; `peerDependencies` and `devDependencies` hold `"@wwchen/stack": "workspace:*"`; exports `./stack`), `packages/infra/src/{stack,vercel-build,doctor,hosting}.ts`
 - Move: `packages/stack/src/cli/doctor.ts` → `packages/infra/src/hosting.ts` (`readHosting`, `envVarMeta`, framework checks) and `packages/stack/src/db/doctor.ts` (the database, Neon-integration, `CRON_SECRET` and `TOKEN_ENCRYPTION_KEY` checks); `packages/stack/src/cli/vercel-build.ts` → `packages/stack/src/db/doctor.ts`'s `migrateStep` (the checks and `migrate`), with `next build` going to infra. Tests move to match: `doctor.test.ts` and `vercel-build.test.ts` split between `packages/stack/test` and `packages/infra/test`.
 - Create: auth's doctor check (`BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_SECRET`) in `packages/auth/src/stack.ts`; notify's (`RESEND_API_KEY`) in `packages/notify/src/stack.ts`
-- Modify: `template/stack.config.ts` (adds `infra()` first), `template/package.json.jinja` (`"@wwchen/stack-infra": "{{ stack_version }}"`), the core's boundary test (adds the variable-name scan), `packages/stack/README.md`
+- Modify: `template/stack.config.ts` (adds `infra()` first), `template/package.json.jinja` (`"@wwchen/stack-infra": "{{ stack_version }}"`), the template's `pnpm-workspace.yaml` (`minimumReleaseAgeExclude` gets `@wwchen/stack-infra`) and `renovate.json` (its `@wwchen/stack` group gets `@wwchen/stack-infra`), `packages/stack/src/cli/neon.ts:190` (its comment names `BETTER_AUTH_SECRET`; say "sign-in needs nothing on the branch" without naming auth's variable), the core's boundary test (adds the variable-name scan), `packages/stack/README.md`
 - Test: `packages/infra/test/{vercel-build,doctor,boundary}.test.ts`
 
 **Interfaces:**
@@ -274,7 +278,7 @@ it("declares only @wwchen/stack, as a peer", ...);                              
 - Create: `packages/upgrade/` (the layout from Global Constraints; `"bin": { "stack-upgrade": "dist/index.js" }`; `"typescript"` in `dependencies` at the root's pinned version; no stack package in any section)
 - Move: `packages/stack/src/cli/migrate-suite.ts` → `packages/upgrade/src/suite.ts`; `packages/stack/test/migrate-suite.test.ts` and `test/fixtures/migrate-suite/` → `packages/upgrade/test/`
 - Create: `packages/upgrade/src/{index,context,release-0-10}.ts`
-- Modify: `packages/stack/src/cli/builtin.ts` (drops `migrate-suite`), `copier.yml` (the task becomes `pnpm dlx @wwchen/stack-upgrade@{{ stack_version }}`), `packages/stack/test/copier-tasks.test.ts`, `template/.github/workflows/copier-update.yml` (comments)
+- Modify: `packages/stack/src/cli/builtin.ts` (drops `migrate-suite`), `copier.yml` (the task becomes `pnpm dlx @wwchen/stack-upgrade@{{ stack_version }}`), the template's `pnpm-workspace.yaml` (`minimumReleaseAgeExclude` gets `@wwchen/stack-upgrade`: `copier update` writes it before the task runs, so a release minutes old is not held back by the app's release-age gate), `packages/stack/test/copier-tasks.test.ts`, `template/.github/workflows/copier-update.yml` (comments)
 - Test: `packages/upgrade/test/{suite,release,boundary}.test.ts`
 
 **Interfaces:**
@@ -287,6 +291,7 @@ it("declares only @wwchen/stack, as a peer", ...);                              
   5. **Rewrite `healthRoute({ db: D, migrationsFolder: M?, token })`** to `healthRoute({ token, checks: [databaseCheck(D, { migrationsFolder: M })] })`, adding `databaseCheck`'s import from `@wwchen/stack/db`.
   6. **Pass `authTestEnv` in `vitest.config.ts`:** in `stackVitestConfig({ test: { env: { ...authTestEnv, …existing } } })`, when the app depends on auth.
   7. **Move imports of `safeNext` and `clientIp`** from `@wwchen/stack-auth` to `@wwchen/stack/http`, splitting a mixed import the way the suite move splits `waitForMagicLink`.
+  A file holding `<<<<<<<` conflict markers is not parsed: it is listed as `<file>: resolve the merge conflict, then run the upgrade again`.
   Any call or file in another shape is left unchanged and printed as `<file>:<line>: <what to change by hand>`. The exit code stays 0, and the copier-update workflow's PR body lists the lines.
 
 - [ ] **Step 1: Write the failing release tests,** with fixtures under `packages/upgrade/test/fixtures/release-0-10/`: `template-shaped` (the 0.9 template rendered), `custom-shaped`, and `already-upgraded`.
@@ -297,6 +302,7 @@ it("changes nothing on an app already upgraded, and installs nothing", ...);
 it("changes nothing in the example the template renders", ...);             // the example rendered by `pnpm example`, as the old migrate-suite test did
 it("prints an apiHandler call built from a variable, with file and line, and leaves it", ...);
 it("prints env.ts in another shape and leaves it", ...);
+it("lists a file with conflict markers and edits nothing in it", ...);
 it("refuses when the installed @wwchen/stack is another version", ...);
 it("declares no @wwchen/stack-* package", ...);                              // boundary
 ```
