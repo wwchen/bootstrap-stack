@@ -17,7 +17,9 @@ It also closes the one place the auth abstraction leaks today: an app that keeps
 - Auth depends on notify's interface only, to send magic links.
 - Neither new package imports `@wwchen/stack` or any file outside its own directory. A violation fails the build.
 - Password sign-in, set, change and reset are part of `StackAuth`, so no app needs the Better Auth instance.
-- Apps on `@wwchen/stack` upgrade without changing any code: the old import paths keep working for a deprecation window (approach A, below).
+- Apps on `@wwchen/stack` upgrade without anyone editing code by hand: their imports are rewritten for them, and the old import paths keep working for a deprecation window as a safety net (approach A, below).
+
+What this project does not deliver yet: an app on `@wwchen/stack` still installs Better Auth, because the stack depends on `@wwchen/stack-auth` (for the re-exports during the window, and for the types `connections`, `next/api` and the CLI use), and `stackEnvSchema` still requires `BETTER_AUTH_SECRET`, `RESEND_API_KEY` and `EMAIL_FROM` in production. Isolation here means auth and notify cannot reach into the stack; the stack shedding auth comes later (see Open question).
 
 ## Non-goals
 
@@ -31,7 +33,7 @@ It also closes the one place the auth abstraction leaks today: an app that keeps
 
 - An app's upgrade PR needs a hand edit to `package.json`, or an app behaves differently after upgrading: sign-in, rate limits, cookies, tables or migrations change.
 - `@wwchen/stack-auth` or `@wwchen/stack-notify` reaches into `@wwchen/stack`, or notify knows anything about sign-in.
-- Password support opens a new HTTP route. Passwords stay in-process only; `/api/auth/sign-in/email`, `/change-password` and `/verify-password` still answer 404.
+- Password support opens an HTTP route. Passwords stay in-process only: every Better Auth email-and-password route answers 404 (see "Routes not served").
 - The split leaves two copies of a module with state (the rate limiter's in-memory store) so that a re-export and a direct import count against different budgets.
 
 ## Constraints
@@ -44,7 +46,7 @@ It also closes the one place the auth abstraction leaks today: an app that keeps
 
 ## Approaches
 
-- **A. New packages, old paths re-exported for a deprecation window (picked).** `@wwchen/stack-auth` and `@wwchen/stack-notify` are real packages; `@wwchen/stack/auth`, `/auth/better-auth`, `/auth/proxy` and `/mail` become thin re-exports for the release that introduces the packages and the one after, then are removed in a `feat!` release. Existing apps upgrade without code changes and move their imports when convenient. Cost: until removal, the re-exports are a back door around the boundary.
+- **A. New packages, old paths re-exported for a deprecation window (picked).** `@wwchen/stack-auth` and `@wwchen/stack-notify` are real packages; `@wwchen/stack/auth`, `/auth/better-auth`, `/auth/proxy` and `/mail` become thin re-exports for at least the release that introduces the packages, then are removed in a `feat!` release. Existing apps' imports are rewritten by their upgrade (see the deprecation window); the re-exports catch anything the rewrite missed. Cost: until removal, the re-exports are a back door around the boundary.
 - **B. Clean break.** The modules move and the old paths disappear in the same release; each app fixes its imports in that upgrade. Enforced from day one, at the cost of a forced migration in every app.
 - **C. `@wwchen/stack` as an umbrella that depends on everything.** Rejected: it works against taking packages à la carte.
 
@@ -119,7 +121,7 @@ type PasswordSetResult =
 - `password.has()` (false when there is no session or no password capability) and `password.set({ currentPassword?, newPassword })`, both for the signed-in caller; the user is the session's, never a caller-supplied id. `set`'s rules, which match what the existing in-app implementation does today:
   - no password yet: set outright (signing in proved who they are);
   - a password, and the current one given: changed if it matches, else `wrong_password`;
-  - a password, no current one, and the session younger than the reset window: replaced (the forgotten-password path: sign in with a magic link, then set a new one). Any session created inside the window counts, a Google sign-in included: Better Auth does not record how a session started, and a Google sign-in for an added user already proves control of that user's verified email. This is what the existing in-app implementation does (my call to keep it);
+  - a password, no current one, and the session younger than the reset window: replaced (the forgotten-password path: sign in with a magic link, then set a new one). Any session created inside the window counts, a Google sign-in included: Better Auth does not record how a session started, and a Google sign-in for an added user already proves control of that user's verified email. This is what the existing in-app implementation does (my call to keep it). The accepted risk: someone holding a session cookie stolen in its first 15 minutes can replace the password and sign the owner's other sessions out; the owner gets back in by magic link;
   - otherwise `current_password_required`;
   - a change or a reset deletes every other session of that user;
   - a length outside the configured bounds: `invalid_password`.
@@ -127,15 +129,33 @@ type PasswordSetResult =
 
 Calling these when the provider has no password capability answers `{ ok: false, code: "unavailable" }`; `set` with no session answers `unauthenticated`.
 
+Better Auth's own rate limiter runs only in its HTTP router (`onRequest` in `better-auth/dist/api/index.mjs`, 1.7.29); in-process `auth.api.*` calls skip it. So the stack's budgets are the only limit on password guesses, and a per-address budget alone lets someone rotating addresses guess one account without limit. `signInWithPassword` therefore spends two budgets: the caller's address (above) and the account, keyed on the normalised email (`passwordRateLimitPerAccountPerHour`, default 10). The account budget is spent for unknown emails too, so it says nothing about which exist. Spending someone's account budget locks only their password sign-in for the hour, never the magic link, which keeps its own budget (my call).
+
+The email is normalised (`normaliseEmail`) before sign-in; a malformed one answers `refused` like any other refusal.
+
+#### Routes not served
+
+With `emailAndPassword` on, Better Auth 1.7.29 serves `/sign-in/email`, `/sign-up/email`, `/change-password`, `/verify-password`, `/request-password-reset`, `/reset-password`, `/reset-password/:token` and `/verify-email`. Today `createAuth`'s `NOT_SERVED` lists only the first, third and fourth; the others are inert (sign-up is off, no reset mail is configured) but reachable. All of them are passed to Better Auth's `disabledPaths`, which answers 404 in its router before anything else runs, whether or not passwords are on, and `NOT_SERVED` stays as the backstop for other spellings of a path. A test lists Better Auth's routes and fails when a version adds a password route not in the list.
+
 `BetterAuthProvider.instance` stays exported during the deprecation window, marked `@deprecated`, and is removed with the re-exports. The 404 on Better Auth's HTTP password routes is unchanged.
 
 ### The deprecation window, and how existing apps cross it
 
-An existing app's `package.json` is scaffold-once, and its upgrade workflow (`template/.github/workflows/copier-update.yml`, run from the app's own copy, i.e. the previous release's) only bumps dependencies the app already declares. So the stack-owned template files (`src/proxy.ts`, `src/app/(auth)/actions.ts`, `tests/unit/proxy.test.ts` and the like) cannot import a new package in the same release that introduces it: the app would not declare it, and pnpm would refuse the import.
+Two facts shape this:
 
-- Release N (this change, a minor): the new packages are published; `@wwchen/stack/auth`, `/auth/better-auth`, `/auth/proxy` and `/mail` re-export them, each re-exported symbol marked `@deprecated` with its new path; `instance` marked `@deprecated`. The stack-owned template files keep the `@wwchen/stack/*` paths. The scaffold-once `package.json.jinja` already lists the new packages, so a new app declares them from N. `copier-update.yml` learns to add, and pin at the stack's exact version, every `@wwchen/` package the stack itself depends on, whether or not the app declares it yet.
-- Release N+1: the app's upgrade now runs N's workflow, which adds the new packages to its `package.json` at N+1's version. The stack-owned template files switch to the new packages.
-- Release N+2 (`feat!`): the re-exports and `instance` are removed.
+- An existing app's `package.json` and most files that import auth or mail are scaffold-once (`copier.yml`'s `_skip_if_exists`: `src/lib/auth.ts`, `src/lib/mail.ts`, `src/db/schema.ts`, `src/app/(auth)/sign-in/page.tsx`, `tests/**`), so `copier update` never rewrites them, and an app's own code imports the old paths too. Only `src/proxy.ts` and `src/app/(auth)/actions.ts` are stack-owned.
+- An app's upgrade workflow (`copier-update.yml`) runs weekly and jumps to the latest release, so an app can skip a release. Nothing may depend on an app having taken a particular intermediate release.
+
+So the migration runs from the new release's own template, not from the app's old workflow: `copier update` runs the template's `_tasks` from the release being moved to, after the workflow has already installed that release's stack. A new CLI command, `stack migrate-suite`, run as a task before `pnpm install`:
+
+1. adds every `@wwchen/stack-*` package the installed stack depends on to the app's `package.json`, pinned at the stack's exact version, when missing;
+2. rewrites the app's imports from the old paths to the new ones (`@wwchen/stack/auth` → `@wwchen/stack-auth`, `/auth/better-auth` → `@wwchen/stack-auth/better-auth`, `/auth/proxy` → `@wwchen/stack-auth/proxy`, `/mail` → `@wwchen/stack-notify`, `waitForMagicLink` → `waitForLink`) in every tracked `.ts`, `.tsx` and `.mts` file outside `node_modules`;
+3. changes nothing on a second run.
+
+The upgrade PR then carries the dependency and import changes, CI checks them, and a person reviews them like any other change in that PR. A person running `copier update` by hand without first upgrading the stack gets a task that stops with a message saying to upgrade `@wwchen/stack` first.
+
+- Release N (this change, a minor): the new packages are published; the template imports them directly; `stack migrate-suite` exists and runs as a task. `@wwchen/stack/auth`, `/auth/better-auth`, `/auth/proxy` and `/mail` re-export the new packages, each symbol marked `@deprecated` with its new path, as a safety net for code the rewrite missed (a dynamic import, a path built from a string); `instance` is marked `@deprecated`.
+- Release N+1 (`feat!`, or later): the re-exports and `instance` are removed. An app that skipped N gets the migration from N+1's task just the same.
 
 Every `@wwchen/` package is pinned at one exact version in an app, the same one the stack depends on, so pnpm installs one copy of each: one rate-limit store, and `instanceof DuplicateUserError` works across them.
 
@@ -147,16 +167,20 @@ One version for all three packages, as today for one: the suite is released toge
 
 - `release-please-config.json`: `packages/auth/package.json` and `packages/notify/package.json` join `extra-files`.
 - `@wwchen/stack` depends on `@wwchen/stack-auth` and `@wwchen/stack-notify` at exactly its own version (`workspace:*` in the repo, which pnpm rewrites to the exact version on publish).
-- `release.yml` publishes with `pnpm publish` (today it is `npm publish`, which would ship a literal `workspace:*`), checks every package's version against the tag, and publishes notify, then auth, then stack, so the stack never reaches npm depending on a version that is not there. A package whose version is already on npm is skipped, so re-running the workflow by tag finishes a partial publish.
-- **Owner step, once:** npm trusted publishing is configured on an existing package, so each new name needs a first publish by hand: the owner publishes a placeholder (`0.0.0`) of each from their own npm login, then adds the repository's release workflow as its trusted publisher. `docs/runbook.md` gets the steps. Release N cannot publish until this is done.
+- `release.yml` packs each package with `pnpm pack`, which rewrites `workspace:*` to the exact version, and publishes the tarball with `npm publish <tarball>`, keeping today's npm trusted-publishing path (`npm publish` on the directory would ship a literal `workspace:*`; whether `pnpm publish` supports npm's OIDC exchange is not documented). It checks every package's version against the tag, and publishes notify, then auth, then stack, so the stack never reaches npm depending on a version that is not there. A package whose version is already on npm is skipped, so re-running the workflow by tag finishes a partial publish.
+- **Owner step, once:** npm can configure a trusted publisher only on a package that already exists (it has no "pending publisher"), so each new name needs a first publish by hand: the owner publishes a placeholder (`0.0.0`, a README saying the real package follows) of each from their own npm login, then adds the repository's release workflow as its trusted publisher. A trusted-publisher configuration expires unless a publish uses it within two days, so this is done right before merging release N's release PR. `docs/runbook.md` gets the steps. Release N cannot publish until this is done.
 
 ### Template and example
 
-`package.json.jinja` lists both new packages at `{{ stack_version }}` from release N; the stack-owned files switch their imports in N+1 (above). `examples/basic` is regenerated from the template each time, and `check-example.mjs` must pass.
+`package.json.jinja` lists both new packages at `{{ stack_version }}`, and every template file imports them directly, from release N. `examples/basic` is regenerated from the template each time, and `check-example.mjs` must pass.
 
 ### Tests
 
-Each module's tests move with it into its new package (`auth.test.ts`, `better-auth*.test.ts`, `users.test.ts`, `proxy.test.ts`, `rate-limit.test.ts`, `safe-next.test.ts`, `auth-tables-types.test.ts` to auth; `mail.test.ts` to notify). New tests cover the password interface (each `set` outcome, the reset window, other sessions revoked, the separate budget, `refused` identical for the three refusals, `unavailable` without the capability), the boundary test above, and a test that every old `@wwchen/stack` path still exports what it did (the upgrade promise).
+Each module's tests move with it into its new package (`auth.test.ts`, `better-auth*.test.ts`, `users.test.ts`, `proxy.test.ts`, `rate-limit.test.ts`, `safe-next.test.ts`, `auth-tables-types.test.ts` to auth; `mail.test.ts` to notify). New tests cover the password interface (each `set` outcome, the reset window, other sessions revoked, the separate budget, `refused` identical for the three refusals, `unavailable` without the capability), the boundary test above, a test that every old `@wwchen/stack` path still exports what it did (the safety net), and `stack migrate-suite` tests: a fixture app on the old paths is migrated, typechecks, and is unchanged by a second run.
+
+## Open question
+
+Should an app on `@wwchen/stack` stop installing Better Auth when the re-exports go (N+1)? It would mean `connections`, `next/api` and the CLI take structural types instead of importing `@wwchen/stack-auth`, `@wwchen/stack-auth` becoming an optional peer of the stack, and the auth and mail variables moving out of `stackEnvSchema`'s production-required list into fragments each package exports. Without it, "pick and choose" holds for the new packages but not yet for the stack.
 
 ## Left to the builder
 
