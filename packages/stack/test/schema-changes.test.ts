@@ -12,11 +12,23 @@ import { fakeCli } from "./helpers/fake-cli.ts";
 
 const fixtureMigrations = fileURLToPath(new URL("./fixtures/drizzle", import.meta.url));
 const templateMigrations = fileURLToPath(new URL("../../../template/drizzle", import.meta.url));
-const stackVersion = (
-  JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
-    version: string;
-  }
-).version;
+const stackPackage = JSON.parse(
+  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+) as {
+  version: string;
+  stack?: { requiresDeployed?: string };
+};
+const stackVersion = stackPackage.version;
+
+/**
+ * The template's contractions, each in the release after the one that stopped using what it drops (`2026-12-03-schema-changes-design.md`). The release that adds one names that earlier release in `stack.requiresDeployed`, so an app deploys it before the drop runs.
+ */
+const TEMPLATE_CONTRACTIONS: Record<string, { statements: string[]; requiresDeployed: string }> = {
+  "0002_stack_drop_rate_limit.sql": {
+    statements: ['DROP TABLE "rate_limit" CASCADE;'],
+    requiresDeployed: "0.8.0",
+  },
+};
 
 const extra = pgTable("extra", { id: text("id").primaryKey() });
 
@@ -163,17 +175,26 @@ describe("contractStatements", () => {
 });
 
 describe("the template's migration history", () => {
-  // Apps generated from the template run these migrations while the old deployment still serves: after the first, each one only adds.
-  it("has no contract statement after the first migration", () => {
+  // Apps generated from the template run these migrations while the old deployment still serves: after the first, each one only adds, except a listed contraction.
+  it("has no contract statement after the first migration but the listed contractions", () => {
     const later = readdirSync(templateMigrations)
       .filter((file) => file.endsWith(".sql") && !file.startsWith("0000_"))
       .sort();
-    const contracts = later.flatMap((file) =>
-      contractStatements(readFileSync(join(templateMigrations, file), "utf8")).map(
-        (statement) => `${file}: ${statement}`,
-      ),
-    );
-    expect(contracts).toEqual([]);
+    for (const file of later) {
+      const contracts = contractStatements(readFileSync(join(templateMigrations, file), "utf8"));
+      expect(contracts, file).toEqual(TEMPLATE_CONTRACTIONS[file]?.statements ?? []);
+    }
+  });
+
+  // An app that skips releases takes every migration since its own at once, so the newest contraction's release stays named, whatever was added after it.
+  it("names the release to deploy first while any contraction is in the history", () => {
+    const newest = readdirSync(templateMigrations)
+      .filter((file) => file in TEMPLATE_CONTRACTIONS)
+      .sort()
+      .at(-1);
+    const required =
+      newest === undefined ? undefined : TEMPLATE_CONTRACTIONS[newest]?.requiresDeployed;
+    expect(stackPackage.stack?.requiresDeployed).toBe(required);
   });
 
   // A new app's `drizzle/` is the template's, so `stack db:check` passes on it from the start.

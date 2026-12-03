@@ -29,7 +29,7 @@ import { createUsers, normaliseEmail } from "./users.ts";
 export type BetterAuthProviderOptions = {
   // biome-ignore lint/suspicious/noExplicitAny: the app's schema type is the app's; these tables are ours.
   db: NodePgDatabase<any>;
-  /** `authTables()`, without the unused `rateLimit`. */
+  /** `authTables()`. */
   tables: AuthTables;
   /** The app's public origin, e.g. `https://app.example.com`. Cookies are `Secure` when https. */
   baseURL: string;
@@ -138,7 +138,7 @@ function createInstance(opts: BetterAuthProviderOptions) {
     secret: opts.secret,
     database: drizzleAdapter(db, {
       provider: "pg",
-      // Better Auth owns exactly these four (`rate_limit` is the stack's, unused). No app column is ever added to them.
+      // Better Auth owns exactly these four. No app column is ever added to them.
       schema: {
         [userModel]: tables.appUser,
         session: tables.session,
