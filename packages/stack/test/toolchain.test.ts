@@ -18,15 +18,20 @@ const suitePackages = readdirSync(fileURLToPath(new URL("packages/", repoRoot)))
   .map((dir) => JSON.parse(read(`packages/${dir}/package.json`)).name as string)
   .filter((name) => name.startsWith("@wwchen/stack-"))
   .sort();
+/** The upgrade, which an app runs with `pnpm dlx` and never installs. */
+const UPGRADE = "@wwchen/stack-upgrade";
+/** The suite's packages an app depends on: every one but the upgrade. */
+const appPackages = suitePackages.filter((name) => name !== UPGRADE);
 
 /** The source directories of the packages the standing source rules cover, with the prefix their files are named by. */
 const sourceRoots: [prefix: string, dir: string][] = [
   ["", "packages/stack/src/"],
   ["@auth/", "packages/auth/src/"],
   ["@infra/", "packages/infra/src/"],
+  ["@upgrade/", "packages/upgrade/src/"],
 ];
 
-/** Every package source file as [path under src/, code with comments removed]; the auth and infra packages' paths start with `@auth/` and `@infra/`. */
+/** Every package source file as [path under src/, code with comments removed]; the other packages' paths start with their prefix (`@auth/`, `@infra/`, `@upgrade/`). */
 function sourceFiles(): [string, string][] {
   return sourceRoots.flatMap(([prefix, dir]) => {
     const src = fileURLToPath(new URL(dir, repoRoot));
@@ -120,18 +125,21 @@ describe("toolchain", () => {
       r.description.includes("copier-update"),
     );
     expect([...rule.matchPackageNames].sort()).toEqual(
-      ["@wwchen/stack", ...suitePackages, ...Object.keys(stackPkg.peerDependencies)].sort(),
+      ["@wwchen/stack", ...appPackages, ...Object.keys(stackPkg.peerDependencies)].sort(),
     );
   });
 
-  // The app imports auth, infra and notify itself, so it depends on them at the stack's version; pnpm's one-day hold would stop the copier-update PR installing a release on the day it ships.
-  it("the template depends on the suite's packages at the stack's version, exempt from pnpm's release-age hold", () => {
-    expect(suitePackages).toEqual([
+  // The app imports auth, infra and notify itself, so it depends on them at the stack's version; pnpm's one-day hold would stop the copier-update PR installing a release on the day it ships, or Copier's task running that release's upgrade.
+  it("the template depends on the suite's packages at the stack's version, exempt from pnpm's release-age hold with the upgrade", () => {
+    expect(appPackages).toEqual([
       "@wwchen/stack-auth",
       "@wwchen/stack-infra",
       "@wwchen/stack-notify",
     ]);
-    for (const name of suitePackages) {
+    expect(suitePackages).toContain(UPGRADE);
+    expect(templatePkg.dependencies[UPGRADE]).toBeUndefined();
+    expect(templatePkg.devDependencies[UPGRADE]).toBeUndefined();
+    for (const name of appPackages) {
       expect(templatePkg.dependencies[name], name).toBe(templatePkg.dependencies["@wwchen/stack"]);
     }
     const workspace = read(
@@ -215,9 +223,10 @@ describe("toolchain", () => {
   });
 
   // Standing rules from the spec: the package reads the environment only in src/env/ (and the CLI entry, which passes it in), and ships no server-action module.
-  it("package source touches process.env only in src/env/ and the CLI entry", () => {
+  it("package source touches process.env only in src/env/ and the CLI entries", () => {
     for (const [file, code] of sourceFiles()) {
-      if (file.startsWith("env/") || file === "cli/index.ts") continue;
+      if (file.startsWith("env/") || file === "cli/index.ts" || file === "@upgrade/index.ts")
+        continue;
       expect(code, file).not.toMatch(/\bprocess\.env\b/);
     }
   });

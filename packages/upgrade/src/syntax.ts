@@ -1,0 +1,317 @@
+// The syntax-tree helpers every edit shares. A change is a text splice at a node's position, so the file's formatting outside the edited node stays as it is.
+import type * as TS from "typescript";
+
+export type Ts = typeof TS;
+
+/** Text `[start, end)` becomes `text`. */
+export type Edit = { start: number; end: number; text: string };
+
+/** Something to do by hand, found at `pos` in a file's text: `say` words it once the line is known, counted in the file as the upgrade leaves it. */
+export type Todo = { pos: number; say(line: number): string };
+
+/** What one edit makes of a file: the splices, and what it leaves to do by hand. */
+export type FileChange = { edits: Edit[]; todos: Todo[] };
+
+export const NO_CHANGE: FileChange = { edits: [], todos: [] };
+
+export function parse(ts: Ts, path: string, text: string): TS.SourceFile {
+  const kind = path.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  return ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, kind);
+}
+
+/** The first syntax error in a parsed file, worded; undefined when it parses. The parser keeps them on the source file. */
+export function syntaxError(
+  ts: Ts,
+  sf: TS.SourceFile,
+): { pos: number; message: string } | undefined {
+  const [first] = (sf as { parseDiagnostics?: TS.DiagnosticWithLocation[] }).parseDiagnostics ?? [];
+  return (
+    first && { pos: first.start, message: ts.flattenDiagnosticMessageText(first.messageText, " ") }
+  );
+}
+
+/** Whether a file holds a merge conflict's `<<<<<<<` marker, which no edit parses past. */
+export const hasConflictMarkers = (text: string) => /^<{7}(?: |$)/m.test(text);
+
+/** Applies every edit, last first. Of two edits at one position, the wider goes first, so a text inserted where another is removed survives. */
+export function applyEdits(text: string, edits: Edit[]): string {
+  let out = text;
+  for (const edit of [...edits].sort((a, b) => b.start - a.start || b.end - a.end)) {
+    out = out.slice(0, edit.start) + edit.text + out.slice(edit.end);
+  }
+  return out;
+}
+
+/** Where a position of the text lands once `edits` are applied; a position inside a replaced range lands at its start. */
+export function mapPos(edits: Edit[], pos: number): number {
+  let shift = 0;
+  for (const edit of edits) {
+    if (edit.end <= pos) shift += edit.text.length - (edit.end - edit.start);
+    else if (edit.start < pos) shift += edit.start - pos;
+  }
+  return pos + shift;
+}
+
+/** The 1-based line of a position. */
+export const lineOf = (text: string, pos: number) => text.slice(0, pos).split("\n").length;
+
+export function hasIdentifier(ts: Ts, sf: TS.SourceFile, names: ReadonlySet<string>): boolean {
+  const visit = (node: TS.Node): boolean =>
+    (ts.isIdentifier(node) && names.has(node.text)) || (ts.forEachChild(node, visit) ?? false);
+  return visit(sf);
+}
+
+/** The static import declarations of `module`. */
+export const importsOf = (ts: Ts, sf: TS.SourceFile, module: string): TS.ImportDeclaration[] =>
+  sf.statements.filter(
+    (s): s is TS.ImportDeclaration =>
+      ts.isImportDeclaration(s) &&
+      ts.isStringLiteral(s.moduleSpecifier) &&
+      s.moduleSpecifier.text === module,
+  );
+
+/** The names a file binds `module`'s export `name` to (`import { name as local }`), and its namespace imports of `module` (`import * as ns`). */
+export function bindingsOf(
+  ts: Ts,
+  sf: TS.SourceFile,
+  module: string,
+  name: string,
+): { locals: Set<string>; namespaces: Set<string> } {
+  const locals = new Set<string>();
+  const namespaces = new Set<string>();
+  for (const decl of importsOf(ts, sf, module)) {
+    const bindings = decl.importClause?.namedBindings;
+    if (!bindings) continue;
+    if (ts.isNamespaceImport(bindings)) namespaces.add(bindings.name.text);
+    else {
+      for (const el of bindings.elements) {
+        if ((el.propertyName ?? el.name).text === name) locals.add(el.name.text);
+      }
+    }
+  }
+  return { locals, namespaces };
+}
+
+/** Whether a call's callee is one of the bindings: `name(…)` or `ns.name(…)`. */
+export function calls(
+  ts: Ts,
+  call: TS.CallExpression,
+  name: string,
+  bindings: { locals: Set<string>; namespaces: Set<string> },
+): boolean {
+  const callee = call.expression;
+  if (ts.isIdentifier(callee)) return bindings.locals.has(callee.text);
+  return (
+    ts.isPropertyAccessExpression(callee) &&
+    ts.isIdentifier(callee.expression) &&
+    bindings.namespaces.has(callee.expression.text) &&
+    callee.name.text === name
+  );
+}
+
+/** A property's name, when it is an identifier or a string. */
+export function propertyName(ts: Ts, prop: TS.ObjectLiteralElementLike): string | undefined {
+  if (!ts.isPropertyAssignment(prop) && !ts.isShorthandPropertyAssignment(prop)) return undefined;
+  return ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name) ? prop.name.text : undefined;
+}
+
+/** An object literal's property by name. */
+export const findProperty = (ts: Ts, obj: TS.ObjectLiteralExpression, name: string) =>
+  obj.properties.find((p) => propertyName(ts, p) === name);
+
+/** A property's value as written: its initializer, or the name of a shorthand property. */
+export function valueText(ts: Ts, sf: TS.SourceFile, prop: TS.ObjectLiteralElementLike): string {
+  if (ts.isShorthandPropertyAssignment(prop)) return prop.name.getText(sf);
+  return ts.isPropertyAssignment(prop) ? prop.initializer.getText(sf) : prop.getText(sf);
+}
+
+/** A property's value, unwrapped from `as` and `satisfies`. */
+export function propertyValue(
+  ts: Ts,
+  prop: TS.ObjectLiteralElementLike,
+): TS.Expression | undefined {
+  if (!ts.isPropertyAssignment(prop)) return undefined;
+  let value = prop.initializer;
+  while (ts.isAsExpression(value) || ts.isSatisfiesExpression(value)) value = value.expression;
+  return value;
+}
+
+/** The expression's text, parenthesized when a member access on it would bind wrong (`a ?? b` becomes `(a ?? b)`). */
+export function memberBase(ts: Ts, sf: TS.SourceFile, expr: TS.Expression): string {
+  const text = expr.getText(sf);
+  const plain =
+    ts.isIdentifier(expr) ||
+    ts.isPropertyAccessExpression(expr) ||
+    ts.isElementAccessExpression(expr) ||
+    ts.isCallExpression(expr) ||
+    ts.isParenthesizedExpression(expr) ||
+    expr.kind === ts.SyntaxKind.ThisKeyword;
+  return plain ? text : `(${text})`;
+}
+
+const lineStart = (text: string, pos: number) => text.lastIndexOf("\n", pos - 1) + 1;
+
+/** The position just past the end of `pos`'s line, its newline included. */
+function nextLine(text: string, pos: number): number {
+  const at = text.indexOf("\n", pos);
+  return at === -1 ? text.length : at + 1;
+}
+
+/** The position just past a comma that follows `pos` (whitespace between), or undefined. */
+function commaAfter(text: string, pos: number): number | undefined {
+  const at = pos + (/^\s*/.exec(text.slice(pos))?.[0].length ?? 0);
+  return text[at] === "," ? at + 1 : undefined;
+}
+
+type Container = TS.ObjectLiteralExpression | TS.ArrayLiteralExpression;
+const elementsOf = (ts: Ts, c: Container): readonly TS.Node[] =>
+  ts.isObjectLiteralExpression(c) ? c.properties : c.elements;
+
+/**
+ * Rewrites an object or array literal's elements as splices: `map` gives each element's new text (null removes it; its own text keeps it), `prepend` and `append` add elements at either end. A literal on one line is rewritten as one line; one with each element and the closing bracket starting a line of its own keeps that layout, new elements taking the first element's indent. Undefined for any other layout, which the caller leaves for a person.
+ */
+export function rewriteElements(
+  ts: Ts,
+  sf: TS.SourceFile,
+  container: Container,
+  opts: { map?: (el: TS.Node) => string | null; prepend?: string[]; append?: string[] },
+): Edit[] | undefined {
+  const text = sf.text;
+  const elements = elementsOf(ts, container);
+  const own = (el: TS.Node) => el.getText(sf);
+  const mapped = elements.map((el) => (opts.map ? opts.map(el) : own(el)));
+  const prepend = opts.prepend ?? [];
+  const append = opts.append ?? [];
+  const open = container.getStart(sf);
+  const close = container.end - 1;
+  const [open_, close_] = ts.isObjectLiteralExpression(container) ? ["{", "}"] : ["[", "]"];
+  const items = [...prepend, ...mapped.filter((t): t is string => t !== null), ...append];
+  const unchanged =
+    prepend.length + append.length === 0 &&
+    mapped.every((t, i) => t === own(elements[i] as TS.Node));
+  if (unchanged) return [];
+
+  const first = elements[0];
+  const last = elements.at(-1);
+  if (!first || !last) {
+    const inner = items.join(", ");
+    const body = ts.isObjectLiteralExpression(container) ? ` ${inner} ` : inner;
+    return [{ start: open, end: container.end, text: `${open_}${body}${close_}` }];
+  }
+  if (!text.slice(open, container.end).includes("\n")) {
+    if (items.length === 0) return [{ start: open, end: container.end, text: `${open_}${close_}` }];
+    return [{ start: first.getStart(sf), end: last.end, text: items.join(", ") }];
+  }
+
+  const startsLine = (pos: number) => text.slice(lineStart(text, pos), pos).trim() === "";
+  if (!elements.every((el) => startsLine(el.getStart(sf))) || !startsLine(close)) return undefined;
+  const firstStart = first.getStart(sf);
+  const indent = text.slice(lineStart(text, firstStart), firstStart);
+  const trailing = commaAfter(text, last.end) !== undefined;
+  const edits: Edit[] = [];
+  elements.forEach((el, i) => {
+    const to = mapped[i];
+    if (to === null) {
+      const start = el.getStart(sf);
+      edits.push({
+        start: lineStart(text, start),
+        end: nextLine(text, commaAfter(text, el.end) ?? el.end),
+        text: "",
+      });
+    } else if (to !== own(el)) {
+      edits.push({ start: el.getStart(sf), end: el.end, text: to });
+    }
+  });
+  if (prepend.length > 0) {
+    const at = nextLine(text, open);
+    edits.push({ start: at, end: at, text: prepend.map((t) => `${indent}${t},\n`).join("") });
+  }
+  if (append.length > 0) {
+    if (!trailing && mapped.at(-1) !== null)
+      edits.push({ start: last.end, end: last.end, text: "," });
+    const at = lineStart(text, close);
+    const lines = append.map(
+      (t, i) => `${indent}${t}${trailing || i < append.length - 1 ? "," : ""}\n`,
+    );
+    edits.push({ start: at, end: at, text: lines.join("") });
+  }
+  return edits;
+}
+
+/**
+ * An import or export declaration of one module as one edit: the `picked` names go to `pickedTo` and the rest to `restTo`, in two declarations when it names both. A side-effect import goes to `restTo`; `export *` re-exports the picked names by name from `pickedTo` and the rest from `restTo`. `"whole"` for a namespace import or export, which names nothing.
+ */
+export function splitDeclaration(
+  ts: Ts,
+  sf: TS.SourceFile,
+  decl: TS.ImportDeclaration | TS.ExportDeclaration,
+  picked: ReadonlySet<string>,
+  pickedTo: string,
+  restTo: string,
+): Edit | "whole" {
+  const literal = decl.moduleSpecifier as TS.StringLiteral;
+  const start = decl.getStart(sf);
+  const original = sf.text.slice(start, decl.end);
+  const at = (node: TS.Node) => node.getStart(sf) - start;
+  const specifier = (to: string): Edit => ({
+    start: at(literal) + 1,
+    end: literal.end - start - 1,
+    text: to,
+  });
+  const indent = sf.text.slice(sf.text.lastIndexOf("\n", start - 1) + 1, start);
+  const whole = (to: string): Edit => ({
+    start,
+    end: decl.end,
+    text: applyEdits(original, [specifier(to)]),
+  });
+
+  let named: TS.NamedImports | TS.NamedExports | undefined;
+  let defaultName: TS.Identifier | undefined;
+  if (ts.isImportDeclaration(decl)) {
+    const clause = decl.importClause;
+    if (!clause) return whole(restTo);
+    if (clause.namedBindings && ts.isNamespaceImport(clause.namedBindings)) return "whole";
+    named = clause.namedBindings;
+    defaultName = clause.name;
+  } else if (!decl.exportClause) {
+    // `export *` re-exports every name the module did: the picked ones from their new home, the rest from the other.
+    const names = [...picked].sort().join(", ");
+    const byName = applyEdits(original, [
+      {
+        start: 0,
+        end: at(literal),
+        text: `export ${decl.isTypeOnly ? "type " : ""}{ ${names} } from `,
+      },
+      specifier(pickedTo),
+    ]);
+    return {
+      start,
+      end: decl.end,
+      text: `${byName}\n${indent}${applyEdits(original, [specifier(restTo)])}`,
+    };
+  } else if (ts.isNamespaceExport(decl.exportClause)) {
+    return "whole";
+  } else {
+    named = decl.exportClause;
+  }
+
+  const elements: (TS.ImportSpecifier | TS.ExportSpecifier)[] = [...(named?.elements ?? [])];
+  const moving = elements.filter((e) => picked.has((e.propertyName ?? e.name).text));
+  const rest = elements.filter((e) => !moving.includes(e));
+  if (moving.length === 0) return whole(restTo);
+  if (!named || (rest.length === 0 && !defaultName)) return whole(pickedTo);
+  // The names between the braces, first to last.
+  const names = {
+    start: at(elements[0] as TS.Node),
+    end: (elements.at(-1) as TS.Node).end - start,
+  };
+  const list = (nodes: TS.Node[]) => nodes.map((e) => e.getText(sf)).join(", ");
+  const pickedPart = applyEdits(original, [
+    // `import x, { picked }` keeps the default import with the rest.
+    ...(defaultName ? [{ start: at(defaultName), end: at(named), text: "" }] : []),
+    { ...names, text: list(moving) },
+    specifier(pickedTo),
+  ]);
+  const restPart = applyEdits(original, [{ ...names, text: list(rest) }, specifier(restTo)]);
+  return { start, end: decl.end, text: `${pickedPart}\n${indent}${restPart}` };
+}

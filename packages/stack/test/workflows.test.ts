@@ -394,7 +394,7 @@ describe("workflows", () => {
       });
     });
 
-    it("adds none of the suite's packages to an app without them: migrate-suite does", () => {
+    it("adds none of the suite's packages to an app without them: stack-upgrade does", () => {
       expect(bump({ "@wwchen/stack": "0.6.3" })).toEqual({ "@wwchen/stack": "0.9.0" });
     });
   });
@@ -405,6 +405,19 @@ describe("workflows", () => {
     expect(open).toMatch(/WANTED: \$\{\{ steps\.release\.outputs\.wanted \}\}/);
     expect(open).toContain("requires it deployed first");
     expect(open).toContain("follows on the next run");
+  });
+
+  it("copier-update lists in the PR what stack-upgrade leaves to change by hand", () => {
+    const text = read("template/.github/workflows/copier-update.yml");
+    const file = String.raw`\$\{\{ runner\.temp \}\}/stack-upgrade-todo\.txt`;
+    const update = text.slice(text.indexOf("- name: Update from the template"));
+    expect(update.slice(0, update.indexOf("copier update"))).toMatch(
+      new RegExp(`STACK_UPGRADE_TODO_FILE: ${file}`),
+    );
+    const open = text.slice(text.indexOf("- name: Open the PR"));
+    expect(open).toMatch(new RegExp(`TODO_FILE: ${file}`));
+    const body = open.slice(open.indexOf('if [ -s "$TODO_FILE" ]'), open.indexOf("gh pr create"));
+    expect(body).toContain('"$TODO_FILE"');
   });
 
   it("copier-update flags Copier conflicts: a draft PR and a failed run", () => {

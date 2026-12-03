@@ -35,7 +35,6 @@ export function builtinPackage(cli: Cli): StackPackage {
       "db:check": command(async () => (await import("./db.ts")).dbCheck),
       "db:generate": command(async () => (await import("./db.ts")).dbGenerate),
       "db:upgrade": command(async () => (await import("./db.ts")).dbUpgrade),
-      "migrate-suite": command(async () => (await import("./migrate-suite.ts")).migrateSuite),
     },
     // A composed hosting package's `stack vercel-build` and `stack doctor` run these; each loads the database's module only when it runs.
     buildSteps: [

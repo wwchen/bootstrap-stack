@@ -43,12 +43,12 @@ const git = (cwd: string, ...args: string[]) =>
   spawnSync("git", args, { cwd, encoding: "utf8" }).stdout.trim();
 
 describe("Copier's tasks", () => {
-  // After the install: move the app onto the suite's packages, generate any stack table's migration, then refresh the marked blocks.
-  it("run in order: git init, install, migrate-suite, db:upgrade, sync-blocks", () => {
+  // After the install: move the app onto this release, generate any stack table's migration, then refresh the marked blocks.
+  it("run in order: git init, install, stack-upgrade, db:upgrade, sync-blocks", () => {
     expect(tasks).toEqual([
       gitInitTask,
       "pnpm install",
-      "pnpm exec stack migrate-suite --expect {{ stack_version }}",
+      "pnpm dlx @wwchen/stack-upgrade@{{ stack_version }}",
       "pnpm exec stack db:upgrade",
       "pnpm exec stack sync-blocks",
     ]);

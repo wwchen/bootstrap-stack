@@ -10,8 +10,9 @@ A shared stack for small apps: Next.js 16, Neon Postgres, Better Auth (magic lin
   | `@wwchen/stack-auth` | sessions and invite-only sign-in: `createAuth`, the Better Auth provider and its tables, the `proxy.ts` helpers |
   | `@wwchen/stack-notify` | sending mail: Resend in production, a sink file everywhere else |
   | `@wwchen/stack-infra` | hosting on Vercel: `stack vercel-build` (each composed package's build steps, then `next build`) and `stack doctor` (a read-only audit of the Vercel project, with each composed package's checks) |
+  | `@wwchen/stack-upgrade` | moves an app onto a release: run with `pnpm dlx` by Copier's task on `copier update`, never installed in the app |
 
-  The old paths `@wwchen/stack/auth`, `/auth/better-auth`, `/auth/proxy` and `/mail` are gone; `stack migrate-suite` moves an app off them (`docs/upgrading.md`).
+  The old paths `@wwchen/stack/auth`, `/auth/better-auth`, `/auth/proxy` and `/mail` are gone; `@wwchen/stack-upgrade` moves an app off them (`docs/upgrading.md`).
 - **A Copier template** (`template/`, with `copier.yml` at the repository root): a new app, ready to deploy, with a Storybook (built in CI, and deployable as a second Vercel project), plus the CI, Renovate and `copier update` workflows that keep it current.
 
 `examples/basic` is the template rendered: never committed, rendered fresh by this repository's CI and by `pnpm example`, then built and tested, so the template cannot drift from a working app.

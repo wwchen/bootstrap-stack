@@ -4,7 +4,7 @@
 #   1. sets @wwchen/stack and the suite's other @wwchen/stack-* packages in package.json to that exact version, and the stack's peers (next, react, drizzle-orm, the lew-ds packages) to the exact versions it names;
 #   2. points .github/workflows/ci.yml at the matching `app-ci.yml@vX.Y.Z`;
 #   3. `pnpm install`;
-#   4. `copier update --vcs-ref vX.Y.Z` (the template files of that release, then its tasks: `stack migrate-suite` and `stack db:upgrade`, which generates any stack table's migration);
+#   4. `copier update --vcs-ref vX.Y.Z` (the template files of that release, then its tasks: `pnpm dlx @wwchen/stack-upgrade`, which moves the app onto that release and lists in the PR whatever it leaves to change by hand, and `stack db:upgrade`, which generates any stack table's migration);
 #   5. `stack sync-blocks`, then commits and opens `stack/vX.Y.Z`.
 # Renovate leaves the stack's packages, its peers and this file alone, so CI on the PR sees package, workflow and template at one version. A PR with Copier conflicts (`.rej` files or conflict markers) is opened as a draft (an open one goes back to draft) and this run fails, so a person resolves it. A re-run never overwrites a person's commits on the branch.
 #
@@ -115,6 +115,8 @@ jobs:
       - name: Update from the template
         env:
           VERSION: ${{ steps.release.outputs.version }}
+          # Copier's stack-upgrade task also writes what it leaves to change by hand here, for the PR.
+          STACK_UPGRADE_TODO_FILE: ${{ runner.temp }}/stack-upgrade-todo.txt
         run: |
           copier update --trust --defaults --vcs-ref "v${VERSION}" --data "stack_version=${VERSION}"
           pnpm exec stack sync-blocks
@@ -124,6 +126,7 @@ jobs:
           GH_TOKEN: ${{ secrets.STACK_BOT_TOKEN }}
           VERSION: ${{ steps.release.outputs.version }}
           WANTED: ${{ steps.release.outputs.wanted }}
+          TODO_FILE: ${{ runner.temp }}/stack-upgrade-todo.txt
         run: |
           # The app's git hooks (husky, lefthook) are its own code: never run them with the token in the env, or with the token URL as pre-push's argument. Every git call here skips them.
           git() { command git -c core.hooksPath=/dev/null "$@"; }
@@ -168,6 +171,13 @@ jobs:
             body="${body}
 
           This upgrade stops at ${VERSION} because ${WANTED} requires it deployed first. Merge and deploy this PR; ${WANTED} follows on the next run."
+          fi
+          if [ -s "$TODO_FILE" ]; then
+            body="${body}
+
+          **stack-upgrade left these to change by hand:**
+
+          $(sed '/^ /!s/^/- /' "$TODO_FILE")"
           fi
           create=(--title "chore: @wwchen/stack v${VERSION}")
           if [ -n "$conflicts" ]; then

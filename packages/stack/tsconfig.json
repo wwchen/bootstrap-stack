@@ -17,5 +17,5 @@
     "types": ["node"]
   },
   "include": ["src", "test", "vitest.config.ts"],
-  "exclude": ["node_modules", "dist", "test/fixtures/consumer", "test/fixtures/migrate-suite"]
+  "exclude": ["node_modules", "dist", "test/fixtures/consumer"]
 }

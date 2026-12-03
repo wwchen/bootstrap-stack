@@ -1,0 +1,19 @@
+# @wwchen/stack-upgrade
+
+Moves an app on `@wwchen/stack` onto a release. Its version is the stack's: `@wwchen/stack-upgrade@X` moves an app onto stack `X`. Copier's task runs it on `copier update`, after the install; by hand, in the app's root:
+
+```sh
+pnpm dlx @wwchen/stack-upgrade@<version>
+```
+
+It is never installed in the app, and it depends on no `@wwchen/stack*` package: it reads the stack's version from the app's `node_modules/@wwchen/stack/package.json` and refuses (exit 1) unless that is its own version.
+
+What it does, each step a no-op on an app already moved:
+
+- Adds `@wwchen/stack-auth`, `@wwchen/stack-infra` and `@wwchen/stack-notify` to `dependencies`, at the stack's spec, and exempts them and the upgrade itself from pnpm's release-age hold in `pnpm-workspace.yaml`.
+- Moves imports off the paths the suite's packages took over.
+- Writes `stack.config.ts` when the app has none, composing `infra()`, `notify()` and auth's commands.
+- Moves `env.ts` onto the packages' env fragments, `apiHandler` onto a gate, `healthRoute` onto `databaseCheck`, gives Vitest auth's test secret, and imports `safeNext` and `clientIp` from `@wwchen/stack/http`.
+- Formats the files it wrote with the app's Biome, then installs, so the next `stack` command can load `stack.config.ts`.
+
+Every edit reads the TypeScript syntax tree and is worked out before any file is written. A shape it cannot rewrite is printed as `<file>:<line>: <what to change by hand>` and left as it is, with exit 0; a file with merge-conflict markers is listed and left. With `STACK_UPGRADE_TODO_FILE` set, those lines are also written to that file, which the copier-update workflow lists in its pull request.
