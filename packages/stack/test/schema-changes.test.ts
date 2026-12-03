@@ -119,6 +119,46 @@ describe("contractStatements", () => {
     );
     expect(contractStatements(sql)).toEqual([]);
   });
+
+  it("flags tightening an existing column", () => {
+    const setNotNull = 'ALTER TABLE "t" ALTER COLUMN "c" SET NOT NULL;';
+    const setType = 'ALTER TABLE "t" ALTER COLUMN "c" SET DATA TYPE integer;';
+    expect(contractStatements(migration(setNotNull, setType))).toEqual([setNotNull, setType]);
+  });
+
+  it("flags a constraint or unique index on a table created earlier", () => {
+    const fk =
+      'ALTER TABLE "note" ADD CONSTRAINT "note_user_id_app_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."app_user"("id") ON DELETE cascade ON UPDATE no action;';
+    const unique = 'ALTER TABLE "public"."note" ADD CONSTRAINT "note_body_unique" UNIQUE("body");';
+    const check = 'ALTER TABLE "note" ADD CONSTRAINT "note_body_check" CHECK (length("body") > 0);';
+    const uniqueIndex = 'CREATE UNIQUE INDEX "note_body_idx" ON "note" USING btree ("body");';
+    expect(contractStatements(migration(fk, unique, check, uniqueIndex))).toEqual([
+      fk,
+      unique,
+      check,
+      uniqueIndex,
+    ]);
+  });
+
+  it("passes a new table's constraints and unique indexes, as drizzle-kit emits them", () => {
+    const sql = migration(
+      'CREATE TABLE "note" (\n\t"id" text PRIMARY KEY NOT NULL,\n\t"user_id" uuid NOT NULL,\n\t"body" text NOT NULL\n);',
+      'ALTER TABLE "note" ADD CONSTRAINT "note_user_id_app_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."app_user"("id") ON DELETE cascade ON UPDATE no action;',
+      'ALTER TABLE "public"."note" ADD CONSTRAINT "note_body_check" CHECK (length("body") > 0);',
+      'CREATE UNIQUE INDEX "note_body_idx" ON "note" USING btree ("body");',
+    );
+    expect(contractStatements(sql)).toEqual([]);
+  });
+
+  it("passes every migration drizzle-kit generated for the fixture schema", () => {
+    const files = readdirSync(fixtureMigrations).filter((file) => file.endsWith(".sql"));
+    expect(files.length).toBeGreaterThan(0);
+    for (const file of files) {
+      expect(contractStatements(readFileSync(join(fixtureMigrations, file), "utf8")), file).toEqual(
+        [],
+      );
+    }
+  });
 });
 
 describe("the template's migration history", () => {
