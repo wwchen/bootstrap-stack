@@ -186,6 +186,35 @@ describe("stack doctor", () => {
     expect(await doctor(error)).toBe(1);
   });
 
+  it("names a check that throws with its package, counts it failed, and runs the rest", async () => {
+    async function brokenCheck(): Promise<never> {
+      throw new Error("the API answered nonsense");
+    }
+    const t = withVercel({ name: "app", framework: "nextjs" }, someVars(), {
+      packages: [
+        { name: "@scope/one", doctorChecks: [brokenCheck] },
+        {
+          name: "@scope/two",
+          doctorChecks: [
+            async () => [{ severity: "warning", message: "a warning" }],
+            async () => {
+              throw "not an Error";
+            },
+          ],
+        },
+      ],
+    });
+    expect(await doctor(t)).toBe(1);
+    expect(t.err).toEqual([
+      "[doctor] @scope/one: brokenCheck: the API answered nonsense",
+      "[doctor] @scope/two: check 2: not an Error",
+    ]);
+    expect(t.out.slice(1)).toEqual([
+      "warning a warning",
+      "[doctor] 0 errors, 1 warning, 2 checks failed: fix what failed and the errors before the next deploy.",
+    ]);
+  });
+
   it("hands every package's checks the variables' metadata, never a value", async () => {
     const seen: DoctorFacts[] = [];
     const t = withVercel({ name: "app", framework: "nextjs" }, someVars(), {

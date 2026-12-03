@@ -1,4 +1,4 @@
-import type { Command, StackPackage } from "../stack/contracts.ts";
+import type { Command, DoctorCheck, StackPackage } from "../stack/contracts.ts";
 import type { Cli } from "./context.ts";
 
 /** A built-in command: the full `Cli` and the arguments, to the exit code. */
@@ -6,6 +6,10 @@ type Builtin = (cli: Cli, args: string[]) => Promise<number>;
 
 /** A block file shipped in the package's `blocks/`, beside `src/` and `dist/`, so one relative path serves both and an installed package. */
 const block = (name: string) => new URL(`../../blocks/${name}`, import.meta.url);
+
+/** The database's and the core's variables, checked by `stack doctor`; named, so a failure names it. */
+const databaseChecks: DoctorCheck = async (facts) =>
+  (await import("../db/doctor.ts")).databaseChecks(facts);
 
 /**
  * The core's own commands, build step, doctor checks and blocks, as the package the host always runs first. Each loader imports its command's module when that command runs. A command that needs the full `Cli` closes over it (its `sql`, `startLocalDatabase` and `username` are the built-in commands' own, not the context's); `sync-blocks` takes the context, whose `packages` it writes the blocks of.
@@ -43,7 +47,7 @@ export function builtinPackage(cli: Cli): StackPackage {
         run: async (ctx) => (await import("../db/doctor.ts")).migrateStep.run(ctx),
       },
     ],
-    doctorChecks: [async (facts) => (await import("../db/doctor.ts")).databaseChecks(facts)],
+    doctorChecks: [databaseChecks],
     blocks: [
       { file: "AGENTS.md", source: block("AGENTS.md") },
       { file: "CLAUDE.md", source: block("CLAUDE.md") },
