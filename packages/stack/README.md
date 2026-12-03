@@ -13,7 +13,7 @@ Requires Node 24. The peer dependencies are exact pins: `next`, `react`, `react-
 | `@wwchen/stack/db/testing`, `/db/testing/isolate` | test databases: PGlite by default, a real Postgres when `TEST_DATABASE_URL` is set |
 | `@wwchen/stack/mail` | Resend through one `fetch`; development writes links to a sink file |
 | `@wwchen/stack/auth` | `createAuth`: sessions, sign-in and sign-out, the hourly sign-in limit, safe redirect targets |
-| `@wwchen/stack/auth/better-auth` | the Better Auth provider (magic link, optional Google for existing users, opt-in `emailAndPassword` reached in-process through `provider.instance`) |
+| `@wwchen/stack/auth/better-auth` | the Better Auth provider (magic link, optional Google for existing users, opt-in `emailAndPassword` reached through `createAuth`'s `signInWithPassword` and `password`) |
 | `@wwchen/stack/auth/proxy` | the `proxy.ts` helpers and `proxyMatcher` |
 | `@wwchen/stack/next` | `withStack(appConfig)` for `next.config.ts`, `apiHandler` and `readJson`, `cronRoute` (answers 500 when the job returns `alerting: true`) and `healthRoute` |
 | `@wwchen/stack/connections` | connected accounts (not sign-in): `connectionTable`, `createConnections` (start and callback route handlers, `token`, `list`, `connected`, `disconnect`), the `ConnectionProvider` type each app implements for its own services, AES-256-GCM token encryption under `TOKEN_ENCRYPTION_KEY` |

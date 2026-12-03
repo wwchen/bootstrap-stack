@@ -6,8 +6,8 @@ Peers: `next` and `drizzle-orm`, at the exact versions in this package's `packag
 
 | Import | What it gives you |
 | --- | --- |
-| `@wwchen/stack-auth` | `createAuth`: sessions, sign-in and sign-out, the hourly sign-in limit, `safeNext`, `rateLimit`, `clientIp` |
-| `@wwchen/stack-auth/better-auth` | `betterAuthProvider` (magic link, optional Google for existing users, opt-in `emailAndPassword` reached in-process through `provider.instance`), `authTables`, the user-management errors |
+| `@wwchen/stack-auth` | `createAuth`: sessions, sign-in and sign-out, password sign-in and changes (`signInWithPassword`, `password.has`, `password.set`), the hourly sign-in limits, `safeNext`, `rateLimit`, `clientIp` |
+| `@wwchen/stack-auth/better-auth` | `betterAuthProvider` (magic link, optional Google for existing users, opt-in `emailAndPassword` reached through `createAuth`'s `signInWithPassword` and `password`), `authTables`, the user-management errors |
 | `@wwchen/stack-auth/proxy` | `sessionProxy` and `proxyMatcher` for the app's `src/proxy.ts` |
 
 `@wwchen/stack/auth`, `/auth/better-auth` and `/auth/proxy` re-export this package.

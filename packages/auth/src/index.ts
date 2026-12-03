@@ -1,8 +1,9 @@
 import { headers as requestHeaders } from "next/headers.js";
+import { normaliseEmail } from "./email.ts";
 import { clientIp } from "./http/client-ip.ts";
 import { memoryRateLimitStore, rateLimitedResponse } from "./limits.ts";
 import { safeNext } from "./safe-next.ts";
-import type { AuthProvider, AuthResult, Session } from "./types.ts";
+import type { AuthProvider, AuthResult, PasswordSetResult, Session } from "./types.ts";
 
 /**
  * The app's one auth object: `export const auth = createAuth({ provider })` in `src/lib/auth.ts`, and every session read, sign-in and sign-out goes through it. Which provider runs sign-in is invisible past this point.
@@ -16,6 +17,12 @@ export type CreateAuthOptions = {
    * Sign-in requests allowed per client address per hour (default 10). Spent by every magic-link request and Google start, whatever the address typed. `Infinity` turns the limit off.
    */
   rateLimitPerHour?: number;
+  /** Password sign-ins allowed per client address per hour (default `rateLimitPerHour`). */
+  passwordRateLimitPerHour?: number;
+  /** Password sign-ins allowed per account (the normalised email, known or not) per hour, from any address (default 10). */
+  passwordRateLimitPerAccountPerHour?: number;
+  /** How long after a sign-in, by any method, `password.set` needs no current password (default 900). */
+  passwordResetWindowSeconds?: number;
   /** Proxies in front of the app that append to `X-Forwarded-For` (default 0, as on Vercel). */
   trustedProxyHops?: number;
 };
@@ -37,6 +44,19 @@ export type StackAuth = {
   requestMagicLink(input: { email: string; next?: string }): Promise<AuthResult>;
   /** Starts Google sign-in; `redirect` is Google's URL, for the action to `redirect()` to. */
   startGoogleSignIn(next?: string): Promise<AuthResult>;
+  /**
+   * Signs in with a password and sets the session cookie. `refused` alike for a wrong password, an unknown email or a user with no password. Every attempt spends the caller's budget and the account's, before the password is checked; `unavailable` when the provider keeps no passwords.
+   */
+  signInWithPassword(input: { email: string; password: string }): Promise<AuthResult>;
+  /** The session user's password. */
+  password: {
+    /** Whether the session's user has a password; false with no session, or no passwords. */
+    has(): Promise<boolean>;
+    /**
+     * Sets the session user's password: `set` when they have none; with `currentPassword`, `changed` or `wrong_password`; without, `reset` inside the reset window after a sign-in, else `current_password_required`. A change or reset signs out every other session of the user.
+     */
+    set(input: { currentPassword?: string; newPassword: string }): Promise<PasswordSetResult>;
+  };
   /** Ends the session and clears its cookie. A failure is logged and swallowed. */
   signOut(): Promise<void>;
   /** For `app/api/auth/[...all]/route.ts`: `export const GET = auth.handler, POST = auth.handler`. */
@@ -61,7 +81,12 @@ const HOUR_MS = 60 * 60 * 1000;
 const SIGN_IN_BUDGET_PATH = "/api/auth/sign-in/magic-link";
 
 /**
- * Better Auth's password routes. Passwords are off unless an app opts in with `betterAuthProvider({ emailAndPassword })`; it then calls `provider.instance.api.signInEmail / changePassword / verifyPassword` in-process from its own server action, with a budget of its own. Served here too, each would be a second door with its own budget, multiplying the guesses an attacker gets. Answered 404 whether or not the option is on (off, Better Auth refuses them anyway).
+ * The per-address bucket of a password sign-in, under the path of the route that does the same thing (unserved, below).
+ */
+const PASSWORD_BUDGET_PATH = "/api/auth/sign-in/email";
+
+/**
+ * Better Auth's password routes. Passwords are off unless an app opts in with `betterAuthProvider({ emailAndPassword })`; they are then reached in-process through `signInWithPassword` and `password`, behind their budgets. Served here too, each would be a second door with its own budget, multiplying the guesses an attacker gets. Answered 404 whether or not the option is on (off, Better Auth refuses them anyway).
  */
 const NOT_SERVED: ReadonlySet<string> = new Set([
   "/api/auth/sign-in/email",
@@ -74,25 +99,37 @@ type Refusal = { code: "rate_limited"; retryAfterSeconds: number } | { code: "un
 export function createAuth(opts: CreateAuthOptions): StackAuth {
   const { provider } = opts;
   const limit = opts.rateLimitPerHour ?? 10;
+  const passwordLimit = opts.passwordRateLimitPerHour ?? limit;
+  const accountLimit = opts.passwordRateLimitPerAccountPerHour ?? 10;
+  const resetWindowMs = (opts.passwordResetWindowSeconds ?? 15 * 60) * 1000;
   const trustedProxyHops = opts.trustedProxyHops ?? 0;
   const limiter = provider.limiter ?? memoryRateLimitStore();
 
   /**
-   * One request against `path`'s budget for this caller: null when it fits, else the refusal. A store that fails refuses the request as `unavailable`: a budget nobody can count is never waved through.
+   * One request against `bucket`'s hourly budget of `perHour`: null when it fits, else the refusal. A store that fails refuses the request as `unavailable`: a budget nobody can count is never waved through.
    */
-  async function spendBudget(path: string, headers: Headers): Promise<Refusal | null> {
-    if (!Number.isFinite(limit)) return null;
-    const caller = clientIp(headers, trustedProxyHops) ?? "unknown";
+  async function spend(bucket: string, perHour: number): Promise<Refusal | null> {
+    if (!Number.isFinite(perHour)) return null;
     try {
-      const { allowed, retryAfterSeconds } = await limiter.hit(`${caller}:${path}`, limit, HOUR_MS);
+      const { allowed, retryAfterSeconds } = await limiter.hit(bucket, perHour, HOUR_MS);
       return allowed ? null : { code: "rate_limited", retryAfterSeconds };
     } catch (error) {
-      // The bucket names the caller's address, so it stays out of the log.
+      // The bucket names the caller's address or an email, so it stays out of the log.
       console.error("[auth] rate_limit store failed: sign-in refused until it answers", {
         message: errorMessage(error),
       });
       return { code: "unavailable" };
     }
+  }
+
+  /** One request against `path`'s budget for this caller (its client address). */
+  async function spendBudget(
+    path: string,
+    headers: Headers,
+    perHour = limit,
+  ): Promise<Refusal | null> {
+    const caller = clientIp(headers, trustedProxyHops) ?? "unknown";
+    return spend(`${caller}:${path}`, perHour);
   }
 
   /** Spends one sign-in request from this caller's budget: the refusal's code, or null when it fits. */
@@ -137,6 +174,51 @@ export function createAuth(opts: CreateAuthOptions): StackAuth {
       const refused = await budgetSpent();
       if (refused) return { ok: false, code: refused };
       return provider.signIn.oauth("google", target);
+    },
+
+    // Both budgets are spent by every attempt, whatever the outcome, so the account's counts guesses from every address and says nothing about whether the email exists.
+    async signInWithPassword({ email, password }) {
+      if (!provider.password) return { ok: false, code: "unavailable" };
+      const headers = await requestHeaders();
+      const refusals = await Promise.all([
+        spendBudget(PASSWORD_BUDGET_PATH, headers, passwordLimit),
+        spend(`account:${normaliseEmail(email)}`, accountLimit),
+      ]);
+      const refused =
+        refusals.find((refusal) => refusal?.code === "unavailable") ?? refusals.find(Boolean);
+      if (refused) return { ok: false, code: refused.code };
+      try {
+        const outcome = await provider.password.signIn(email, password, headers);
+        return outcome === "signed_in" ? { ok: true } : { ok: false, code: "refused" };
+      } catch (error) {
+        // Never the address: the log would otherwise say which emails were tried.
+        console.error("[auth] password sign-in failed", { message: errorMessage(error) });
+        return { ok: false, code: "unavailable" };
+      }
+    },
+
+    password: {
+      async has() {
+        if (!provider.password) return false;
+        const current = await getSession();
+        return current ? provider.password.has(current.user.id) : false;
+      },
+
+      async set({ currentPassword, newPassword }) {
+        if (!provider.password) return { ok: false, code: "unavailable" };
+        const headers = await requestHeaders();
+        try {
+          return await provider.password.set({
+            headers,
+            ...(currentPassword !== undefined ? { currentPassword } : {}),
+            newPassword,
+            resetWindowMs,
+          });
+        } catch (error) {
+          console.error("[auth] password change failed", { message: errorMessage(error) });
+          return { ok: false, code: "unavailable" };
+        }
+      },
     },
 
     async signOut() {
@@ -205,6 +287,7 @@ export type {
   AuthErrorCode,
   AuthProvider,
   AuthResult,
+  PasswordSetResult,
   Role,
   Session,
 } from "./types.ts";

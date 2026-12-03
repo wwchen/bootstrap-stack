@@ -10,6 +10,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 import type { AuthProvider, AuthResult } from "../types.ts";
 import { databaseRateLimitStore } from "./limits.ts";
+import { betterAuthPasswords } from "./password.ts";
 import type { AuthTables } from "./tables.ts";
 import { createUsers, normaliseEmail } from "./users.ts";
 
@@ -17,7 +18,7 @@ import { createUsers, normaliseEmail } from "./users.ts";
  * The self-hosted provider: Better Auth running in the app, over the app's own database. Users, sessions, linked accounts and magic-link tokens live in the tables of `./tables.ts`, and so do sign-in budgets (`rate_limit`, through `./limits.ts`); who may sign in is managed by `./users.ts`. This module only configures Better Auth and adapts it to `AuthProvider`.
  *
  * Invite-only throughout: no sign-in path creates a user. Off unless the app opts in —
- * - `emailAndPassword`: passwords, for an app that keeps them. Sign-up is forced off, and the HTTP password routes stay unserved (`createAuth`'s handler answers 404 for sign-in/email, change-password and verify-password): the app calls `provider.instance.api.signInEmail / setPassword / changePassword / verifyPassword` from its own server action, behind a budget of its own.
+ * - `emailAndPassword`: passwords, for an app that keeps them. Sign-up is forced off, and the HTTP password routes stay unserved (`createAuth`'s handler answers 404 for sign-in/email, change-password and verify-password): the app reaches them through `StackAuth.signInWithPassword` and `StackAuth.password` (`./password.ts`), which spend their budgets first.
  * Deliberately absent —
  * - the generic OAuth plugin: it registers its providers as first-class social sign-in providers, reachable through /sign-in/social and /sign-in/oauth2, outside the Google settings below;
  * - Better Auth's `admin()` plugin: it serves /api/auth/admin/* (impersonate a user, set a role, remove or create a user) that would bypass the last-admin rule. `users.ts` is the admin API;
@@ -41,7 +42,7 @@ export type BetterAuthProviderOptions = {
   /** How long a sign-in link works. Defaults to 15 minutes. */
   magicLinkTtlSeconds?: number;
   /**
-   * Passwords, for an app that keeps one: enables Better Auth's email and password with sign-up forced off. Reached only in-process, through `instance.api`; never over HTTP. Omit for none.
+   * Passwords, for an app that keeps one: enables Better Auth's email and password with sign-up forced off. Reached only in-process, through `StackAuth`; never over HTTP. Omit for none.
    */
   emailAndPassword?: { minPasswordLength?: number; maxPasswordLength?: number };
 };
@@ -74,6 +75,8 @@ export function betterAuthProvider(opts: BetterAuthProviderOptions): BetterAuthP
     instance: auth,
 
     ...(rateLimit ? { limiter: databaseRateLimitStore(opts.db, rateLimit, opts.secret) } : {}),
+
+    ...(opts.emailAndPassword ? { password: betterAuthPasswords(auth) } : {}),
 
     handler: (req) => auth.handler(req),
 
@@ -225,6 +228,7 @@ function createInstance(opts: BetterAuthProviderOptions) {
       },
     },
     rateLimit: { enabled: opts.rateLimit ?? true },
+    logger: { log: logWithoutSignInDetail },
     plugins: [
       magicLink({
         expiresIn: ttlSeconds, // and single use
@@ -264,6 +268,26 @@ function withoutTokens<T extends Record<string, unknown>>(row: T): T {
   const copy: Record<string, unknown> = { ...row };
   for (const column of TOKEN_COLUMNS) if (column in copy) copy[column] = null;
   return copy as T;
+}
+
+/**
+ * Better Auth's warnings on a refused password sign-in, one per reason. Dropped: logged, they would tell an unknown email from a wrong password, which the answer never does.
+ */
+const SIGN_IN_REFUSALS: ReadonlySet<string> = new Set([
+  "User not found",
+  "Password not found",
+  "Invalid password",
+]);
+
+/** Better Auth's log, through the console as its default logger writes it, less `SIGN_IN_REFUSALS`. */
+function logWithoutSignInDetail(
+  level: "debug" | "info" | "warn" | "error",
+  message: string,
+  ...args: unknown[]
+): void {
+  if (SIGN_IN_REFUSALS.has(message)) return;
+  const write = level === "error" ? console.error : level === "warn" ? console.warn : console.log;
+  write(`${level.toUpperCase()} [Better Auth]: ${message}`, ...args);
 }
 
 /**

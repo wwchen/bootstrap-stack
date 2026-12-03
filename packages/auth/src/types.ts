@@ -16,9 +16,25 @@ export type AppUser = {
 
 export type Session = { user: AppUser; expiresAt: Date };
 
-export type AuthErrorCode = "invalid_email" | "rate_limited" | "unavailable";
+/** `refused`: a password sign-in that did not match, whether the email is unknown, has no password, or the password is wrong. */
+export type AuthErrorCode = "invalid_email" | "rate_limited" | "refused" | "unavailable";
 
 export type AuthResult = { ok: true; redirect?: string } | { ok: false; code: AuthErrorCode };
+
+/**
+ * What setting the session user's password did. `set`: they had none. `changed`: the current password was given and right. `reset`: none was given, inside the reset window after a sign-in. A change or reset signs out every other session of the user.
+ */
+export type PasswordSetResult =
+  | { ok: true; outcome: "set" | "changed" | "reset" }
+  | {
+      ok: false;
+      code:
+        | "current_password_required"
+        | "wrong_password"
+        | "invalid_password"
+        | "unauthenticated"
+        | "unavailable";
+    };
 
 export interface AuthProvider {
   /** Where sign-in budgets are counted; `createAuth` falls back to an in-process store when unset. */
@@ -34,6 +50,19 @@ export interface AuthProvider {
     oauth(providerId: string, next: string): Promise<AuthResult>;
   };
   signOut(headers: Headers): Promise<void>;
+  /** Passwords, when the provider keeps them; absent, `StackAuth` answers `unavailable`. In-process only: no budget of its own, `StackAuth` spends them. */
+  password?: {
+    /** Signs in and sets the session cookie (in a server action). `refused` alike for an unknown email, no password or a wrong one. */
+    signIn(email: string, password: string, headers: Headers): Promise<"signed_in" | "refused">;
+    has(userId: string): Promise<boolean>;
+    /** For the session `headers` carry; `resetWindowMs` is how long after a sign-in no current password is needed. */
+    set(input: {
+      headers: Headers;
+      currentPassword?: string;
+      newPassword: string;
+      resetWindowMs: number;
+    }): Promise<PasswordSetResult>;
+  };
   /** For adapters that need a verifier step in the proxy. */
   proxy?(req: Request): Promise<Response | null>;
   /** Invite-only user management: sign-in never creates a user, an admin adds them here. */

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { asc, eq } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
+import { normaliseEmail } from "../email.ts";
 import type { AppUser, AuthProvider, Role } from "../types.ts";
 import type { AuthTables } from "./tables.ts";
 
@@ -32,10 +33,7 @@ export class UserNotFoundError extends Error {
   }
 }
 
-/** Trimmed and lower-cased: the one form an email is stored and looked up in. */
-export function normaliseEmail(email: string): string {
-  return email.trim().toLowerCase();
-}
+export { normaliseEmail };
 
 const emailSchema = z.email();
 const uuidSchema = z.uuid();
