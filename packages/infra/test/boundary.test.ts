@@ -35,11 +35,11 @@ describe("package boundary", () => {
     }
   });
 
-  it("imports from the stack only its root entry, and no other @wwchen package", () => {
+  it("imports from the stack only its root entry and its Vercel reader, and no other @wwchen package", () => {
     const imported = readdirSync(src, { recursive: true, encoding: "utf8" })
       .filter((f) => /\.tsx?$/.test(f))
       .flatMap((f) => specifiers(readFileSync(join(src, f), "utf8"), true).map((s) => `${f}: ${s}`))
-      .filter((line) => /: @wwchen\//.test(line) && !line.endsWith(": @wwchen/stack"));
+      .filter((line) => /: @wwchen\//.test(line) && !/: @wwchen\/stack(?:\/vercel)?$/.test(line));
     expect(imported).toEqual([]);
   });
 

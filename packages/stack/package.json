@@ -56,6 +56,10 @@
       "types": "./dist/http/index.d.ts",
       "default": "./dist/http/index.js"
     },
+    "./vercel": {
+      "types": "./dist/vercel/index.d.ts",
+      "default": "./dist/vercel/index.js"
+    },
     "./connections": {
       "types": "./dist/connections/index.d.ts",
       "default": "./dist/connections/index.js"

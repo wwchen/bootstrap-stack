@@ -2,8 +2,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DoctorFacts, Finding, StackPackage } from "@wwchen/stack";
+import { envVarMeta } from "@wwchen/stack/vercel";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type EnvVarMeta, envVarMeta, hostingChecks } from "../src/hosting.ts";
+import { hostingChecks } from "../src/hosting.ts";
 import { infra } from "../src/stack.ts";
 import { fakeContext } from "./helpers/context.ts";
 
@@ -68,12 +69,6 @@ describe("infra's own checks", () => {
 
   it("notes when the variables run past one page", () => {
     expect(messages(hosting({ truncated: true }))).toMatch(/^info: .*only the first was checked/m);
-  });
-
-  it("keeps no value from the API's variables", () => {
-    const meta: EnvVarMeta = envVarMeta(apiVar("SOME_SECRET", ["preview"]));
-    expect(JSON.stringify(meta)).not.toContain(FAKE);
-    expect(Object.keys(meta)).not.toContain("value");
   });
 });
 
@@ -218,6 +213,15 @@ describe("stack doctor", () => {
 
   it("asks for `vercel link` when the directory is not linked", async () => {
     rmSync(join(dir, ".vercel"), { recursive: true });
+    const t = withVercel({}, []);
+    await expect(doctor(t)).rejects.toThrow(
+      "this directory is not linked to a Vercel project: run `vercel link`.",
+    );
+    expect(t.calls).toEqual([]);
+  });
+
+  it("asks for `vercel link` when .vercel/project.json holds null", async () => {
+    writeFileSync(join(dir, ".vercel", "project.json"), "null");
     const t = withVercel({}, []);
     await expect(doctor(t)).rejects.toThrow(
       "this directory is not linked to a Vercel project: run `vercel link`.",

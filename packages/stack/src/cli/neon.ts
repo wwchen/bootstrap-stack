@@ -4,8 +4,8 @@
 //
 // The branch tree: production -> `seed` (the app's migrations and seed rows, no production data) -> `dev/<user>` for each developer and one shared `preview`. Nothing local or preview is ever cut from production, so production's data never leaves it. Production is the project's default branch, whatever it is named (Neon calls a new project's `main`): `defaultBranch`.
 import { endpointOf } from "../db/index.ts";
+import { linkedProject, listEnvs } from "../vercel/index.ts";
 import { type Cli, CliError, type Env, importApp, loadAppEnv } from "./context.ts";
-import { linkedProjectVariables } from "./vercel-env.ts";
 
 export const SEED = "seed";
 export const PREVIEW = "preview";
@@ -376,7 +376,7 @@ async function deleteOrWarn(cli: Cli, branch: Branch): Promise<void> {
  * Refuses `--set-vercel` when a variable it would replace is one Vercel variable for Preview and another environment. Reads metadata only, never a value.
  */
 async function refuseSharedPreviewVariables(cli: Cli): Promise<void> {
-  const envs = await linkedProjectVariables(cli);
+  const { envs } = await listEnvs(cli, linkedProject(cli));
   for (const { name } of PREVIEW_VARIABLES) {
     for (const v of envs) {
       if (v.key !== name || !v.target.includes("preview")) continue;

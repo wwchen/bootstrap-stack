@@ -536,6 +536,16 @@ describe("stack neon reset-preview", () => {
       expect(t.calls).toEqual([]);
     });
 
+    it("asks for `vercel link`, changing nothing, when .vercel/project.json holds null", async () => {
+      writeFileSync(join(dir, ".vercel", "project.json"), "null");
+      const t = linked(fakeCli({ branches: ["production", "seed", "preview"] }));
+      expect(await runCli(["neon", "reset-preview", "--set-vercel"], t.deps)).toBe(1);
+      expect(t.err).toEqual([
+        "this directory is not linked to a Vercel project: run `vercel link`.",
+      ]);
+      expect(t.calls).toEqual([]);
+    });
+
     it("reads the variables' metadata in the team's scope, and reports a failed read by endpoint and exit code", async () => {
       const t = linked(fakeCli({ branches: ["production", "seed", "preview"] }));
       const fallback = t.deps.exec;

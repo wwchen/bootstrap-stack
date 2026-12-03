@@ -70,8 +70,18 @@ describe("the core's boundary", () => {
     expect(hits).toEqual([]);
   });
 
+  // `@wwchen/stack/vercel` is for packages' `stack` commands: it loads nothing but Node's own modules and the contracts' types, and nothing in `@wwchen/stack/db`'s runtime graph reaches it.
+  it("keeps @wwchen/stack/vercel light", () => {
+    const entry = join(src, "vercel", "index.ts");
+    const specs = specifiers(readFileSync(entry, "utf8"));
+    expect(specs.filter((s) => !s.startsWith("node:"))).toEqual(["../stack/contracts.ts"]);
+    expect(readFileSync(entry, "utf8")).toMatch(
+      /^import type \{[^}]*\} from "\.\.\/stack\/contracts\.ts";$/m,
+    );
+  });
+
   // `@wwchen/stack/db` is bundled into the app's runtime; the CLI reads the package's package.json at load and reaches the PGlite helpers, so nothing under src/cli/ may be in its graph. `@wwchen/stack/db/branches` is the CLI's own export.
-  it("keeps src/cli/ out of @wwchen/stack/db's import graph", () => {
+  it("keeps src/cli/ and src/vercel/ out of @wwchen/stack/db's import graph", () => {
     const seen = new Set<string>();
     const walk = (file: string): void => {
       if (seen.has(file)) return;
@@ -85,6 +95,8 @@ describe("the core's boundary", () => {
     };
     walk(join(src, "db", "index.ts"));
     expect(seen.size).toBeGreaterThan(1);
-    expect([...seen].map((f) => relative(src, f)).filter((f) => f.startsWith("cli/"))).toEqual([]);
+    expect(
+      [...seen].map((f) => relative(src, f)).filter((f) => /^(?:cli|vercel)\//.test(f)),
+    ).toEqual([]);
   });
 });
