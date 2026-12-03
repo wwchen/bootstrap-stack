@@ -48,6 +48,10 @@
       "types": "./dist/db/testing/isolate.d.ts",
       "default": "./dist/db/testing/isolate.js"
     },
+    "./http": {
+      "types": "./dist/http/index.d.ts",
+      "default": "./dist/http/index.js"
+    },
     "./connections": {
       "types": "./dist/connections/index.d.ts",
       "default": "./dist/connections/index.js"

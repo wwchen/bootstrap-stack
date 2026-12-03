@@ -1,22 +1,21 @@
-import type { AuthTables } from "@wwchen/stack-auth/better-auth";
-import { pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { type AnyPgColumn, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 
 /**
- * The `connection` table: an account at another service that a signed-in person connected so the app can work on their behalf. The app re-exports it from its schema next to the auth tables, so drizzle-kit generates it into the app's own migrations.
+ * The `connection` table: an account at another service that a signed-in person connected so the app can work on their behalf. The app re-exports it from its schema next to its user table, so drizzle-kit generates it into the app's own migrations.
  *
  * - One connection per person per provider (reconnecting replaces the token).
  * - One person per provider account (`subject`): an account already connected to someone else is refused, so two people can never share one account's data.
  * - Removing the person removes their connections (the foreign key cascades in the same statement).
  * - `token` is only ever ciphertext (`crypto.ts`).
  */
-export function connectionTable(appUser: AuthTables["appUser"]) {
+export function connectionTable(users: { id: AnyPgColumn }) {
   return pgTable(
     "connection",
     {
       id: uuid("id").primaryKey().defaultRandom(),
       userId: uuid("user_id")
         .notNull()
-        .references(() => appUser.id, { onDelete: "cascade" }),
+        .references(() => users.id, { onDelete: "cascade" }),
       provider: text("provider").notNull(),
       subject: text("subject").notNull(),
       name: text("name"),
