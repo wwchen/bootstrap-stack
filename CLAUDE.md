@@ -8,7 +8,7 @@ The public upstream of `@wwchen/stack` and its Copier template. Apps are built o
 - Work on a branch and open a pull request. Never push to `main` and never merge a pull request: the owner merges.
 - PR titles are conventional commits (`fix(scope): …`, `feat(scope): …`): pull requests are squash-merged, and release-please reads only the squash commit's subject.
 - Commits: a conventional subject and at most a one-line body. PR descriptions: a few bullets of what changed and what the person merging must know.
-- The apps' code rules in `packages/stack/blocks/CLAUDE.md` apply to this repository too; rule 9 (describe what is, never what was) above all.
+- Rule 9 of the apps' code rules (`packages/stack/blocks/CLAUDE.md`: describe what is, never what was) applies to this repository too.
 - Never hard-wrap prose (comments, Markdown, commit messages, PR descriptions): one line per paragraph or list item. `pnpm lint` checks comments and Markdown; `node scripts/check-wraps.mjs --fix` joins wrapped lines.
 - To publish an existing release tag again, run the release workflow by hand with its `tag` input. Never re-run an old release run: it builds that run's commit.
 
