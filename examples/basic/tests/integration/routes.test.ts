@@ -123,9 +123,7 @@ describe("the sign-in action", () => {
   }
 
   async function submit(action: () => Promise<void>): Promise<string> {
-    const { result } = await inServerAction({ "x-forwarded-for": "203.0.113.7" }, () =>
-      thrownBy(action),
-    );
+    const { result } = await inServerAction({}, () => thrownBy(action));
     return result;
   }
 

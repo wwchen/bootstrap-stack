@@ -7,6 +7,7 @@ import { countSinkLines, createMailer, waitForLink } from "@wwchen/stack-notify"
 import { count, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { authTables, betterAuthProvider } from "../src/better-auth/index.ts";
+import { betterAuthInstance } from "../src/better-auth/instance.ts";
 import type { AuthProvider } from "../src/types.ts";
 import {
   type AuthHarness,
@@ -57,6 +58,13 @@ function post(path: string, body: object, cookie?: string): Request {
     body: JSON.stringify(body),
   });
 }
+
+describe("no sign-in limit", () => {
+  // Asserted on the option, not the context: left unset, Better Auth enables it in production only, so a test run would pass either way.
+  it("turns Better Auth's own limiter off, which it would otherwise turn on in production", () => {
+    expect(betterAuthInstance(h.provider).options.rateLimit).toEqual({ enabled: false });
+  });
+});
 
 describe("magic link", () => {
   it("sends an added user a link that signs them in once", async () => {
