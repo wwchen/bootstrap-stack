@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { runCli } from "../src/cli/index.ts";
 import { contractStatements, pendingStatements } from "../src/db/schema-changes.ts";
 import * as schema from "./fixtures/schema.ts";
-import { fakeCli } from "./helpers/fake-cli.ts";
+import { fakeCli, NO_CONFIG_NOTE } from "./helpers/fake-cli.ts";
 
 const fixtureMigrations = fileURLToPath(new URL("./fixtures/drizzle", import.meta.url));
 const templateMigrations = fileURLToPath(new URL("../../../template/drizzle", import.meta.url));
@@ -210,11 +210,11 @@ function app(schemaModule: Record<string, unknown>) {
 }
 
 describe("stack db:check", () => {
-  it("exits 0 and prints nothing when the migrations match the schema", async () => {
+  it("exits 0 and prints nothing of its own when the migrations match the schema", async () => {
     const t = app(schema);
     expect(await runCli(["db:check"], t.deps)).toBe(0);
     expect(t.imported).toEqual([`file://${t.deps.cwd}/src/db/schema.ts`]);
-    expect([...t.out, ...t.err]).toEqual([]);
+    expect([...t.out, ...t.err]).toEqual([NO_CONFIG_NOTE]);
   });
 
   it("exits 1 and prints each pending statement", async () => {
@@ -301,11 +301,11 @@ describe("stack db:upgrade", () => {
     ]);
   });
 
-  it("runs nothing and prints nothing when the migrations match the schema", async () => {
+  it("runs nothing and prints nothing of its own when the migrations match the schema", async () => {
     const t = app(schema);
     expect(await runCli(["db:upgrade"], t.deps)).toBe(0);
     expect(t.calls).toEqual([]);
-    expect([...t.out, ...t.err]).toEqual([]);
+    expect([...t.out, ...t.err]).toEqual([NO_CONFIG_NOTE]);
   });
 
   it("fails when drizzle-kit generate fails", async () => {

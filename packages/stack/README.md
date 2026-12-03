@@ -66,6 +66,8 @@ The callback lands on `next` with `?connection=<provider>&result=<code>`, where 
 
 Each package the app's `stack.config.ts` composes adds its own commands: `@wwchen/stack-auth` gives `stack user:create` and `stack user:role`, and `@wwchen/stack-infra` gives `stack vercel-build` and `stack doctor` (their READMEs). When two composed packages give one command, `stack` runs nothing and names both; so too for an entry of `packages` that is not a package, such as a factory listed without its call (`infra` for `infra()`), which `defineStack` also makes a type error.
 
+`stack` also says on stderr what the app does not compose, without changing what runs, its exit code or its stdout. With no `stack.config.ts`, every command first prints one line: ``stack.config.ts is missing: the app composes no packages, so only the stack's built-in commands run and `stack sync-blocks` writes only the stack's own blocks.`` With one, it prints a line for each dependency in the app's `package.json` (`dependencies` and `devDependencies`) whose installed package has a `./stack` entry that `stack.config.ts` does not compose: ``<name> is installed but stack.config.ts does not compose it: add its `/stack` entry to `packages`, or remove the dependency.``
+
 This package gives those two its share: the `migrate` build step, which `stack vercel-build` runs before `next build` (a Preview or Production deployment migrates its own database, and a preview whose database URL is production's is refused; anything else does nothing), and `stack doctor`'s checks of the Neon integration, the database variables and the shared `CRON_SECRET` and `TOKEN_ENCRYPTION_KEY`.
 
 `NEON_PROJECT_ID` comes from the environment; nothing in the package names a project or domain.

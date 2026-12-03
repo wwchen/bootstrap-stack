@@ -1,11 +1,11 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runCli } from "../src/cli/index.ts";
 import type { Command, CommandContext, StackPackage } from "../src/stack/contracts.ts";
 import { defineStack } from "../src/stack/contracts.ts";
-import { fakeCli } from "./helpers/fake-cli.ts";
+import { fakeCli, NO_CONFIG_NOTE } from "./helpers/fake-cli.ts";
 
 let dir: string;
 beforeEach(() => {
@@ -30,6 +30,26 @@ function withConfig(load: () => Record<string, unknown>) {
     return load();
   };
   return { ...t, imported };
+}
+
+/**
+ * Writes the app's package.json with `dependencies` (and `devDependencies`), and an installed package.json under node_modules for each name in `installed`: its `exports`, or the text itself when it is a string that is not an export path.
+ */
+function depends(
+  dependencies: Record<string, string>,
+  installed: Record<string, unknown>,
+  devDependencies: Record<string, string> = {},
+) {
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ dependencies, devDependencies }));
+  for (const [name, exports] of Object.entries(installed)) {
+    const at = join(dir, "node_modules", name);
+    mkdirSync(at, { recursive: true });
+    const text =
+      typeof exports === "string" && !exports.startsWith(".")
+        ? exports
+        : JSON.stringify({ name, exports });
+    writeFileSync(join(at, "package.json"), text);
+  }
 }
 
 const composing = (...packages: StackPackage[]) =>
@@ -132,15 +152,70 @@ describe("the stack CLI host", () => {
     expect(t.err.join("\n")).toContain("hello  (pkg)");
   });
 
-  it("runs only built-ins without stack.config.ts, and its usage says the app composes no packages", async () => {
-    const t = app();
-    expect(await runCli(["sync-blocks"], t.deps)).toBe(0);
-    expect([...t.out, ...t.err].join("\n")).not.toContain("composes no packages");
+  it("runs only built-ins without stack.config.ts, and says so once", async () => {
+    // An installed stack package goes unnamed: the one line already says nothing is composed.
+    depends({ "@scope/mail": "1.0.0" }, { "@scope/mail": { "./stack": "./dist/stack.js" } });
+    const ran = app();
+    expect(await runCli(["sync-blocks"], ran.deps)).toBe(0);
+    expect(ran.err).toEqual([NO_CONFIG_NOTE]);
+    expect(ran.out.join("\n")).not.toContain("composes no packages");
 
-    expect(await runCli(["hello"], t.deps)).toBe(2);
-    const lines = [...t.out, ...t.err].join("\n").split("\n");
-    expect(lines.filter((l) => l.includes("composes no packages"))).toHaveLength(1);
+    const unknown = app();
+    expect(await runCli(["hello"], unknown.deps)).toBe(2);
+    const lines = [...unknown.out, ...unknown.err].join("\n").split("\n");
+    expect(lines.filter((l) => l.includes("composes no packages"))).toEqual([NO_CONFIG_NOTE]);
     expect(lines).toContain("  sync-blocks  (stack)");
+  });
+
+  describe("a stack package the app depends on", () => {
+    const warning = (name: string) =>
+      `${name} is installed but stack.config.ts does not compose it: add its \`/stack\` entry to \`packages\`, or remove the dependency.`;
+
+    it("is named on stderr when stack.config.ts does not compose it, and the command still runs", async () => {
+      depends(
+        { "@scope/mail": "1.0.0" },
+        {
+          "@scope/mail": { ".": "./dist/index.js", "./stack": "./dist/stack.js" },
+          "@scope/infra": { "./stack": "./dist/stack.js" },
+        },
+        { "@scope/infra": "1.0.0" },
+      );
+      const ran: string[] = [];
+      const t = composing(pkg("pkg", ["hello"], ran));
+      expect(await runCli(["hello"], t.deps)).toBe(0);
+      expect(ran).toEqual(["pkg:hello"]);
+      expect(t.err).toEqual([warning("@scope/mail"), warning("@scope/infra")]);
+      expect(t.out).toEqual([]);
+    });
+
+    it("is not named when stack.config.ts composes it", async () => {
+      depends({ "@scope/mail": "1.0.0" }, { "@scope/mail": { "./stack": "./dist/stack.js" } });
+      const t = composing(pkg("@scope/mail", ["hello"], []));
+      expect(await runCli(["hello"], t.deps)).toBe(0);
+      expect(t.err).toEqual([]);
+    });
+
+    // The core is the built-in package, named `stack`, and gives no `./stack` entry.
+    it("is never the core, or a dependency with no ./stack entry, or one whose manifest is missing or broken", async () => {
+      depends(
+        {
+          "@wwchen/stack": "0.10.0",
+          plain: "1.0.0",
+          string: "1.0.0",
+          missing: "1.0.0",
+          broken: "1.0.0",
+        },
+        {
+          "@wwchen/stack": { ".": "./dist/index.js", "./db": "./dist/db/index.js" },
+          plain: { ".": "./index.js" },
+          string: "./index.js",
+          broken: "{ not json",
+        },
+      );
+      const t = composing(pkg("pkg", ["hello"], []));
+      expect(await runCli(["hello"], t.deps)).toBe(0);
+      expect(t.err).toEqual([]);
+    });
   });
 
   it("reports a stack.config.ts that throws", async () => {
