@@ -7,17 +7,21 @@
       "description": "A stack release arrives as one copier-update PR (package, peers, workflow ref, template files); Renovate moving any of them alone would split the versions.",
       "matchPackageNames": [
         "@wwchen/stack",
+        "@wwchen/stack-auth",
+        "@wwchen/stack-notify",
         "next",
         "react",
         "react-dom",
         "drizzle-orm",
+        "drizzle-kit",
         "@lew-ds/lds",
         "@lew-ds/lds-react",
         "@lew-ds/open-icons",
         "@electric-sql/pglite",
         "@electric-sql/pglite-socket",
         "storybook",
-        "@storybook/nextjs-vite"
+        "@storybook/nextjs-vite",
+        "typescript"
       ],
       "enabled": false
     },

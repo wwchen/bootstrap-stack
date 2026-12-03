@@ -36,6 +36,9 @@ jobs:
 
       - run: pnpm typecheck
 
+      # Fails when src/db/schema.ts has a change drizzle/ has no migration for: the app's own, or a stack table's after an upgrade.
+      - run: pnpm exec stack db:check
+
       - run: pnpm test
 
       # Every story compiles, so a broken story fails CI. An app with no `storybook:build` script skips it.

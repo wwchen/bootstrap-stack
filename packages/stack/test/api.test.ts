@@ -1,7 +1,6 @@
+import type { Session, StackAuth } from "@wwchen/stack-auth";
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { z } from "zod";
-import type { StackAuth } from "../src/auth/index.ts";
-import type { Session } from "../src/auth/types.ts";
 import {
   ApiError,
   apiHandler,

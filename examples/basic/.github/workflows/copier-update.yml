@@ -1,12 +1,12 @@
 # Owned by @wwchen/stack: `copier update` rewrites this file.
 #
-# One PR per stack release, the whole upgrade in it (docs/upgrading.md in bootstrap-stack): weekly, or by hand from the Actions tab, it takes this app to the latest @wwchen/stack release (or the `version` given), in this order:
-#   1. sets @wwchen/stack in package.json to that exact version, and the stack's peers (next, react, drizzle-orm, the lew-ds packages) to the exact versions it names;
+# One PR per stack release, the whole upgrade in it (docs/upgrading.md in bootstrap-stack): weekly, or by hand from the Actions tab, it takes this app to the latest @wwchen/stack release (or the `version` given), or to the release that one requires deployed first (`stack.requiresDeployed` in its package.json; the later release follows on the next run), in this order:
+#   1. sets @wwchen/stack and the suite's other @wwchen/stack-* packages in package.json to that exact version, and the stack's peers (next, react, drizzle-orm, the lew-ds packages) to the exact versions it names;
 #   2. points .github/workflows/ci.yml at the matching `app-ci.yml@vX.Y.Z`;
 #   3. `pnpm install`;
-#   4. `copier update --vcs-ref vX.Y.Z` (the template files of that release);
+#   4. `copier update --vcs-ref vX.Y.Z` (the template files of that release, then its tasks: `stack migrate-suite` and `stack db:upgrade`, which generates any stack table's migration);
 #   5. `stack sync-blocks`, then commits and opens `stack/vX.Y.Z`.
-# Renovate leaves @wwchen/stack, its peers and this file alone, so CI on the PR sees package, workflow and template at one version. A PR with Copier conflicts (`.rej` files or conflict markers) is opened as a draft (an open one goes back to draft) and this run fails, so a person resolves it. A re-run never overwrites a person's commits on the branch.
+# Renovate leaves the stack's packages, its peers and this file alone, so CI on the PR sees package, workflow and template at one version. A PR with Copier conflicts (`.rej` files or conflict markers) is opened as a draft (an open one goes back to draft) and this run fails, so a person resolves it. A re-run never overwrites a person's commits on the branch.
 #
 # Needs the STACK_BOT_TOKEN secret (a GitHub App or fine-grained token with contents, pull-requests and workflows write), and stops at once without it: every upgrade changes .github/workflows/ci.yml, which a push with the default GITHUB_TOKEN may not do, and a PR opened with GITHUB_TOKEN would not trigger CI. The token is in the environment of the step that pushes and opens the PR only: the checkout does not keep it, no other step is given it, and that step runs no installed code and none of the app's git hooks. Earlier steps of this job (`pnpm install` scripts, Copier's tasks) still run first on the same machine and could steer that step, through $GITHUB_ENV, $GITHUB_PATH or ~/.gitconfig; pushing from a separate job would close that too (a possible follow-up).
 name: copier-update
@@ -63,7 +63,23 @@ jobs:
             echo "Not a release version: ${version}" >&2
             exit 1
           fi
-          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          # A release that drops what an earlier one stopped using names that earlier release in package.json's "stack.requiresDeployed": an app older than it stops there first, one hop, and the next run takes the rest.
+          required="$(npm view "@wwchen/stack@${version}" stack.requiresDeployed)"
+          stop="$(WANTED="$version" REQUIRED="$required" node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const { WANTED, REQUIRED } = process.env;
+            const plain = /^[0-9]+\.[0-9]+\.[0-9]+$/;
+            const older = (a, b) => {
+              const [x, y] = [a, b].map((v) => v.split(".").map(Number));
+              const i = x.findIndex((n, k) => n !== y[k]);
+              return i !== -1 && x[i] < y[i];
+            };
+            const current = JSON.parse(readFileSync("package.json", "utf8")).dependencies?.["@wwchen/stack"] ?? "";
+            const stop = plain.test(REQUIRED) && plain.test(current) && older(current, REQUIRED) && older(REQUIRED, WANTED);
+            console.log(stop ? REQUIRED : WANTED);
+          ')"
+          echo "version=${stop}" >> "$GITHUB_OUTPUT"
+          echo "wanted=${version}" >> "$GITHUB_OUTPUT"
 
       - name: Bump the package, its peers and the workflow ref
         env:
@@ -78,6 +94,10 @@ jobs:
             const peers = JSON.parse(readFileSync(peersFile, "utf8"));
             const pkg = JSON.parse(readFileSync("package.json", "utf8"));
             pkg.dependencies["@wwchen/stack"] = version;
+            // The other suite packages (@wwchen/stack-auth, …) move with the stack: one version for all.
+            for (const name of Object.keys(pkg.dependencies)) {
+              if (name.startsWith("@wwchen/stack-")) pkg.dependencies[name] = version;
+            }
             for (const section of [pkg.dependencies, pkg.devDependencies]) {
               for (const name of Object.keys(section ?? {})) {
                 if (name in peers) section[name] = peers[name];
@@ -103,6 +123,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.STACK_BOT_TOKEN }}
           VERSION: ${{ steps.release.outputs.version }}
+          WANTED: ${{ steps.release.outputs.wanted }}
         run: |
           # The app's git hooks (husky, lefthook) are its own code: never run them with the token in the env, or with the token URL as pre-push's argument. Every git call here skips them.
           git() { command git -c core.hooksPath=/dev/null "$@"; }
@@ -143,6 +164,11 @@ jobs:
           git switch -C "$branch"
           git push --no-verify "${lease[@]}" "$remote" "$branch"
           body="@wwchen/stack ${VERSION} in one PR: the package and its peers, the app-ci.yml ref, \`copier update\` to v${VERSION} and \`stack sync-blocks\`. Read the release notes for anything to do by hand."
+          if [ "$WANTED" != "$VERSION" ]; then
+            body="${body}
+
+          This upgrade stops at ${VERSION} because ${WANTED} requires it deployed first. Merge and deploy this PR; ${WANTED} follows on the next run."
+          fi
           create=(--title "chore: @wwchen/stack v${VERSION}")
           if [ -n "$conflicts" ]; then
             body="${body}

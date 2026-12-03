@@ -1,0 +1,56 @@
+{
+  "name": "@wwchen/stack-auth",
+  "version": "0.6.3",
+  "description": "Sessions, invite-only sign-in with Better Auth, and the proxy helpers for Next.js apps.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wwchen/bootstrap-stack.git",
+    "directory": "packages/auth"
+  },
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./better-auth": {
+      "types": "./dist/better-auth/index.d.ts",
+      "default": "./dist/better-auth/index.js"
+    },
+    "./proxy": {
+      "types": "./dist/proxy.d.ts",
+      "default": "./dist/proxy.js"
+    }
+  },
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@wwchen/stack-notify": "workspace:*",
+    "better-auth": "1.7.29",
+    "zod": "4.6.7"
+  },
+  "peerDependencies": {
+    "drizzle-orm": "0.45.4",
+    "next": "16.4.6"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.10",
+    "@electric-sql/pglite-socket": "0.2.13",
+    "@types/node": "^24.19.2",
+    "@types/pg": "^8.23.1",
+    "drizzle-kit": "0.31.11",
+    "pg": "8.23.1",
+    "typescript": "~6.0.3",
+    "vitest": "5.0.5"
+  }
+}

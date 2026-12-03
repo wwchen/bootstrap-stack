@@ -8,6 +8,13 @@
       "when": 1796136307509,
       "tag": "0000_stack_auth",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796268353378,
+      "tag": "0001_stack_rate_limit",
+      "breakpoints": true
     }
   ]
 }

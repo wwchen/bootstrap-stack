@@ -10,21 +10,33 @@ const stackPkg = JSON.parse(read("packages/stack/package.json"));
 /** The template's package.json, its two answers filled in. */
 const templatePkg = JSON.parse(
   read("template/package.json.jinja")
-    .replace("{{ app_slug }}", "app")
-    .replace("{{ stack_version }}", "0.0.0"),
+    .replaceAll("{{ app_slug }}", "app")
+    .replaceAll("{{ stack_version }}", "0.0.0"),
 );
+/** The suite's other packages the stack depends on (`@wwchen/stack-auth`, …). */
+const suitePackages = Object.keys(stackPkg.dependencies)
+  .filter((name) => name.startsWith("@wwchen/stack-"))
+  .sort();
 
-/** Every package source file as [path under src/, code with comments removed]. */
+/** The source directories of the packages the standing source rules cover, with the prefix their files are named by. */
+const sourceRoots: [prefix: string, dir: string][] = [
+  ["", "packages/stack/src/"],
+  ["@auth/", "packages/auth/src/"],
+];
+
+/** Every package source file as [path under src/, code with comments removed]; the auth package's paths start with `@auth/`. */
 function sourceFiles(): [string, string][] {
-  const src = fileURLToPath(new URL("packages/stack/src/", repoRoot));
-  return readdirSync(src, { recursive: true, encoding: "utf8" })
-    .filter((f) => /\.tsx?$/.test(f))
-    .map((f) => [
-      f.split("\\").join("/"),
-      readFileSync(`${src}${f}`, "utf8")
-        .replace(/\/\*[\s\S]*?\*\//g, "")
-        .replace(/(^|[^:])\/\/.*$/gm, "$1"),
-    ]);
+  return sourceRoots.flatMap(([prefix, dir]) => {
+    const src = fileURLToPath(new URL(dir, repoRoot));
+    return readdirSync(src, { recursive: true, encoding: "utf8" })
+      .filter((f) => /\.tsx?$/.test(f))
+      .map((f): [string, string] => [
+        `${prefix}${f.split("\\").join("/")}`,
+        readFileSync(`${src}${f}`, "utf8")
+          .replace(/\/\*[\s\S]*?\*\//g, "")
+          .replace(/(^|[^:])\/\/.*$/gm, "$1"),
+      ]);
+  });
 }
 
 describe("toolchain", () => {
@@ -37,7 +49,8 @@ describe("toolchain", () => {
   it("the stack names its dependencies and peers at exact versions", () => {
     expect(Object.keys(stackPkg.dependencies).sort()).toEqual([
       "@vercel/functions",
-      "better-auth",
+      "@wwchen/stack-auth",
+      "@wwchen/stack-notify",
       "pg",
       "zod",
     ]);
@@ -48,23 +61,36 @@ describe("toolchain", () => {
       "@lew-ds/lds-react",
       "@lew-ds/open-icons",
       "@storybook/nextjs-vite",
+      "drizzle-kit",
       "drizzle-orm",
       "next",
       "react",
       "react-dom",
       "storybook",
+      "typescript",
     ]);
     for (const [name, version] of Object.entries({
       ...stackPkg.dependencies,
       ...stackPkg.peerDependencies,
     })) {
-      expect(version, name).toMatch(/^\d+\.\d+\.\d+$/);
+      // Workspace packages are linked by `workspace:*` and published at the stack's version.
+      if (name.startsWith("@wwchen/")) expect(version, name).toBe("workspace:*");
+      // TypeScript's patch releases carry no breaking change, so the repository and the template take them with `~`.
+      else if (name === "typescript") expect(version, name).toMatch(/^~\d+\.\d+\.\d+$/);
+      else expect(version, name).toMatch(/^\d+\.\d+\.\d+$/);
     }
   });
 
   // The stack's package.json is the one place these versions are edited; `pnpm sync-pins` writes them into the template and the example.
   it("the template and the example pin every package they share with the stack at the stack's version", () => {
-    const pins: Record<string, string> = { ...stackPkg.dependencies, ...stackPkg.peerDependencies };
+    const pins: Record<string, string> = Object.fromEntries(
+      (
+        Object.entries({ ...stackPkg.dependencies, ...stackPkg.peerDependencies }) as [
+          string,
+          string,
+        ][]
+      ).filter(([name]) => !name.startsWith("@wwchen/")),
+    );
     const example = JSON.parse(read("examples/basic/package.json"));
     for (const [file, pkg] of [
       ["template", templatePkg],
@@ -86,15 +112,37 @@ describe("toolchain", () => {
     expect(templatePkg.scripts["storybook:build"]).toBe("storybook build");
   });
 
-  // An app's Renovate leaves the stack and its peers to the copier-update PR, so the list names exactly those.
-  it("the template's Renovate leaves exactly the stack and its peers to copier-update", () => {
+  // `stack db:check` and `stack db:upgrade` diff the schema through `drizzle-kit/api`; nothing else in the stack loads it.
+  it("drizzle-kit is an optional peer the template installs", () => {
+    expect(stackPkg.peerDependenciesMeta["drizzle-kit"]).toEqual({ optional: true });
+    expect(templatePkg.devDependencies["drizzle-kit"]).toBe(
+      stackPkg.peerDependencies["drizzle-kit"],
+    );
+  });
+
+  // An app's Renovate leaves the stack's packages and its peers to the copier-update PR, so the list names exactly those.
+  it("the template's Renovate leaves exactly the stack's packages and its peers to copier-update", () => {
     const renovate = JSON.parse(read("template/renovate.json"));
     const rule = renovate.packageRules.find((r: { description: string }) =>
       r.description.includes("copier-update"),
     );
     expect([...rule.matchPackageNames].sort()).toEqual(
-      ["@wwchen/stack", ...Object.keys(stackPkg.peerDependencies)].sort(),
+      ["@wwchen/stack", ...suitePackages, ...Object.keys(stackPkg.peerDependencies)].sort(),
     );
+  });
+
+  // The app imports auth and notify itself, so it depends on them at the stack's version; pnpm's one-day hold would stop the copier-update PR installing a release on the day it ships.
+  it("the template depends on the suite's packages at the stack's version, exempt from pnpm's release-age hold", () => {
+    expect(suitePackages).toEqual(["@wwchen/stack-auth", "@wwchen/stack-notify"]);
+    for (const name of suitePackages) {
+      expect(templatePkg.dependencies[name], name).toBe(templatePkg.dependencies["@wwchen/stack"]);
+    }
+    const workspace = read(
+      `template/${encodeURIComponent("{% if stack_version != 'workspace:*' %}pnpm-workspace.yaml{% endif %}")}`,
+    ).split("minimumReleaseAgeExclude:")[1];
+    for (const name of ["@wwchen/stack", ...suitePackages]) {
+      expect(workspace).toContain(`  - "${name}"\n`);
+    }
   });
 
   // Storybook's Vite runs Tailwind as a Vite plugin (`.storybook/main.ts`), at the version of `tailwindcss` the template installs.
@@ -193,6 +241,17 @@ describe("toolchain", () => {
     for (const pattern of ["copier.yml", ".git", "~*"]) expect(excludes).toContain(pattern);
   });
 
+  // An app's migration history is its own: a new app starts from the template's, and an update never adds to it (copier-tasks.test.ts runs Copier to prove it).
+  it("copier.yml writes drizzle/ for a new app only, never on update", () => {
+    const excludes = read("copier.yml").split("\n_exclude:")[1]?.split("\n_subdirectory:")[0] ?? "";
+    for (const pattern of ["drizzle", "drizzle/**"]) {
+      expect(excludes).toContain(`"{% if _copier_operation == 'update' %}${pattern}{% endif %}"`);
+    }
+    const skipped = read("copier.yml").split("_skip_if_exists:")[1]?.split("\n_tasks:")[0] ?? "";
+    expect(skipped).toMatch(/^ {2}- drizzle$/m);
+    expect(skipped).toMatch(/^ {2}- drizzle\/\*\*$/m);
+  });
+
   it("copier.yml refuses app names that would break the source they render into", () => {
     const validator = read("copier.yml").split("\napp_name:")[1]?.split("\napp_slug:")[0] ?? "";
     expect(validator).toContain("regex_search('[\"\\\\\\\\{}<>]')");
@@ -209,25 +268,15 @@ describe("toolchain", () => {
 
   // `next` has no exports map, so plain Node (the `stack` CLI loading an app's src/lib/auth.ts) resolves `next/headers.js` but not `next/headers`. Bundlers accept both.
   it("package source imports next subpaths by file", () => {
-    const src = fileURLToPath(new URL("packages/stack/src/", repoRoot));
-    const files = readdirSync(src, { recursive: true, encoding: "utf8" }).filter((f) =>
-      /\.tsx?$/.test(f),
-    );
-    for (const file of files) {
-      const bare = readFileSync(`${src}${file}`, "utf8").match(/from "next\/[^"]*(?<!\.js)"/g);
-      expect(bare, file).toBeNull();
+    for (const [file, code] of sourceFiles()) {
+      expect(code.match(/from "next\/[^"]*(?<!\.js)"/g), file).toBeNull();
     }
   });
 
   // The two rules above meet at `next/navigation`. Next's bundler gives server code its own `redirect`/`notFound` only for the bare specifier; `next/navigation.js` is the client module, whose router context does not exist in a route handler, so `next build` of any app whose route imports `@wwchen/stack/auth` fails. Plain Node cannot resolve the bare specifier, so it is imported on call, where only a request (never the CLI) reaches it.
   it("package source imports next/navigation only on call, by its bare name", () => {
-    const src = fileURLToPath(new URL("packages/stack/src/", repoRoot));
-    const files = readdirSync(src, { recursive: true, encoding: "utf8" }).filter((f) =>
-      /\.tsx?$/.test(f),
-    );
     let lazy = 0;
-    for (const file of files) {
-      const text = readFileSync(`${src}${file}`, "utf8");
+    for (const [file, text] of sourceFiles()) {
       expect(text, file).not.toMatch(/["']next\/navigation\.js["']/);
       expect(text, file).not.toMatch(/from ["']next\/navigation["']/);
       lazy += text.match(/\bimport\("next\/navigation"\)/g)?.length ?? 0;

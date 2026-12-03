@@ -3,8 +3,10 @@ import { spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { type Cli, type CliDeps, CliError, type ExecOptions, resolveDeps } from "./context.ts";
+import { dbCheck, dbUpgrade } from "./db.ts";
 import { dev } from "./dev.ts";
 import { doctor } from "./doctor.ts";
+import { migrateSuite } from "./migrate-suite.ts";
 import { devSetup, neonSeed, resetPreview, withNeon } from "./neon.ts";
 import { runScript } from "./run.ts";
 import { syncBlocksCommand } from "./sync-blocks.ts";
@@ -24,7 +26,11 @@ const USAGE = `usage: stack <command>
   user:create <email> [--admin]    add a user through the app's auth; --preview: on the shared
                                    preview branch (your own email only, to sign in on a preview)
   user:role <email> <admin|user>   change a user's role through the app's auth; --preview as above
-  sync-blocks [--check]            refresh the stack-owned blocks in AGENTS.md, CLAUDE.md, .gitignore, .env.example`;
+  sync-blocks [--check]            refresh the stack-owned blocks in AGENTS.md, CLAUDE.md, .gitignore, .env.example
+  db:check                         fail when src/db/schema.ts has changes drizzle/ has no migration for
+  db:upgrade                       generate drizzle/'s migration for the schema's changes, named stack_<version>
+  migrate-suite [--expect <version>]  move the app onto the suite's packages (@wwchen/stack-auth, -notify);
+                                   --expect: refuse unless the installed stack is that version`;
 
 /** The testable entry: every outside effect arrives through `deps`; the exit code comes back. */
 export async function runCli(argv: string[], deps: CliDeps): Promise<number> {
@@ -54,6 +60,12 @@ export async function runCli(argv: string[], deps: CliDeps): Promise<number> {
         return await userRole(cli, args);
       case "sync-blocks":
         return await syncBlocksCommand(cli, args);
+      case "db:check":
+        return await dbCheck(cli);
+      case "db:upgrade":
+        return await dbUpgrade(cli);
+      case "migrate-suite":
+        return await migrateSuite(cli, args);
     }
   } catch (error) {
     cli.error(

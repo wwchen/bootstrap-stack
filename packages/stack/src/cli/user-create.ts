@@ -3,7 +3,7 @@
 // `stack user:role <email> <admin|user>` — changes an existing user's role the same way.
 //
 // Where: like `stack with-neon`, your Neon dev branch unless DATABASE_URL or ENV_FILE says otherwise. Production is a deliberate `ENV_FILE=<production env file>` (docs/runbook.md). `--preview` is the shared `preview` branch, where a developer adds only their own email so they can sign in on a preview deployment; `stack neon reset-preview` drops it.
-import type { AppUser, AuthProvider, Role } from "../auth/types.ts";
+import type { AppUser, AuthProvider, Role } from "@wwchen/stack-auth";
 import { type Cli, CliError, importApp, loadAppEnv } from "./context.ts";
 import { devBranchEnv, PREVIEW, previewBranchEnv } from "./neon.ts";
 

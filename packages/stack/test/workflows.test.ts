@@ -35,6 +35,9 @@ function runShell(script: string, env: Record<string, string>, cwd?: string) {
   });
 }
 
+/** The packages release.yml publishes, dependencies first: auth depends on notify, the stack on both. */
+const releasedInOrder = ["notify", "auth", "stack"];
+
 const workflows = [
   ".github/workflows/ci.yml",
   ".github/workflows/app-ci.yml",
@@ -70,6 +73,16 @@ describe("workflows", () => {
     expect(text).toMatch(/postgres:18/);
     expect(text).toMatch(/TEST_DATABASE_URL/);
     expect(text).toMatch(/stack sync-blocks --check/);
+  });
+
+  // An app whose schema has a change drizzle/ lacks (its own, or a stack table's after an upgrade) would deploy without the table.
+  it("app-ci.yml's gate checks the schema against drizzle/, after the typecheck", () => {
+    const text = read(".github/workflows/app-ci.yml");
+    const gate = text.slice(text.indexOf("\n  gate:"), text.indexOf("\n  integration:"));
+    expect(gate).toContain("- run: pnpm exec stack db:check\n");
+    expect(gate.indexOf("pnpm exec stack db:check")).toBeGreaterThan(
+      gate.indexOf("- run: pnpm typecheck"),
+    );
   });
 
   describe("app-ci.yml's Storybook step, run as Actions runs it", () => {
@@ -115,7 +128,10 @@ describe("workflows", () => {
     });
 
     it("skips an app with no Storybook", () => {
-      expect(buildStorybook({ test: "vitest run" })).toEqual({ status: 0, pnpm: "" });
+      expect(buildStorybook({ test: "vitest run" })).toEqual({
+        status: 0,
+        pnpm: "",
+      });
     });
 
     it("runs in the gate job, after the tests", () => {
@@ -172,6 +188,194 @@ describe("workflows", () => {
     );
   });
 
+  describe("copier-update's Pick the release step, run as Actions runs it", () => {
+    const step = () =>
+      runBlock(read("template/.github/workflows/copier-update.yml"), "Pick the release", 10);
+
+    /** Runs the step in an app on `current`, with an `npm` that answers `stack.requiresDeployed` with `required`. */
+    function pick(opts: {
+      current: string;
+      required?: string;
+      requested?: string;
+      latest?: string;
+    }) {
+      const dir = mkdtempSync(join(tmpdir(), "copier-update-pick-"));
+      try {
+        writeFileSync(
+          join(dir, "package.json"),
+          JSON.stringify({ dependencies: { "@wwchen/stack": opts.current } }),
+        );
+        mkdirSync(join(dir, "bin"));
+        writeFileSync(
+          join(dir, "bin/npm"),
+          `#!/bin/sh\ncase "$*" in\n  *stack.requiresDeployed*) echo '${opts.required ?? ""}' ;;\n  *) echo '${opts.latest ?? "0.9.0"}' ;;\nesac\n`,
+          { mode: 0o755 },
+        );
+        const out = join(dir, "output");
+        writeFileSync(out, "");
+        const script = `PATH="${join(dir, "bin")}:$PATH"\n${step()}`;
+        const result = runShell(
+          script,
+          { REQUESTED: opts.requested ?? "", GITHUB_OUTPUT: out },
+          dir,
+        );
+        return { status: result.status, output: readFileSync(out, "utf8") };
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+
+    it("reads stack.requiresDeployed of the chosen release", () => {
+      expect(step()).toContain("stack.requiresDeployed");
+    });
+
+    it("stops at the required release when the app is older than it", () => {
+      const { status, output } = pick({
+        current: "0.4.0",
+        required: "0.6.0",
+        requested: "0.9.0",
+      });
+      expect(status).toBe(0);
+      expect(output).toContain("version=0.6.0\n");
+      expect(output).toContain("wanted=0.9.0\n");
+    });
+
+    it("compares each part as a number, not as text", () => {
+      const { output } = pick({
+        current: "0.9.0",
+        required: "0.10.0",
+        requested: "0.11.0",
+      });
+      expect(output).toContain("version=0.10.0\n");
+    });
+
+    it("goes on to the chosen release when the app is on the required one, or newer", () => {
+      for (const current of ["0.6.0", "0.7.3", "1.0.0"]) {
+        const { output } = pick({
+          current,
+          required: "0.6.0",
+          requested: "0.9.0",
+        });
+        expect(output, current).toContain("version=0.9.0\n");
+        expect(output, current).toContain("wanted=0.9.0\n");
+      }
+    });
+
+    it("does not stop when the release requires nothing, or something that is not a version", () => {
+      for (const required of ["", "latest", "0.6", "^0.6.0"]) {
+        const { status, output } = pick({
+          current: "0.4.0",
+          required,
+          requested: "0.9.0",
+        });
+        expect(status, required).toBe(0);
+        expect(output, required).toContain("version=0.9.0\n");
+      }
+    });
+
+    it("does not stop when the app's own version is not a plain X.Y.Z", () => {
+      for (const current of ["workspace:*", "^0.4.0", "0.4.0-rc.1"]) {
+        const { output } = pick({
+          current,
+          required: "0.6.0",
+          requested: "0.9.0",
+        });
+        expect(output, current).toContain("version=0.9.0\n");
+      }
+    });
+
+    it("does not stop at a release that is not older than the one chosen", () => {
+      const { output } = pick({
+        current: "0.4.0",
+        required: "0.9.0",
+        requested: "0.9.0",
+      });
+      expect(output).toContain("version=0.9.0\n");
+    });
+
+    it("takes the latest release when none is requested", () => {
+      const { output } = pick({
+        current: "0.4.0",
+        required: "0.6.0",
+        latest: "0.8.0",
+      });
+      expect(output).toContain("version=0.6.0\n");
+      expect(output).toContain("wanted=0.8.0\n");
+    });
+
+    it("still refuses a requested version that is not X.Y.Z", () => {
+      expect(pick({ current: "0.4.0", requested: "latest" }).status).not.toBe(0);
+    });
+  });
+
+  describe("copier-update's Bump step, run as Actions runs it", () => {
+    /** Runs the step in an app with `dependencies`, with an `npm` that answers the stack's peers with `peers` and a `git` and `pnpm` that do nothing. */
+    function bump(dependencies: Record<string, string>, peers: Record<string, string> = {}) {
+      const dir = mkdtempSync(join(tmpdir(), "copier-update-bump-"));
+      try {
+        writeFileSync(join(dir, "package.json"), JSON.stringify({ dependencies }));
+        mkdirSync(join(dir, ".github/workflows"), { recursive: true });
+        writeFileSync(join(dir, ".github/workflows/ci.yml"), "");
+        mkdirSync(join(dir, "bin"));
+        writeFileSync(join(dir, "bin/npm"), `#!/bin/sh\necho '${JSON.stringify(peers)}'\n`, {
+          mode: 0o755,
+        });
+        for (const name of ["git", "pnpm"]) {
+          writeFileSync(join(dir, "bin", name), "#!/bin/sh\n", { mode: 0o755 });
+        }
+        const step = runBlock(
+          read("template/.github/workflows/copier-update.yml"),
+          "Bump the package, its peers and the workflow ref",
+          10,
+        );
+        const result = runShell(
+          `PATH="${join(dir, "bin")}:$PATH"\n${step}`,
+          { VERSION: "0.9.0", RUNNER_TEMP: dir },
+          dir,
+        );
+        expect(result.status, result.stderr).toBe(0);
+        return JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).dependencies;
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+
+    it("moves the stack and the suite's other packages to the release together, and the peers to the versions it names", () => {
+      expect(
+        bump(
+          {
+            "@wwchen/stack": "0.6.3",
+            "@wwchen/stack-auth": "0.6.3",
+            "@wwchen/stack-notify": "0.6.3",
+            "@wwchen/other": "1.0.0",
+            next: "16.0.0",
+            zod: "4.0.0",
+          },
+          { next: "16.4.6" },
+        ),
+      ).toEqual({
+        "@wwchen/stack": "0.9.0",
+        "@wwchen/stack-auth": "0.9.0",
+        "@wwchen/stack-notify": "0.9.0",
+        "@wwchen/other": "1.0.0",
+        next: "16.4.6",
+        zod: "4.0.0",
+      });
+    });
+
+    it("adds none of the suite's packages to an app without them: migrate-suite does", () => {
+      expect(bump({ "@wwchen/stack": "0.6.3" })).toEqual({ "@wwchen/stack": "0.9.0" });
+    });
+  });
+
+  it("copier-update says on the PR that it stopped, and why", () => {
+    const text = read("template/.github/workflows/copier-update.yml");
+    const open = text.slice(text.indexOf("- name: Open the PR"));
+    expect(open).toMatch(/WANTED: \$\{\{ steps\.release\.outputs\.wanted \}\}/);
+    expect(open).toContain("requires it deployed first");
+    expect(open).toContain("follows on the next run");
+  });
+
   it("copier-update flags Copier conflicts: a draft PR and a failed run", () => {
     const text = read("template/.github/workflows/copier-update.yml");
     expect(text).toContain("git ls-files '*.rej'");
@@ -180,7 +384,7 @@ describe("workflows", () => {
     expect(text).toMatch(/Copier left conflicts in:[\s\S]*exit 1/);
   });
 
-  it("release-please keeps one version for the package, template and workflows", () => {
+  it("release-please keeps one version for the packages, template and workflows", () => {
     const config = JSON.parse(read("release-please-config.json"));
     const manifest = JSON.parse(read(".release-please-manifest.json"));
     const pkg = config.packages["."];
@@ -189,8 +393,14 @@ describe("workflows", () => {
       typeof f === "string" ? f : f.path,
     );
     expect(extra).toContain("copier.yml");
-    expect(extra).toContain("packages/stack/package.json");
-    expect(manifest["."]).toBe(JSON.parse(read("packages/stack/package.json")).version);
+    for (const name of releasedInOrder) {
+      expect(pkg["extra-files"]).toContainEqual({
+        type: "json",
+        path: `packages/${name}/package.json`,
+        jsonpath: "$.version",
+      });
+      expect(manifest["."]).toBe(JSON.parse(read(`packages/${name}/package.json`)).version);
+    }
   });
 
   it("before 1.0, a breaking change bumps the minor version, not to 1.0.0", () => {
@@ -198,14 +408,17 @@ describe("workflows", () => {
     expect(pkg["bump-minor-pre-major"]).toBe(true);
   });
 
-  it("the package declares the repository npm provenance checks against", () => {
-    const pkg = JSON.parse(read("packages/stack/package.json"));
-    expect(pkg.repository).toEqual({
-      type: "git",
-      url: "git+https://github.com/wwchen/bootstrap-stack.git",
-      directory: "packages/stack",
-    });
-  });
+  it.each(releasedInOrder)(
+    "packages/%s declares the repository npm provenance checks against",
+    (name) => {
+      const pkg = JSON.parse(read(`packages/${name}/package.json`));
+      expect(pkg.repository).toEqual({
+        type: "git",
+        url: "git+https://github.com/wwchen/bootstrap-stack.git",
+        directory: `packages/${name}`,
+      });
+    },
+  );
 
   it("publishes the release's own tag, never the commit the run started from", () => {
     const workflow = read(".github/workflows/release.yml");
@@ -247,17 +460,161 @@ describe("workflows", () => {
       }
     });
 
-    it("refuses to publish a package whose version is not the tag's", () => {
+    it("refuses to publish when any package's version is not the tag's", () => {
       const script = runBlock(publish(), "The tag carries its own version", 10);
       const dir = mkdtempSync(join(tmpdir(), "release-version-"));
+      const write = (name: string, version: string) => {
+        mkdirSync(join(dir, "packages", name), { recursive: true });
+        writeFileSync(join(dir, "packages", name, "package.json"), JSON.stringify({ version }));
+      };
       try {
-        mkdirSync(join(dir, "packages/stack"), { recursive: true });
-        writeFileSync(
-          join(dir, "packages/stack/package.json"),
-          JSON.stringify({ version: "0.2.1" }),
-        );
+        for (const name of releasedInOrder) write(name, "0.2.1");
         expect(runShell(script, { TAG: "v0.2.1" }, dir).status).toBe(0);
         expect(runShell(script, { TAG: "v0.2.2" }, dir).status).not.toBe(0);
+        for (const name of releasedInOrder) {
+          write(name, "0.2.2");
+          const result = runShell(script, { TAG: "v0.2.1" }, dir);
+          expect(result.status, name).not.toBe(0);
+          expect(result.stdout, name).toContain(`packages/${name}/package.json says v0.2.2`);
+          write(name, "0.2.1");
+        }
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  });
+
+  it("the publish job builds and tests every package, with provenance through trusted publishing", () => {
+    const publish = read(".github/workflows/release.yml").split("\n  publish:")[1] ?? "";
+    expect(publish).toMatch(/id-token: write/);
+    expect(publish).toMatch(/- run: pnpm -r build\n/);
+    expect(publish).toMatch(/- run: pnpm -r test\n/);
+    expect(publish.indexOf("pnpm -r test")).toBeLessThan(publish.indexOf("- name: Publish"));
+  });
+
+  describe("the publish step, run as Actions runs it", () => {
+    const script = () =>
+      runBlock(read(".github/workflows/release.yml").split("\n  publish:")[1] ?? "", "Publish", 10);
+
+    /** A checkout with the three packages at `version`, and `pnpm` and `npm` stand-ins that log each call. */
+    function checkout(version: string) {
+      const dir = mkdtempSync(join(tmpdir(), "release-publish-"));
+      for (const name of releasedInOrder) {
+        mkdirSync(join(dir, "packages", name), { recursive: true });
+        const pkgName = name === "stack" ? "@wwchen/stack" : `@wwchen/stack-${name}`;
+        writeFileSync(
+          join(dir, "packages", name, "package.json"),
+          JSON.stringify({ name: pkgName, version }),
+        );
+      }
+      const bin = join(dir, "bin");
+      mkdirSync(bin);
+      // pnpm pack: writes the tarball into --pack-destination and reports it as `pnpm pack --json` does.
+      writeFileSync(
+        join(bin, "pnpm"),
+        `#!/bin/sh
+echo "pnpm $* in $(basename "$(dirname "$PWD")")/$(basename "$PWD")" >> "$LOG"
+[ "$1" = pack ] || exit 0
+while [ $# -gt 0 ]; do [ "$1" = --pack-destination ] && dest="$2"; shift; done
+file="$dest/$(node -p "require('./package.json').name.slice(1).replace('/', '-') + '-' + require('./package.json').version").tgz"
+: > "$file"
+printf '{"name": "x", "filename": "%s"}\\n' "$file"
+`,
+        { mode: 0o755 },
+      );
+      // npm view answers the version only when it is in PUBLISHED; an unknown package is a 404, as npm does.
+      writeFileSync(
+        join(bin, "npm"),
+        `#!/bin/sh
+echo "npm $*" >> "$LOG"
+if [ "$1" = view ]; then
+  case " $PUBLISHED " in *" $2 "*) echo "\${2##*@}" ;; *) echo "npm error code E404" >&2; exit 1 ;; esac
+fi
+[ "$1" = publish ] && [ "$FAIL_PUBLISH" != "" ] && case "$2" in *"$FAIL_PUBLISH"*) exit 1 ;; esac
+exit 0
+`,
+        { mode: 0o755 },
+      );
+      const run = (env: Record<string, string> = {}) => {
+        const log = join(dir, "calls.log");
+        writeFileSync(log, "");
+        const result = runShell(
+          script(),
+          {
+            PATH: `${bin}:${process.env.PATH ?? ""}`,
+            TMPDIR: dir,
+            LOG: log,
+            PUBLISHED: "",
+            ...env,
+          },
+          dir,
+        );
+        return { ...result, calls: readFileSync(log, "utf8").trim().split("\n").filter(Boolean) };
+      };
+      return { dir, run };
+    }
+
+    it("packs each package with pnpm pack and publishes the tarball: notify, then auth, then the stack", () => {
+      const { dir, run } = checkout("0.7.0");
+      try {
+        const result = run();
+        expect(result.status, result.stderr).toBe(0);
+        const packs = result.calls.filter((call) => call.startsWith("pnpm pack"));
+        expect(packs.map((call) => call.split(" in ")[1])).toEqual([
+          "packages/notify",
+          "packages/auth",
+          "packages/stack",
+        ]);
+        const publishes = result.calls.filter((call) => call.startsWith("npm publish"));
+        expect(publishes).toHaveLength(3);
+        const tarballs = ["stack-notify", "stack-auth", "stack"].map(
+          (n) => `wwchen-${n}-0.7.0.tgz`,
+        );
+        for (const [i, tarball] of tarballs.entries()) {
+          const [, , path, ...flags] = publishes[i].split(" ");
+          expect(path.endsWith(`/${tarball}`), path).toBe(true);
+          expect(flags).toEqual(["--provenance", "--access", "public"]);
+        }
+        // Each is checked on npm before it is packed.
+        const order = result.calls.map((call) => call.split(" ").slice(0, 3).join(" "));
+        expect(order.filter((call) => !call.startsWith("npm publish"))).toEqual([
+          "npm view @wwchen/stack-notify@0.7.0",
+          "pnpm pack --pack-destination",
+          "npm view @wwchen/stack-auth@0.7.0",
+          "pnpm pack --pack-destination",
+          "npm view @wwchen/stack@0.7.0",
+          "pnpm pack --pack-destination",
+        ]);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("skips a package whose version npm already has, and publishes the rest", () => {
+      const { dir, run } = checkout("0.7.0");
+      try {
+        const result = run({ PUBLISHED: "@wwchen/stack-notify@0.7.0 @wwchen/stack-auth@0.7.0" });
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout).toContain("@wwchen/stack-notify@0.7.0 is already on npm");
+        expect(result.stdout).toContain("@wwchen/stack-auth@0.7.0 is already on npm");
+        const packs = result.calls.filter((call) => call.startsWith("pnpm pack"));
+        expect(packs.map((call) => call.split(" in ")[1])).toEqual(["packages/stack"]);
+        const publishes = result.calls.filter((call) => call.startsWith("npm publish"));
+        expect(publishes).toHaveLength(1);
+        expect(publishes[0]).toContain("wwchen-stack-0.7.0.tgz");
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("stops at the first publish that fails, so a dependent is never published without it", () => {
+      const { dir, run } = checkout("0.7.0");
+      try {
+        const result = run({ FAIL_PUBLISH: "wwchen-stack-auth-" });
+        expect(result.status).not.toBe(0);
+        const publishes = result.calls.filter((call) => call.startsWith("npm publish"));
+        expect(publishes).toHaveLength(2);
+        expect(publishes.join("\n")).not.toContain("wwchen-stack-0.7.0.tgz");
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }

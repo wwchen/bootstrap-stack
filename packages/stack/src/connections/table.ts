@@ -1,5 +1,5 @@
+import type { AuthTables } from "@wwchen/stack-auth/better-auth";
 import { pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
-import type { AuthTables } from "../auth/better-auth/tables.ts";
 
 /**
  * The `connection` table: an account at another service that a signed-in person connected so the app can work on their behalf. The app re-exports it from its schema next to the auth tables, so drizzle-kit generates it into the app's own migrations.
