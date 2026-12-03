@@ -70,10 +70,15 @@ export type StackPackage = {
 
 export type StackConfig = { packages: StackPackage[] };
 
-/** The app's composition, the default export of its `stack.config.ts`. Throws on two packages with one name. */
-export function defineStack(config: { packages: StackPackage[] }): StackConfig {
+/** A function has `call`, so a package's factory listed without its call (`infra` for `infra()`) is a type error in `defineStack`. */
+type NotAFactory = { call?: never };
+
+/** The app's composition, the default export of its `stack.config.ts`. Throws on two packages with one name; the `stack` CLI refuses an entry that is not a package. */
+export function defineStack(config: { packages: (StackPackage & NotAFactory)[] }): StackConfig {
   const seen = new Set<string>();
-  for (const { name } of config.packages) {
+  for (const entry of config.packages) {
+    const name: unknown = (entry as Partial<StackPackage> | null)?.name;
+    if (typeof name !== "string") continue;
     if (seen.has(name)) throw new Error(`stack.config.ts: two packages are named ${name}`);
     seen.add(name);
   }

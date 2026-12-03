@@ -170,6 +170,40 @@ describe("the stack CLI host", () => {
     expect(t.err).toEqual(["stack.config.ts: two packages are named a"]);
   });
 
+  // A factory listed without its call composes as a package with no commands and no blocks, and sync-blocks would remove its blocks.
+  it("refuses every entry that is not a package, one line each, and runs nothing", async () => {
+    const ran: string[] = [];
+    function infra(): StackPackage {
+      return pkg("@scope/infra", ["sync-blocks"], ran);
+    }
+    const authCommands = (_opts: { auth: unknown }) => pkg("@scope/auth", [], ran);
+    const t = withConfig(() => ({
+      default: {
+        packages: [
+          infra,
+          null,
+          3,
+          { commands: {} },
+          { name: "" },
+          authCommands,
+          pkg("ok", [], ran),
+        ],
+      },
+    }));
+    expect(await runCli(["sync-blocks"], t.deps)).toBe(1);
+    expect(t.err.join("\n").split("\n")).toEqual([
+      "stack.config.ts: packages[0] is a function, not a package; call it: `infra()`",
+      "stack.config.ts: packages[1] is null, not a package",
+      "stack.config.ts: packages[2] is a number, not a package",
+      "stack.config.ts: packages[3] has no name: a package is an object with a non-empty string `name`",
+      "stack.config.ts: packages[4] has no name: a package is an object with a non-empty string `name`",
+      "stack.config.ts: packages[5] is a function, not a package; call it: `authCommands(…)`",
+      "Nothing was run.",
+    ]);
+    expect(t.out).toEqual([]);
+    expect(ran).toEqual([]);
+  });
+
   it("loads a command's module only when that command runs", async () => {
     const loaded: string[] = [];
     const t = composing({
@@ -199,6 +233,14 @@ describe("defineStack", () => {
   it("returns the config it is given", () => {
     const packages = [pkg("a", [], []), pkg("b", [], [])];
     expect(defineStack({ packages })).toEqual({ packages });
+  });
+
+  it("makes a package's factory listed without its call a type error, and leaves refusing it to the CLI", () => {
+    const infra = (): StackPackage => pkg("@scope/infra", [], []);
+    // @ts-expect-error A factory, not the package it returns.
+    expect(defineStack({ packages: [infra] }).packages).toEqual([infra]);
+    // A null entry does not throw here; the stack CLI names it.
+    expect(() => defineStack({ packages: [null as unknown as StackPackage] })).not.toThrow();
   });
 
   it("refuses two packages with one name", () => {

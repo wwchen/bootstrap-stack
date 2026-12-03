@@ -26,7 +26,29 @@ export async function loadPackages(cli: Cli): Promise<StackPackage[]> {
       `${CONFIG}: its default export is not a composition. Export \`defineStack({ packages: [...] })\` as its default.`,
     );
   }
+  const problems = packages.flatMap((entry, index) => {
+    const problem = notAPackage(entry);
+    return problem ? [`${CONFIG}: packages[${index}] ${problem}`] : [];
+  });
+  if (problems.length > 0) throw new CliError([...problems, "Nothing was run."].join("\n"));
   return [builtin, ...(packages as StackPackage[])];
+}
+
+/**
+ * Why a `packages` entry is not a package, or undefined when it is one: a non-null object, not a function, with a non-empty string `name`. A package's factory listed without its call (`infra` for `infra()`) has a string `name` too; composed as is it would give no commands and no blocks, and `sync-blocks` would remove its blocks.
+ */
+function notAPackage(entry: unknown): string | undefined {
+  if (typeof entry === "function") {
+    const name = entry.name || "the factory";
+    return `is a function, not a package; call it: \`${name}(${entry.length > 0 ? "…" : ""})\``;
+  }
+  if (entry === null) return "is null, not a package";
+  if (typeof entry !== "object") return `is a ${typeof entry}, not a package`;
+  const { name } = entry as { name?: unknown };
+  if (typeof name !== "string" || name === "") {
+    return "has no name: a package is an object with a non-empty string `name`";
+  }
+  return undefined;
 }
 
 /** Each command, sorted, with the packages that give it. */
