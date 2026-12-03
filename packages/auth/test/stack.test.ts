@@ -58,6 +58,10 @@ describe("authCommands()", () => {
     const check = async (h: DoctorFacts) =>
       (await Promise.all(composed.doctorChecks.map((c) => c(h)))).flat();
 
+    it("is named, so `stack doctor` names it when it fails", () => {
+      expect(composed.doctorChecks.map((c) => c.name)).toEqual(["previewOwnSecrets"]);
+    });
+
     it.each(["BETTER_AUTH_SECRET", "GOOGLE_CLIENT_SECRET"])(
       "warns when one %s variable targets Production and Preview",
       async (key) => {
@@ -82,7 +86,7 @@ describe("authCommands()", () => {
   });
 
   // Every `stack` command imports this module through the app's stack.config.ts, so what it loads is what the built file and its static imports and re-exports load. The user commands' module (Better Auth, Next and the package's index behind it) is a dynamic import, made only when a command runs.
-  it("imports nothing heavy at load: no Better Auth, no Next, not the package's index", () => {
+  it("imports nothing at load: no Better Auth, no Next, not the package's index", () => {
     const dist = fileURLToPath(new URL("../dist/", import.meta.url));
     const entry = join(dist, "stack.js");
     expect(existsSync(entry), `${entry}: build the package first (pnpm -r build)`).toBe(true);
@@ -109,7 +113,7 @@ describe("authCommands()", () => {
     expect(loaded).toContain("stack.js");
     expect(loaded.filter((f) => /^(?:index\.js|better-auth\/|commands\/)/.test(f))).toEqual([]);
     expect(packages.filter((s) => /^(?:better-auth|next)(?:\/|$)/.test(s))).toEqual([]);
-    // `@wwchen/stack` is imported for its types alone, which the build erases; `@wwchen/stack/vercel` for the shared doctor check, and the core's boundary test keeps it to Node's own modules.
-    expect(packages).toEqual(["@wwchen/stack/vercel"]);
+    // `@wwchen/stack` is imported for its types alone, which the build erases.
+    expect(packages).toEqual([]);
   });
 });
