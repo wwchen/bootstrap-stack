@@ -558,6 +558,29 @@ describe("workflows", () => {
     expect(publish.indexOf("pnpm -r test")).toBeLessThan(publish.indexOf("- name: Publish"));
   });
 
+  // The example is rendered, never committed: the stack's example test and the upgrade's suite tests read and typecheck it, so the publish job renders, links and syncs it before it tests, with ci.yml's own steps.
+  it("the publish job renders the example before it tests, with ci.yml's steps", () => {
+    const publish = read(".github/workflows/release.yml").split("\n  publish:")[1] ?? "";
+    const ci = read(".github/workflows/ci.yml");
+    const steps = [
+      /- uses: astral-sh\/setup-uv@[0-9a-f]{40} # v[\d.]+\n/,
+      /- run: node scripts\/render-example\.mjs\n/,
+      /- run: pnpm install --frozen-lockfile\n/,
+      /- run: pnpm --dir examples\/basic exec stack sync-blocks\n/,
+    ];
+    const test = publish.indexOf("- run: pnpm -r test");
+    let at = publish.indexOf("- run: pnpm -r build");
+    expect(at).toBeGreaterThan(-1);
+    for (const step of steps) {
+      const line = publish.slice(at).match(step)?.[0];
+      expect(line, String(step)).toBeDefined();
+      // The same line, pin included, as ci.yml runs.
+      expect(ci).toContain(line);
+      at = publish.indexOf(line as string, at);
+      expect(at).toBeLessThan(test);
+    }
+  });
+
   describe("the publish step, run as Actions runs it", () => {
     const script = () =>
       runBlock(read(".github/workflows/release.yml").split("\n  publish:")[1] ?? "", "Publish", 10);

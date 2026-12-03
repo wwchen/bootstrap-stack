@@ -91,6 +91,14 @@ jobs:
 
       - run: pnpm -r build
 
+      # uv runs Copier: to render the example, and for the tests that render the template.
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      # The example is the template rendered now, as in ci.yml: the stack's and the upgrade's tests read and typecheck it. The second frozen install links it; its stack.config.ts imports the packages, so sync-blocks runs once they are built and linked.
+      - run: node scripts/render-example.mjs
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir examples/basic exec stack sync-blocks
+
       - run: pnpm -r test
 
       # Dependencies first: auth depends on notify and peers on the stack, infra peers on the stack, and notify and the upgrade depend on no package of the suite, so a package is never on npm before what it depends on. `pnpm pack` turns `workspace:*` into the exact version; npm publishes the tarball. A version npm already has is skipped, so a run by hand finishes a release that stopped part-way. Trusted publishing needs npm >= 11.5.1; Node 24 ships a newer npm.
