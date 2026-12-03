@@ -461,7 +461,10 @@ describe("stack migrate-suite: a provider given rate_limit the schema does not e
     expect(err).toContain(
       "src/lib/auth.ts gives betterAuthProvider the rate_limit table from authTables(), and src/db/schema.ts does not export it: every sign-in would answer `unavailable` until the table is exported and migrated.",
     );
-    expect(err).toContain("then run `pnpm exec stack db:upgrade`");
+    expect(err).toContain("run this command again, then `pnpm exec stack db:upgrade`");
+    // Copier runs its tasks before it puts back the app's own changes, so the tree this leaves must never be committed.
+    expect(err).toContain("commit nothing from this run");
+    expect(err).toContain("run `copier update` again with `--skip-tasks`");
     // Nothing half-done: rateLimit is added nowhere, every other change is complete and installed.
     expect(read(root, SCHEMA)).toBe(movedImports(before[SCHEMA] as string));
     expect(read(root, AUTH)).toBe(movedImports(before[AUTH] as string));

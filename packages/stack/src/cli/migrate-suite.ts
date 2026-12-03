@@ -595,7 +595,7 @@ function rateLimitEdits(
   if (auth.kind === "has") return result;
   if (auth.kind === "carries") {
     if (schema.kind === "manual") {
-      result.refusal = `${AUTH_FILE} gives betterAuthProvider the rate_limit table from authTables(), and ${SCHEMA} does not export it: every sign-in would answer \`unavailable\` until the table is exported and migrated. Make ${SCHEMA} read as printed above, then run \`pnpm exec stack db:upgrade\` and commit the migration it generates.`;
+      result.refusal = `${AUTH_FILE} gives betterAuthProvider the rate_limit table from authTables(), and ${SCHEMA} does not export it: every sign-in would answer \`unavailable\` until the table is exported and migrated. Make ${SCHEMA} read as printed above, run this command again, then \`pnpm exec stack db:upgrade\` and \`pnpm exec stack sync-blocks\`, and commit the migration with the rest. As a Copier task, this stopped \`copier update\` before it put back the app's own changes to the template's files, so commit nothing from this run: discard it (\`git reset --hard && git clean -fd\`), run \`copier update\` again with \`--skip-tasks\`, then \`pnpm install\` and the steps above.`;
     }
     return result;
   }
