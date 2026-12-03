@@ -23,7 +23,7 @@ Out: assume-roles and a template for apps without auth, such as an anonymous sta
 - Auth exports `.`, `./better-auth`, `./proxy`. Notify exports `.`.
 - Neither package reads env vars; `stackEnvSchema` stays in the stack.
 - The sink stays generic (first link of each message, nothing else). `waitForMagicLink` becomes `waitForLink`.
-- Boundary: no `@wwchen/stack` in any dependency section (a test checks), `rootDir` per package, pnpm's strict resolution. Auth's tests get their own small PGlite and server-action helpers.
+- Boundary: no `@wwchen/stack` in any dependency section (a test checks), `rootDir` per package, pnpm's strict resolution. This is stricter than the suite's rule (`2026-12-03-suite-roadmap.md`: a package may depend on the core) only while the stack re-exports auth and notify, which would make a cycle; it relaxes when the re-exports go. Auth's tests get their own small PGlite and server-action helpers.
 
 ## Password interface
 
