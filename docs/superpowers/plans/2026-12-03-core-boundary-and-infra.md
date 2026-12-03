@@ -286,7 +286,7 @@ it("declares only @wwchen/stack, as a peer", ...);                              
 - This release's edits, each on the TypeScript syntax tree, each a no-op when already done, every edit worked out before any write:
   1. **Write `stack.config.ts` when absent.** It composes `infra()` always, `notify()` if `package.json` depends on `@wwchen/stack-notify`, and `authCommands(...)` with the `src/lib/auth.ts` loader if it depends on `@wwchen/stack-auth` and that file exists. If it depends on auth but the file is absent, print a to-do.
   2. **Add `@wwchen/stack-infra`** at the stack's spec to `dependencies` and to `pnpm-workspace.yaml`'s release-age exemptions (the suite move's existing mechanism).
-  3. **Move `env.ts` onto fragments.** `defineEnv({ schema: { ...stackEnvSchema, …own }, productionRequired: [...stackProductionRequired, …], groups: { ...stackGroups, … } })` becomes `fragments: [coreEnv, dbEnv, <connectionsEnv if any source imports @wwchen/stack/connections>, <authEnv if auth>, <notifyEnv if notify>]`. The app's own fields, required names and groups stay; the imports are rewritten. A bare `stackEnv()` call becomes the same `defineEnv` with no own fields.
+  3. **Move `env.ts` onto fragments.** `defineEnv({ schema: { ...stackEnvSchema, …own }, productionRequired: [...stackProductionRequired, …], groups: { ...stackGroups, … } })` becomes `fragments: [coreEnv, dbEnv, <connectionsEnv if any source imports @wwchen/stack/connections>, <authEnv if auth>, <notifyEnv if notify>]`. The app's own fields, required names and groups stay; the imports are rewritten. Every name is defined once: an app field whose name a fragment also defines (an app's own `EMAIL_FROM` with another default) is kept, and printed as `<file>:<line>: <NAME> is also defined by <fragment>; keep one`. The app then fails at startup until someone resolves it, so the upgrade PR's CI shows it. A bare `stackEnv()` call becomes the same `defineEnv` with no own fields.
   4. **Rewrite `apiHandler({ auth: X, admin: Y, …rest }, fn)` object-literal calls, in any file**, to `apiHandler({ gate: X.gate({ admin: Y }), …rest }, fn)`. Without `admin`, the result is `X.gate()`.
   5. **Rewrite `healthRoute({ db: D, migrationsFolder: M?, token })`** to `healthRoute({ token, checks: [databaseCheck(D, { migrationsFolder: M })] })`, adding `databaseCheck`'s import from `@wwchen/stack/db`.
   6. **Pass `authTestEnv` in `vitest.config.ts`:** in `stackVitestConfig({ test: { env: { ...authTestEnv, …existing } } })`, when the app depends on auth.
@@ -303,6 +303,7 @@ it("changes nothing in the example the template renders", ...);             // t
 it("prints an apiHandler call built from a variable, with file and line, and leaves it", ...);
 it("prints env.ts in another shape and leaves it", ...);
 it("lists a file with conflict markers and edits nothing in it", ...);
+it("prints an app field that a fragment also defines, with its file and line", ...);   // EMAIL_FROM in the app schema: to-do names notifyEnv
 it("refuses when the installed @wwchen/stack is another version", ...);
 it("declares no @wwchen/stack-* package", ...);                              // boundary
 ```
