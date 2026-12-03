@@ -16,7 +16,6 @@ import {
 } from "../syntax.ts";
 import { templateCommentEdits, VITEST_COMMENT } from "./comments.ts";
 
-export const VITEST_CONFIG = "vitest.config.ts";
 const PRESET = `${STACK}/configs/vitest`;
 const SECRET = "authTestEnv";
 const BY_HAND = `add ...${SECRET} (from "${AUTH_ENV}") to stackVitestConfig's test.env`;

@@ -114,6 +114,7 @@ Copier writes the file for a new app and never overwrites it after: `copier upda
 - **`healthRoute`, onto checks:** `healthRoute({ db: D, migrationsFolder: M, token })` becomes `healthRoute({ token, checks: [databaseCheck(D, { migrationsFolder: M })] })`, with `databaseCheck` imported from `@wwchen/stack/db`.
 - **`vitest.config.ts`,** when the app depends on auth: `stackVitestConfig({ test: { env: { ...authTestEnv, …existing } } })`, with `authTestEnv` (auth's test-only secret) imported from `@wwchen/stack-auth/env`. In both `vitest.config.ts` and the env's file, the template's comment on the call it rewrites takes this release's text.
 - **`safeNext` and `clientIp`:** their imports and re-exports from `@wwchen/stack-auth` move to `@wwchen/stack/http`; a declaration that names other auth exports too is split in two.
+- **`AGENTS.md`, `CLAUDE.md`, `.gitignore` and `.env.example`:** the template's comment on where the app's own text goes takes this release's text, which speaks of the stack's blocks (one per composed package), not one block. A comment in the app's own words is left as it is.
 
 It also moves any import still on a path the suite's packages took (`@wwchen/stack/auth`, `/mail`, …), then formats the files it rewrote with the app's Biome, writes them, and installs, so Copier's next tasks load the new `stack.config.ts`.
 

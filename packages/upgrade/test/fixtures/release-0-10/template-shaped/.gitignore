@@ -1,0 +1,4 @@
+# This app's own ignores go above the stack block; the block keeps `!.env.example` last.
+
+# BEGIN:stack
+# END:stack

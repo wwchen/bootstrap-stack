@@ -1,14 +1,16 @@
-// This release's edits: the app composes its packages in `stack.config.ts`, depends on `@wwchen/stack-infra`, builds its env from fragments, gates `apiHandler`, passes `healthRoute` its checks, gives Vitest auth's test secret, and imports `safeNext` and `clientIp` from the stack. Each edit is a no-op on an app already moved.
+// This release's edits: the app composes its packages in `stack.config.ts`, depends on `@wwchen/stack-infra`, builds its env from fragments, gates `apiHandler`, passes `healthRoute` its checks, gives Vitest auth's test secret, imports `safeNext` and `clientIp` from the stack, and its block files' template comments say there is a block per package. Each edit is a no-op on an app already moved.
 import type * as TS from "typescript";
 import { AUTH, CONNECTIONS, INFRA, NOTIFY } from "../modules.ts";
+import { VITEST_CONFIG } from "../paths.ts";
 import { type FileChange, moduleReferences, type Ts } from "../syntax.ts";
 import { apiHandlerEdit } from "./api-handler.ts";
 import { envEdit, FRAGMENTS, type Fragment } from "./env.ts";
 import { healthRouteEdit } from "./health-route.ts";
 import { httpImportsEdit } from "./http-imports.ts";
-import { VITEST_CONFIG, vitestConfigEdit } from "./vitest-config.ts";
+import { vitestConfigEdit } from "./vitest-config.ts";
 
-export { STACK_CONFIG, stackConfig } from "./stack-config.ts";
+export { BLOCK_FILE_COMMENTS, blockFileCommentEdit } from "./comments.ts";
+export { stackConfig } from "./stack-config.ts";
 
 /** The packages this release adds to the app's dependencies, at the stack's version. */
 export const ADDED = [INFRA];

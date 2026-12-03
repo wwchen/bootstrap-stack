@@ -3,6 +3,7 @@
 // Imports are found with the TypeScript compiler API, never by searching text: a comment or a string that names an old path stays as it is.
 import type * as TS from "typescript";
 import { AUTH, NOTIFY, STACK } from "./modules.ts";
+import { WORKSPACE } from "./paths.ts";
 import {
   type Edit,
   type FileChange,
@@ -26,7 +27,6 @@ const MOVED = new Map<string, string>([
 /** The one name `@wwchen/stack/mail` exports that lives in auth, not notify. */
 const MAGIC = "waitForMagicLink";
 
-export const WORKSPACE = "pnpm-workspace.yaml";
 export const RELEASE_AGE_EXCLUDE = "minimumReleaseAgeExclude";
 const SECTIONS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
 

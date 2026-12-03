@@ -7,7 +7,11 @@ import { describe, expect, it } from "vitest";
 import { OWN_VERSION } from "../src/context.ts";
 import { annotation, editFile, TODO_HEADING, todoSummary } from "../src/index.ts";
 import { FRAGMENTS } from "../src/release-0-10/env.ts";
-import type { FileEdit } from "../src/release-0-10/index.ts";
+import {
+  BLOCK_FILE_COMMENTS,
+  blockFileCommentEdit,
+  type FileEdit,
+} from "../src/release-0-10/index.ts";
 import {
   appFrom,
   example,
@@ -48,6 +52,13 @@ const changed = (before: Record<string, string>, after: Record<string, string>) 
     .filter((path) => before[path] !== after[path])
     .sort();
 
+/** A block file's own text: every marked block taken out, and runs of blank lines made one. */
+const outsideBlocks = (text: string) =>
+  text
+    .replace(/^(?:<!-- |# )BEGIN:(\S+)(?: -->)?\n[\s\S]*?^(?:<!-- |# )END:\1(?: -->)?\n/gm, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+
 /** A file's code without its comment lines. */
 const code = (text: string) =>
   text
@@ -78,6 +89,9 @@ describe("this release's edits", () => {
     for (const path of filesIn(expected).filter((path) => /\.tsx?$/.test(path))) {
       expect(code(read(expected, path)), path).toBe(code(read(example, path)));
     }
+    for (const { file } of BLOCK_FILE_COMMENTS) {
+      expect(outsideBlocks(read(expected, file)), file).toBe(outsideBlocks(read(example, file)));
+    }
   });
 
   it("leaves an app that typechecks", async () => {
@@ -98,6 +112,11 @@ describe("this release's edits", () => {
         "  src/app/api/health/route.ts",
         "  src/lib/env.ts",
         "  vitest.config.ts",
+        "stack-upgrade: the template's comment on the stack's blocks reworded in 4 files:",
+        "  .env.example",
+        "  .gitignore",
+        "  AGENTS.md",
+        "  CLAUDE.md",
         "stack-upgrade: pnpm-workspace.yaml: minimumReleaseAgeExclude now lists @wwchen/stack-infra, @wwchen/stack-upgrade",
       ].join("\n"),
     );
@@ -136,6 +155,42 @@ describe("this release's edits", () => {
     expect(out).toBe("stack-upgrade: nothing to change");
     expect(pnpm).toEqual([]);
     expect(snapshot(root)).toEqual(before);
+  });
+
+  describe("the template's comment in a block file", () => {
+    const [gitignore] = BLOCK_FILE_COMMENTS.filter((c) => c.file === ".gitignore");
+    const [claude] = BLOCK_FILE_COMMENTS.filter((c) => c.file === "CLAUDE.md");
+    if (!gitignore || !claude) throw new Error("the .gitignore and CLAUDE.md comments");
+    const ignores = (comment: string, eol = "\n") =>
+      [comment, "", "# BEGIN:stack", "# END:stack", ""].join(eol);
+
+    it("is the 0.9 template's text in the 0.9-shaped app", () => {
+      for (const { file, template09 } of BLOCK_FILE_COMMENTS) {
+        expect(read(join(fixtures, "template-shaped"), file), file).toContain(template09);
+      }
+    });
+
+    it("takes this release's text, in the file's own line breaks", () => {
+      expect(blockFileCommentEdit(ignores(gitignore.template09), gitignore)).toBe(
+        ignores(gitignore.template),
+      );
+      expect(blockFileCommentEdit(ignores(gitignore.template09, "\r\n"), gitignore)).toBe(
+        ignores(gitignore.template, "\r\n"),
+      );
+      const wrapped = `# App\r\n\r\n${claude.template09.replace("\n", "\r\n")}\r\n`;
+      expect(blockFileCommentEdit(wrapped, claude)).toBe(`# App\r\n\r\n${claude.template}\r\n`);
+    });
+
+    it("leaves the app's own wording, a part of a line and a comment written twice", () => {
+      for (const text of [
+        ignores("# Our ignores go above the stack block."),
+        ignores(`${gitignore.template09} And ours.`),
+        ignores(`  ${gitignore.template09}`),
+        `${ignores(gitignore.template09)}${gitignore.template09}\n`,
+      ]) {
+        expect(blockFileCommentEdit(text, gitignore)).toBe(text);
+      }
+    });
   });
 
   it("prints a to-do where the app depends on auth and has no src/lib/auth.ts", async () => {

@@ -3,7 +3,7 @@
 import { spawn } from "node:child_process";
 import { appendFileSync, realpathSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { format, hasBiome, installedStackVersion, sourceFiles } from "./app.ts";
+import { format, hasBiome, installedStackVersion, pnpm, sourceFiles } from "./app.ts";
 import {
   AppFiles,
   type ExecOptions,
@@ -13,13 +13,15 @@ import {
   UpgradeError,
 } from "./context.ts";
 import { CONNECTIONS, STACK, UPGRADE } from "./modules.ts";
+import { PACKAGE_JSON, STACK_CONFIG, WORKSPACE } from "./paths.ts";
 import {
   ADDED,
   type AppFacts,
+  BLOCK_FILE_COMMENTS,
+  blockFileCommentEdit,
   type FileEdit,
   fileEdits,
   importsConnections,
-  STACK_CONFIG,
   stackConfig,
 } from "./release-0-10/index.ts";
 import { relocate } from "./relocate.ts";
@@ -31,7 +33,6 @@ import {
   releaseAgeEdit,
   SUITE,
   suitePackages,
-  WORKSPACE,
 } from "./suite.ts";
 import {
   applyEdits,
@@ -66,11 +67,13 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
   }
   const version = OWN_VERSION;
   const files = new AppFiles(deps.cwd);
-  const pkgText = files.read("package.json");
+  const pkgText = files.read(PACKAGE_JSON);
   if (pkgText === undefined)
-    throw new UpgradeError(`stack-upgrade: no package.json in ${deps.cwd}`);
+    throw new UpgradeError(`stack-upgrade: no ${PACKAGE_JSON} in ${deps.cwd}`);
   if (hasConflictMarkers(pkgText)) {
-    throw new UpgradeError("package.json: resolve the merge conflict, then run the upgrade again");
+    throw new UpgradeError(
+      `${PACKAGE_JSON}: resolve the merge conflict, then run the upgrade again`,
+    );
   }
   const installed = installedStackVersion(deps.cwd);
   if (installed !== version) {
@@ -84,10 +87,10 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
 
   const lines: string[] = [];
   const packages = addPackages(pkgText, [...SUITE, ...ADDED], version);
-  files.write("package.json", packages.text);
+  files.write(PACKAGE_JSON, packages.text);
   if (packages.added.length > 0) {
     lines.push(
-      `package.json: added ${packages.added.map((name) => `${name} ${packages.spec}`).join(", ")}`,
+      `${PACKAGE_JSON}: added ${packages.added.map((name) => `${name} ${packages.spec}`).join(", ")}`,
     );
   }
 
@@ -127,6 +130,15 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
     );
   }
   if (rewritten.length > 0) lines.push(listed(rewritten, `rewritten for ${STACK} ${version} in`));
+  const reworded = BLOCK_FILE_COMMENTS.filter((comment) => {
+    const text = files.read(comment.file);
+    if (text === undefined) return false;
+    files.write(comment.file, blockFileCommentEdit(text, comment));
+    return files.changed(comment.file);
+  }).map((comment) => comment.file);
+  if (reworded.length > 0) {
+    lines.push(listed(reworded, "the template's comment on the stack's blocks reworded in"));
+  }
   // A `whileChanging` line is said on a run that changes the app at all: what it points at may be in a file no edit touched (a test mocking a module whose names moved in another file), and an app already moved hears nothing.
   const changing = files.paths().length > 0;
 
@@ -185,11 +197,9 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
   if (todos.length > 0) reportTodos(todos, deps);
 
   // stack.config.ts imports @wwchen/stack-infra, and every `stack` command loads that config: Copier's next tasks (`stack db:upgrade`, `stack sync-blocks`) fail unless the packages just added are installed. So the install runs here, before the upgrade exits, never after. A new exemption from the release-age hold takes an install too, to settle the lockfile.
-  if (!written.includes("package.json") && !written.includes(WORKSPACE)) return 0;
+  if (!written.includes(PACKAGE_JSON) && !written.includes(WORKSPACE)) return 0;
   // In CI pnpm defaults to a frozen lockfile, which the packages just added would fail.
-  const { code } = await deps.exec("pnpm", ["--dir", deps.cwd, "install", "--no-frozen-lockfile"], {
-    inherit: true,
-  });
+  const { code } = await pnpm(deps, ["install", "--no-frozen-lockfile"], { inherit: true });
   if (code !== 0) deps.error("stack-upgrade: pnpm install failed; run it again in the app.");
   return code;
 }

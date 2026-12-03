@@ -1,16 +1,26 @@
 // The app around the edits: which files are its source, which stack it has installed, and its own Biome.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
-import { type UpgradeDeps, UpgradeError } from "./context.ts";
+import { type ExecOptions, type UpgradeDeps, UpgradeError } from "./context.ts";
+import { STACK } from "./modules.ts";
+import { NODE_MODULES, PACKAGE_JSON } from "./paths.ts";
 
 const SOURCE = /\.(ts|tsx|mts)$/;
-const SKIPPED_DIRS = new Set(["node_modules", ".next", "dist"]);
+const SKIPPED_DIRS = new Set([NODE_MODULES, ".next", "dist"]);
+const BIOME = "@biomejs/biome";
+
+/** An installed package's package.json in the app. */
+const installed = (root: string, name: string) => join(root, NODE_MODULES, name, PACKAGE_JSON);
+
+/** `pnpm` with `args`, in the app's root. */
+export const pnpm = (deps: UpgradeDeps, args: string[], options?: ExecOptions) =>
+  deps.exec("pnpm", ["--dir", deps.cwd, ...args], options);
 
 /** The app's TypeScript files, relative to its root: those git tracks, or, outside a repository, every one outside dependencies and build output. */
 export async function sourceFiles(deps: UpgradeDeps): Promise<string[]> {
   const isSource = (path: string) =>
     SOURCE.test(path) &&
-    !path.split("/").includes("node_modules") &&
+    !path.split("/").includes(NODE_MODULES) &&
     existsSync(join(deps.cwd, path));
   if (!insideGit(deps.cwd)) return walk(deps.cwd).filter(isSource);
   const { stdout, code } = await deps.exec("git", ["-C", deps.cwd, "ls-files", "-z"]);
@@ -35,14 +45,13 @@ function walk(root: string, dir = root): string[] {
 
 /** The version of `@wwchen/stack` the app has installed, read from its package.json in node_modules (never imported); undefined when it has none. */
 export function installedStackVersion(root: string): string | undefined {
-  const path = join(root, "node_modules", "@wwchen", "stack", "package.json");
+  const path = installed(root, STACK);
   if (!existsSync(path)) return undefined;
   return (JSON.parse(readFileSync(path, "utf8")) as { version?: string }).version;
 }
 
 /** Whether the app has Biome installed. */
-export const hasBiome = (root: string) =>
-  existsSync(join(root, "node_modules", "@biomejs", "biome", "package.json"));
+export const hasBiome = (root: string) => existsSync(installed(root, BIOME));
 
 /** How many lines of what Biome said a failure is reported with. */
 const REASON_LINES = 3;
@@ -59,18 +68,9 @@ export async function format(
     stdout,
     stderr = "",
     code,
-  } = await deps.exec(
-    "pnpm",
-    [
-      "--dir",
-      deps.cwd,
-      "exec",
-      "biome",
-      "check",
-      "--write",
-      "--linter-enabled=false",
-      `--stdin-file-path=${path}`,
-    ],
+  } = await pnpm(
+    deps,
+    ["exec", "biome", "check", "--write", "--linter-enabled=false", `--stdin-file-path=${path}`],
     { input: text },
   );
   if (code === 0 && (stdout !== "" || text === "")) return { text: stdout };

@@ -1,5 +1,6 @@
-// A template comment on a node this release rewrites, which the rewrite would leave false: on the template's own text it is replaced with the template's text of this release; on an app's own wording of it, it is a line to do by hand.
+// The template's comments this release makes false. On a node it rewrites: on the template's own text it is replaced with the template's text of this release; on an app's own wording of it, it is a line to do by hand. In a file the stack's blocks go in: the template's own text is replaced, and the app's own wording is left.
 import type * as TS from "typescript";
+import { BLOCK_FILES, type BlockFile } from "../paths.ts";
 import type { Edit, FileChange, Ts } from "../syntax.ts";
 
 /** A comment the 0.9 template wrote, the template's text of it now, and what makes an app's own wording of it false. */
@@ -24,6 +25,53 @@ export const VITEST_COMMENT: TemplateComment = {
   stale: /\btest-only secrets?\b/i,
   why: "the preset supplies no secret; `authTestEnv` is auth's test-only secret",
 };
+
+/** A comment the 0.9 template wrote above or below the stack's block in a file the blocks go in, and the template's text of it now, which says there is a block per composed package. */
+export type BlockFileComment = { file: BlockFile; template09: string; template: string };
+
+export const BLOCK_FILE_COMMENTS: readonly BlockFileComment[] = [
+  {
+    file: BLOCK_FILES.agents,
+    template09: "<!-- What this app is and its own rules go here, outside the stack block. -->",
+    template: "<!-- What this app is and its own rules go here, outside the stack's blocks. -->",
+  },
+  {
+    file: BLOCK_FILES.claude,
+    template09:
+      "<!-- What this app is and its own rules go here, outside the stack block. AGENTS.md has the same\n     stack rules for other agents. -->",
+    template:
+      "<!-- What this app is and its own rules go here, outside the stack's blocks. AGENTS.md has the same stack rules for other agents. -->",
+  },
+  {
+    file: BLOCK_FILES.gitignore,
+    template09:
+      "# This app's own ignores go above the stack block; the block keeps `!.env.example` last.",
+    template:
+      "# This app's own ignores go above the stack's blocks, so the `stack` block's `!.env.example` comes after them.",
+  },
+  {
+    file: BLOCK_FILES.envExample,
+    template09:
+      "# This app's own variables go here, below the stack block. Names only, never a value.",
+    template:
+      "# This app's own variables go here, below the stack's blocks. Names only, never a value.",
+  },
+];
+
+/**
+ * `text` with `comment.template09`, found once and as whole lines, replaced by `comment.template`, in the file's own line breaks. Anything else, the app's own wording included, is left as it is.
+ */
+export function blockFileCommentEdit(text: string, comment: BlockFileComment): string {
+  const eol = text.includes("\r\n") ? "\r\n" : "\n";
+  const inFile = (lines: string) => lines.split("\n").join(eol);
+  const from = inFile(comment.template09);
+  const at = text.indexOf(from);
+  if (at === -1 || text.indexOf(from, at + 1) !== -1) return text;
+  const end = at + from.length;
+  const wholeLines =
+    (at === 0 || text[at - 1] === "\n") && (end === text.length || text.startsWith(eol, end));
+  return wholeLines ? `${text.slice(0, at)}${inFile(comment.template)}${text.slice(end)}` : text;
+}
 
 /** A comment's words, without its markers, its line breaks or its indentation. */
 const words = (comment: string) =>

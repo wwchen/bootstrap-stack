@@ -1,10 +1,8 @@
 // `stack.config.ts`, written when the app has none: the packages it composes, as the template writes them. Copier never writes it on an update (it is the app's own), so the upgrade does.
 import type * as TS from "typescript";
 import { AUTH, INFRA, NOTIFY, STACK, stackEntry } from "../modules.ts";
+import { AUTH_FILE, STACK_CONFIG } from "../paths.ts";
 import { parse, type Ts } from "../syntax.ts";
-
-export const STACK_CONFIG = "stack.config.ts";
-const AUTH_FILE = "src/lib/auth.ts";
 
 const HEADER =
   "// The packages this app composes, for the `stack` CLI: their commands, build steps and doctor checks, and the marked blocks `stack sync-blocks` writes into AGENTS.md, CLAUDE.md, .gitignore and .env.example. Scaffolded once; the app's own from then on.";
