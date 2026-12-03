@@ -1,5 +1,5 @@
-import { safeNext } from "@wwchen/stack/auth";
 import { Banner, Button, TextField } from "@wwchen/stack/ui";
+import { safeNext } from "@wwchen/stack-auth";
 import { redirect } from "next/navigation";
 import { requestMagicLink } from "@/app/(auth)/actions";
 import { auth } from "@/lib/auth";

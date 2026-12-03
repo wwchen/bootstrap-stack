@@ -554,6 +554,27 @@ describe("stack migrate-suite: an app already on the packages", () => {
   });
 });
 
+describe("stack migrate-suite: a new app", () => {
+  // The template is what migrate-suite makes of an app with its shape, so Copier's task changes nothing on a new app.
+  it("changes nothing in the example the template renders, and installs nothing", async () => {
+    const root = mkdtempSync(join(tmpdir(), "migrate-suite-"));
+    dirs.push(root);
+    const example = join(repo, "examples", "basic");
+    cpSync(example, root, {
+      recursive: true,
+      filter: (path) => !/(^|\/)(node_modules|\.next)$/.test(relative(example, path)),
+    });
+    execFileSync("git", ["init", "-q"], { cwd: root });
+    execFileSync("git", ["add", "-A"], { cwd: root });
+    const before = snapshot(root);
+    const { code, out, pnpm } = await migrate(root, ["--expect", "workspace:*"]);
+    expect(code).toBe(0);
+    expect(out).toBe("migrate-suite: nothing to change");
+    expect(pnpm).toEqual([]);
+    expect(snapshot(root)).toEqual(before);
+  });
+});
+
 describe("stack migrate-suite --expect", () => {
   it("refuses before changing anything when the installed stack is another version", async () => {
     const root = appFrom("template-shaped");

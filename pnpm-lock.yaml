@@ -184,6 +184,12 @@ importers:
       '@wwchen/stack':
         specifier: workspace:*
         version: link:../../packages/stack
+      '@wwchen/stack-auth':
+        specifier: workspace:*
+        version: link:../../packages/auth
+      '@wwchen/stack-notify':
+        specifier: workspace:*
+        version: link:../../packages/notify
       drizzle-orm:
         specifier: 0.45.4
         version: 0.45.4(@electric-sql/pglite@0.5.10)(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1)

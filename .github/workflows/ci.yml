@@ -39,11 +39,11 @@ jobs:
 
       - run: pnpm typecheck
 
+      # uv runs Copier: for the tests that render the template, and for the check that regenerates examples/basic and fails on any difference.
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
       # The package tests (including the packed tarball) and the example's tests.
       - run: pnpm test
-
-      # uv runs Copier; the check regenerates examples/basic and fails on any difference.
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
       - run: node scripts/check-example.mjs
 

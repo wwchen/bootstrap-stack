@@ -3,15 +3,15 @@
 A stack release (`vX.Y.Z`) moves four things together: the `@wwchen/stack` package, the exact versions of its peers (`next`, `react`, `react-dom`, `drizzle-orm`, the lew-ds packages), the shared CI workflow (`app-ci.yml@vX.Y.Z`) and the Copier template's files. CI runs `stack sync-blocks --check` and the template's tests against the package, so an app takes all four in **one PR per release**, opened by its `copier-update` workflow.
 
 1. **Let `copier-update` open the PR.** Weekly (Monday 06:00 UTC), or now from the Actions tab (`workflow_dispatch`, optionally with a `version`), it moves the app to the latest release:
-   - sets `@wwchen/stack` in `package.json` to the exact version, and the stack's peers to the exact versions that release names;
+   - sets `@wwchen/stack` in `package.json` to the exact version, with the suite's other packages the app has (`@wwchen/stack-auth`, `@wwchen/stack-notify`), and the stack's peers to the exact versions that release names;
    - points `.github/workflows/ci.yml` at `app-ci.yml@vX.Y.Z`;
-   - runs `pnpm install`, then `copier update --vcs-ref vX.Y.Z`, then `stack sync-blocks`;
+   - runs `pnpm install`, then `copier update --vcs-ref vX.Y.Z` (whose tasks run `stack migrate-suite` and `stack db:upgrade`, below), then `stack sync-blocks`;
    - commits and opens `stack/vX.Y.Z`.
 2. **Review and merge it** once CI is green. Read the release notes for anything to do by hand. Stack-owned files change; scaffold-once files (including `vercel.json`, `src/lib/*.ts`, `src/app/globals.css`, `package.json` beyond the versions above) never do. If Copier could not merge a change it leaves `.rej` files or conflict markers: the PR is opened as a **draft**, the workflow run fails and lists the files. Resolve them on the branch, then mark it ready. A later run never overwrites your commits: while the branch holds any commit it did not make, it leaves the branch alone and says so on the PR (delete the branch to have it rebuilt).
 
 **Releasing the stack:** a release that drops or contracts something an earlier release stopped using sets `"stack": { "requiresDeployed": "X.Y.Z" }` in `packages/stack/package.json`, naming the release that must already be deployed. An app's `copier-update` reads it from the release it is about to take; when the app's `@wwchen/stack` is older than `X.Y.Z`, it takes `X.Y.Z` instead and says so on the PR, and the later release follows on the next run. An app already on `X.Y.Z` or newer, or on a version that is not a plain `X.Y.Z`, is not stopped. The workflow an app runs is the copy from its previous upgrade, so the field only works once the release that adds it is out before any release that sets it.
 
-Renovate does not touch `@wwchen/stack`, its peers, or the stack-owned workflows (`ci.yml`, `copier-update.yml`, action SHAs included): only this PR moves them, so the package, the workflow and the template are never on different versions. Renovate keeps the app's other dependencies.
+Renovate does not touch `@wwchen/stack`, the suite's other packages, its peers, or the stack-owned workflows (`ci.yml`, `copier-update.yml`, action SHAs included): only this PR moves them, so the package, the workflow and the template are never on different versions. Renovate keeps the app's other dependencies.
 
 If a release adds an environment variable, it appears in the `.env.example` block: set it in Vercel (Production, and Preview with a preview-only value) before deploying.
 
@@ -21,9 +21,23 @@ To upgrade by hand instead, do the same steps in the same order on a clean branc
 
 ```sh
 version=X.Y.Z
-# package.json: "@wwchen/stack": "X.Y.Z" and the peers from `npm view @wwchen/stack@$version peerDependencies`
+# package.json: "@wwchen/stack": "X.Y.Z", the same for any @wwchen/stack-* package, and the peers from `npm view @wwchen/stack@$version peerDependencies`
 # .github/workflows/ci.yml: app-ci.yml@vX.Y.Z
 pnpm install && git commit -am "chore: bump @wwchen/stack to $version"
 uvx --from copier==9.19.1 copier update --trust --defaults --vcs-ref "v$version" --data "stack_version=$version"
 pnpm exec stack sync-blocks
 ```
+
+## A change to the stack's tables
+
+An app's `drizzle/` is its own migration history: `copier update` never writes into it. When a release changes a table the stack owns, the Copier task `stack db:upgrade` generates the migration into `drizzle/` as `stack_<version>`, and it lands in the upgrade PR; review it there. App CI runs `stack db:check`, which fails while `src/db/schema.ts` has a change `drizzle/` has no migration for. The Vercel build applies the migration before the new code serves, so merge it with the upgrade, never after.
+
+## Moving onto `@wwchen/stack-auth` and `@wwchen/stack-notify`
+
+Auth and mail moved out of `@wwchen/stack` into their own packages, and sign-in limits now count in a fifth auth table, `rate_limit`, so a limit holds across server instances. The old paths (`@wwchen/stack/auth`, `/auth/better-auth`, `/auth/proxy`, `/mail`) still work in this release, deprecated; a later release removes them.
+
+The upgrade PR does it by itself. The Copier task `stack migrate-suite` adds both packages to `package.json` at the stack's version, moves every import of an old path to the new package, and, where `src/db/schema.ts` and `src/lib/auth.ts` have the template's shape, exports `rateLimit` from `authTables()` and passes it to `betterAuthProvider`. Then `stack db:upgrade` generates the `rate_limit` table's migration. On an app already moved, `migrate-suite` says `nothing to change`.
+
+When `migrate-suite` prints lines to add, that file is not the template's shape and only its imports moved. Make it read as the printed lines say, then run `pnpm exec stack db:upgrade` and commit the migration it generates.
+
+Deploy the migration with the upgrade. An app whose `betterAuthProvider` gets the `rate_limit` table (from the edit above, or because it passes `authTables()` whole) answers every sign-in with `unavailable` until the table is migrated; one that passes `authTables()` whole while its schema does not export `rateLimit` gets no migration from `db:upgrade` until the schema line is added. An app whose auth does not get the table keeps counting in memory and logs a warning.

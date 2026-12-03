@@ -7,6 +7,8 @@
       "description": "A stack release arrives as one copier-update PR (package, peers, workflow ref, template files); Renovate moving any of them alone would split the versions.",
       "matchPackageNames": [
         "@wwchen/stack",
+        "@wwchen/stack-auth",
+        "@wwchen/stack-notify",
         "next",
         "react",
         "react-dom",

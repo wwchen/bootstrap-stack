@@ -8,7 +8,7 @@
 # - scaffold once: written for a new app and never touched again (`_skip_if_exists`).
 
 _min_copier_version: "9.19.1"
-# Copier's own excludes, plus the example component and its story on update: they are for a new app, and an existing app may not have Storybook's packages yet.
+# Copier's own excludes, plus on update: the example component and its story, which are for a new app (an existing app may not have Storybook's packages yet); and `drizzle/`, the app's own migration history, which an update never writes into (`stack db:upgrade` generates a stack table's change there instead).
 _exclude:
   - copier.yaml
   - copier.yml
@@ -20,6 +20,8 @@ _exclude:
   - .svn
   - "{% if _copier_operation == 'update' %}src/components/welcome.tsx{% endif %}"
   - "{% if _copier_operation == 'update' %}src/components/welcome.stories.tsx{% endif %}"
+  - "{% if _copier_operation == 'update' %}drizzle{% endif %}"
+  - "{% if _copier_operation == 'update' %}drizzle/**{% endif %}"
 _subdirectory: template
 _templates_suffix: .jinja
 _answers_file: .copier-answers.yml
@@ -68,6 +70,10 @@ _tasks:
   # A new app is a git repository on `main` (its CI runs on `main`); an existing repository, or an app inside one, is left alone, so `copier update` never re-initialises anything.
   - git rev-parse --is-inside-work-tree >/dev/null 2>&1 || git init -q -b main
   - pnpm install
+  # Moves the app onto the suite's packages (a no-op once moved); refuses to run against an older installed stack.
+  - pnpm exec stack migrate-suite --expect {{ stack_version }}
+  # Generates the migration for any change to the stack's tables (`stack_<version>`), into the app's own history.
+  - pnpm exec stack db:upgrade
   - pnpm exec stack sync-blocks
 
 app_name:

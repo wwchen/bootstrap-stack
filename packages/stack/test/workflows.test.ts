@@ -72,6 +72,16 @@ describe("workflows", () => {
     expect(text).toMatch(/stack sync-blocks --check/);
   });
 
+  // An app whose schema has a change drizzle/ lacks (its own, or a stack table's after an upgrade) would deploy without the table.
+  it("app-ci.yml's gate checks the schema against drizzle/, after the typecheck", () => {
+    const text = read(".github/workflows/app-ci.yml");
+    const gate = text.slice(text.indexOf("\n  gate:"), text.indexOf("\n  integration:"));
+    expect(gate).toContain("- run: pnpm exec stack db:check\n");
+    expect(gate.indexOf("pnpm exec stack db:check")).toBeGreaterThan(
+      gate.indexOf("- run: pnpm typecheck"),
+    );
+  });
+
   describe("app-ci.yml's Storybook step, run as Actions runs it", () => {
     const gate = () => {
       const text = read(".github/workflows/app-ci.yml");
@@ -292,6 +302,66 @@ describe("workflows", () => {
 
     it("still refuses a requested version that is not X.Y.Z", () => {
       expect(pick({ current: "0.4.0", requested: "latest" }).status).not.toBe(0);
+    });
+  });
+
+  describe("copier-update's Bump step, run as Actions runs it", () => {
+    /** Runs the step in an app with `dependencies`, with an `npm` that answers the stack's peers with `peers` and a `git` and `pnpm` that do nothing. */
+    function bump(dependencies: Record<string, string>, peers: Record<string, string> = {}) {
+      const dir = mkdtempSync(join(tmpdir(), "copier-update-bump-"));
+      try {
+        writeFileSync(join(dir, "package.json"), JSON.stringify({ dependencies }));
+        mkdirSync(join(dir, ".github/workflows"), { recursive: true });
+        writeFileSync(join(dir, ".github/workflows/ci.yml"), "");
+        mkdirSync(join(dir, "bin"));
+        writeFileSync(join(dir, "bin/npm"), `#!/bin/sh\necho '${JSON.stringify(peers)}'\n`, {
+          mode: 0o755,
+        });
+        for (const name of ["git", "pnpm"]) {
+          writeFileSync(join(dir, "bin", name), "#!/bin/sh\n", { mode: 0o755 });
+        }
+        const step = runBlock(
+          read("template/.github/workflows/copier-update.yml"),
+          "Bump the package, its peers and the workflow ref",
+          10,
+        );
+        const result = runShell(
+          `PATH="${join(dir, "bin")}:$PATH"\n${step}`,
+          { VERSION: "0.9.0", RUNNER_TEMP: dir },
+          dir,
+        );
+        expect(result.status, result.stderr).toBe(0);
+        return JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).dependencies;
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+
+    it("moves the stack and the suite's other packages to the release together, and the peers to the versions it names", () => {
+      expect(
+        bump(
+          {
+            "@wwchen/stack": "0.6.3",
+            "@wwchen/stack-auth": "0.6.3",
+            "@wwchen/stack-notify": "0.6.3",
+            "@wwchen/other": "1.0.0",
+            next: "16.0.0",
+            zod: "4.0.0",
+          },
+          { next: "16.4.6" },
+        ),
+      ).toEqual({
+        "@wwchen/stack": "0.9.0",
+        "@wwchen/stack-auth": "0.9.0",
+        "@wwchen/stack-notify": "0.9.0",
+        "@wwchen/other": "1.0.0",
+        next: "16.4.6",
+        zod: "4.0.0",
+      });
+    });
+
+    it("adds none of the suite's packages to an app without them: migrate-suite does", () => {
+      expect(bump({ "@wwchen/stack": "0.6.3" })).toEqual({ "@wwchen/stack": "0.9.0" });
     });
   });
 

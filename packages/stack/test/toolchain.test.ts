@@ -10,9 +10,13 @@ const stackPkg = JSON.parse(read("packages/stack/package.json"));
 /** The template's package.json, its two answers filled in. */
 const templatePkg = JSON.parse(
   read("template/package.json.jinja")
-    .replace("{{ app_slug }}", "app")
-    .replace("{{ stack_version }}", "0.0.0"),
+    .replaceAll("{{ app_slug }}", "app")
+    .replaceAll("{{ stack_version }}", "0.0.0"),
 );
+/** The suite's other packages the stack depends on (`@wwchen/stack-auth`, …). */
+const suitePackages = Object.keys(stackPkg.dependencies)
+  .filter((name) => name.startsWith("@wwchen/stack-"))
+  .sort();
 
 /** The source directories of the packages the standing source rules cover, with the prefix their files are named by. */
 const sourceRoots: [prefix: string, dir: string][] = [
@@ -116,15 +120,29 @@ describe("toolchain", () => {
     );
   });
 
-  // An app's Renovate leaves the stack and its peers to the copier-update PR, so the list names exactly those.
-  it("the template's Renovate leaves exactly the stack and its peers to copier-update", () => {
+  // An app's Renovate leaves the stack's packages and its peers to the copier-update PR, so the list names exactly those.
+  it("the template's Renovate leaves exactly the stack's packages and its peers to copier-update", () => {
     const renovate = JSON.parse(read("template/renovate.json"));
     const rule = renovate.packageRules.find((r: { description: string }) =>
       r.description.includes("copier-update"),
     );
     expect([...rule.matchPackageNames].sort()).toEqual(
-      ["@wwchen/stack", ...Object.keys(stackPkg.peerDependencies)].sort(),
+      ["@wwchen/stack", ...suitePackages, ...Object.keys(stackPkg.peerDependencies)].sort(),
     );
+  });
+
+  // The app imports auth and notify itself, so it depends on them at the stack's version; pnpm's one-day hold would stop the copier-update PR installing a release on the day it ships.
+  it("the template depends on the suite's packages at the stack's version, exempt from pnpm's release-age hold", () => {
+    expect(suitePackages).toEqual(["@wwchen/stack-auth", "@wwchen/stack-notify"]);
+    for (const name of suitePackages) {
+      expect(templatePkg.dependencies[name], name).toBe(templatePkg.dependencies["@wwchen/stack"]);
+    }
+    const workspace = read(
+      `template/${encodeURIComponent("{% if stack_version != 'workspace:*' %}pnpm-workspace.yaml{% endif %}")}`,
+    ).split("minimumReleaseAgeExclude:")[1];
+    for (const name of ["@wwchen/stack", ...suitePackages]) {
+      expect(workspace).toContain(`  - "${name}"\n`);
+    }
   });
 
   // Storybook's Vite runs Tailwind as a Vite plugin (`.storybook/main.ts`), at the version of `tailwindcss` the template installs.
@@ -221,6 +239,17 @@ describe("toolchain", () => {
     }
     // Copier's own excludes stay: setting _exclude replaces its defaults.
     for (const pattern of ["copier.yml", ".git", "~*"]) expect(excludes).toContain(pattern);
+  });
+
+  // An app's migration history is its own: a new app starts from the template's, and an update never adds to it (copier-tasks.test.ts runs Copier to prove it).
+  it("copier.yml writes drizzle/ for a new app only, never on update", () => {
+    const excludes = read("copier.yml").split("\n_exclude:")[1]?.split("\n_subdirectory:")[0] ?? "";
+    for (const pattern of ["drizzle", "drizzle/**"]) {
+      expect(excludes).toContain(`"{% if _copier_operation == 'update' %}${pattern}{% endif %}"`);
+    }
+    const skipped = read("copier.yml").split("_skip_if_exists:")[1]?.split("\n_tasks:")[0] ?? "";
+    expect(skipped).toMatch(/^ {2}- drizzle$/m);
+    expect(skipped).toMatch(/^ {2}- drizzle\/\*\*$/m);
   });
 
   it("copier.yml refuses app names that would break the source they render into", () => {

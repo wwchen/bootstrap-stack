@@ -1,4 +1,4 @@
-import { proxyMatcher } from "@wwchen/stack/auth/proxy";
+import { proxyMatcher } from "@wwchen/stack-auth/proxy";
 import { describe, expect, it } from "vitest";
 import { config } from "@/proxy";
 
