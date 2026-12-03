@@ -2,8 +2,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { audit, type EnvVarMeta, envVarMeta, type Hosting } from "../src/cli/doctor.ts";
+import { audit, type EnvVarMeta, envVarMeta } from "../src/cli/doctor.ts";
 import { runCli } from "../src/cli/index.ts";
+import type { DoctorFacts } from "../src/stack/contracts.ts";
 import { fakeCli } from "./helpers/fake-cli.ts";
 
 // Every value in these fixtures is an obvious fake, and none may ever reach the output.
@@ -38,15 +39,15 @@ const healthyVars = () => [
   apiVar("CRON_SECRET", ["production"]),
 ];
 
-const hosting = (envs: unknown[], extra: Partial<Hosting> = {}): Hosting => ({
+const hosting = (envs: unknown[], extra: Partial<DoctorFacts> = {}): DoctorFacts => ({
   project: "app",
   framework: "nextjs",
   envs: envs.map(envVarMeta),
   ...extra,
 });
 
-const severities = (h: Hosting) => audit(h).map((f) => f.severity);
-const messages = (h: Hosting) =>
+const severities = (h: DoctorFacts) => audit(h).map((f) => f.severity);
+const messages = (h: DoctorFacts) =>
   audit(h)
     .map((f) => `${f.severity}: ${f.message}`)
     .join("\n");

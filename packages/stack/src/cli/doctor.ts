@@ -9,8 +9,6 @@ import { type Cli, CliError } from "./context.ts";
 export type Target = "production" | "preview" | "development";
 
 export type { EnvVarMeta };
-/** `DoctorFacts` by the name the doctor tests use. */
-export type Hosting = DoctorFacts;
 
 /** What the Neon Vercel integration writes on every variable it creates. */
 export const NEON_INTEGRATION_COMMENT =
