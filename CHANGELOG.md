@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.1](https://github.com/wwchen/bootstrap-stack/compare/v0.9.0...v0.9.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **blocks:** template comments describe what is; docs/superpowers is archival ([#49](https://github.com/wwchen/bootstrap-stack/issues/49)) ([6b58e25](https://github.com/wwchen/bootstrap-stack/commit/6b58e2558baef990222a32f420bfc4cec24467f2))
+
 ## [0.9.0](https://github.com/wwchen/bootstrap-stack/compare/v0.8.0...v0.9.0) (2026-12-03)
 
 
