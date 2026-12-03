@@ -1,1 +1,20 @@
-export {};
+export type {
+  BuildStep,
+  Command,
+  CommandContext,
+  DoctorCheck,
+  DoctorFacts,
+  Env,
+  EnvFragment,
+  EnvVarMeta,
+  ExecOptions,
+  ExecResult,
+  Finding,
+  Gate,
+  GateResult,
+  HealthCheck,
+  Severity,
+  StackConfig,
+  StackPackage,
+} from "./stack/contracts.ts";
+export { defineStack } from "./stack/contracts.ts";

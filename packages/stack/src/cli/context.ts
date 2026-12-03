@@ -6,24 +6,14 @@ import pg from "pg";
 import { explicitSslMode } from "../db/ssl.ts";
 import { startPgliteServer } from "../db/testing/pglite.ts";
 import { loadEnvFile } from "../env/index.ts";
+import type { Env, ExecOptions, ExecResult } from "../stack/contracts.ts";
 
 /** The stack's own package.json: the installed version, and the suite packages it depends on. It sits two levels above both `src/cli/` and `dist/cli/`. */
 export const STACK_PACKAGE = JSON.parse(
   readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
 ) as { version: string; dependencies: Record<string, string> };
 
-export type Env = Record<string, string | undefined>;
-export type ExecResult = { stdout: string; code: number };
-export type ExecOptions = {
-  /** The child's environment; defaults to the CLI's own. */
-  env?: Env;
-  /** Hand the child this terminal (a dev server, a build) instead of capturing its stdout. */
-  inherit?: boolean;
-  /**
-   * Written to the child's stdin, then closed: how a secret reaches another CLI without appearing in its arguments. Pass a value already held in full, never a stream still arriving: a CLI that reads stdin at start-up takes whatever is there, which may be nothing yet.
-   */
-  input?: string;
-};
+export type { Env, ExecOptions, ExecResult };
 
 /** A Postgres served on loopback for `stack dev --pglite`. */
 export type LocalDatabase = { url: string; stop(): Promise<void> };

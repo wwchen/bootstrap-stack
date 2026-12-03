@@ -3,34 +3,14 @@
 // It reads metadata only — each variable's name, type, targets, id, git branch, and the integration fields (`configurationId`, `comment`) — through the Vercel REST API (`vercel api`), without `decrypt`. A value is dropped the moment the response is parsed, and never printed: whether Preview's DATABASE_URL is production's database can only be told from its value, so that one is left to `stack vercel-build`, which refuses it at build time.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { DoctorFacts, EnvVarMeta, Finding, Severity } from "../stack/contracts.ts";
 import { type Cli, CliError } from "./context.ts";
-
-export type Severity = "error" | "warning" | "info";
-export type Finding = { severity: Severity; message: string };
 
 export type Target = "production" | "preview" | "development";
 
-/** One Vercel environment variable, metadata only: there is deliberately no `value`. */
-export type EnvVarMeta = {
-  id: string;
-  key: string;
-  type: string;
-  target: string[];
-  gitBranch?: string;
-  configurationId?: string;
-  comment?: string;
-};
-
-export type Hosting = {
-  project: string;
-  /** The project's framework preset; null is Vercel's "Other". */
-  framework: string | null;
-  /** `vercel.json`'s `framework`, which overrides the preset; undefined when it sets none. */
-  vercelJsonFramework?: string | null;
-  envs: EnvVarMeta[];
-  /** The API had more pages of variables than were read. */
-  truncated?: boolean;
-};
+export type { EnvVarMeta };
+/** `DoctorFacts` by the name the doctor tests use. */
+export type Hosting = DoctorFacts;
 
 /** What the Neon Vercel integration writes on every variable it creates. */
 export const NEON_INTEGRATION_COMMENT =
@@ -66,7 +46,7 @@ export function envVarMeta(raw: unknown): EnvVarMeta {
 }
 
 /** Variables named `key` that apply to every deployment of `target`: no single git branch. */
-const covering = (h: Hosting, key: string, target: Target) =>
+const covering = (h: DoctorFacts, key: string, target: Target) =>
   h.envs.filter((v) => v.key === key && v.target.includes(target) && !v.gitBranch);
 
 const fromNeonIntegration = (v: EnvVarMeta) =>
@@ -74,7 +54,7 @@ const fromNeonIntegration = (v: EnvVarMeta) =>
   (v.comment?.includes(NEON_INTEGRATION_COMMENT) === true && v.target.includes("preview"));
 
 /** Every check, on metadata alone. Sorted: errors, then warnings, then notes. */
-export function audit(h: Hosting): Finding[] {
+export function audit(h: DoctorFacts): Finding[] {
   const findings: Finding[] = [];
   const add = (severity: Severity, message: string) => findings.push({ severity, message });
 
@@ -201,7 +181,7 @@ function readJsonFile(path: string): Record<string, unknown> | undefined {
 /**
  * The linked project (`.vercel/project.json`, written by `vercel link`), its preset and its variables' metadata from the Vercel API, and the app's `vercel.json`.
  */
-export async function readHosting(cli: Cli): Promise<Hosting> {
+export async function readHosting(cli: Cli): Promise<DoctorFacts> {
   const link = readJsonFile(join(cli.cwd, ".vercel", "project.json"));
   if (!link) {
     throw new CliError("this directory is not linked to a Vercel project: run `vercel link`.");

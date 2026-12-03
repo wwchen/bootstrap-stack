@@ -1,0 +1,94 @@
+// The core's integration contracts: the values a package hands the core, through the app's `stack.config.ts` or its runtime wiring. None names a package or a domain concept. This module imports types only, so `stack.config.ts` and every package's `/stack` entry load it cheaply.
+import type { z } from "zod";
+
+export type Env = Record<string, string | undefined>;
+export type ExecResult = { stdout: string; code: number };
+export type ExecOptions = {
+  /** The child's environment; defaults to the CLI's own. */
+  env?: Env;
+  /** Hand the child this terminal (a dev server, a build) instead of capturing its stdout. */
+  inherit?: boolean;
+  /**
+   * Written to the child's stdin, then closed: how a secret reaches another CLI without appearing in its arguments. Pass a value already held in full, never a stream still arriving: a CLI that reads stdin at start-up takes whatever is there, which may be nothing yet.
+   */
+  input?: string;
+};
+
+/** What a command receives from the `stack` CLI host. */
+export type CommandContext = {
+  cwd: string;
+  env: Env;
+  exec(command: string, args: string[], options?: ExecOptions): Promise<ExecResult>;
+  log(message: string): void;
+  error(message: string): void;
+  /** Every composed package, the built-in one first. */
+  packages: readonly StackPackage[];
+};
+/** A `stack` command; it resolves to the exit code. */
+export type Command = (ctx: CommandContext, args: string[]) => Promise<number>;
+
+/** A step run before `next build`; a throw fails the build. */
+export type BuildStep = { name: string; run(ctx: CommandContext): Promise<void> };
+
+export type Severity = "error" | "warning" | "info";
+export type Finding = { severity: Severity; message: string };
+
+/** One Vercel environment variable, metadata only: there is deliberately no `value`. */
+export type EnvVarMeta = {
+  id: string;
+  key: string;
+  type: string;
+  target: string[];
+  gitBranch?: string;
+  configurationId?: string;
+  comment?: string;
+};
+
+/** The linked Vercel project's metadata, never a secret value. */
+export type DoctorFacts = {
+  project: string;
+  /** The project's framework preset; null is Vercel's "Other". */
+  framework: string | null;
+  /** `vercel.json`'s `framework`, which overrides the preset; undefined when it sets none. */
+  vercelJsonFramework?: string | null;
+  envs: EnvVarMeta[];
+  /** The API had more pages of variables than were read. */
+  truncated?: boolean;
+};
+export type DoctorCheck = (facts: DoctorFacts) => Promise<Finding[]>;
+
+/** What a package's `/stack` entry gives the app's `stack.config.ts`. */
+export type StackPackage = {
+  name: string;
+  /** Each command's loader, called only when that command runs. */
+  commands?: Record<string, () => Promise<Command>>;
+  buildSteps?: BuildStep[];
+  doctorChecks?: DoctorCheck[];
+  /** The marked blocks `sync-blocks` writes. */
+  blocks?: { file: "CLAUDE.md" | "AGENTS.md" | ".env.example" | ".gitignore"; source: URL }[];
+};
+
+export type StackConfig = { packages: StackPackage[] };
+
+/** The app's composition, the default export of its `stack.config.ts`. Throws on two packages with one name. */
+export function defineStack(config: { packages: StackPackage[] }): StackConfig {
+  const seen = new Set<string>();
+  for (const { name } of config.packages) {
+    if (seen.has(name)) throw new Error(`stack.config.ts: two packages are named ${name}`);
+    seen.add(name);
+  }
+  return config;
+}
+
+export type GateResult<P> = { ok: true; principal: P } | { ok: false; status: 401 | 404 };
+/** Decides who a request is; `apiHandler` answers 401 and 404 with its own envelopes. */
+export type Gate<P> = (headers: Headers) => Promise<GateResult<P>>;
+/** A health probe; its fields join the health response. */
+export type HealthCheck = { name: string; check(): Promise<Record<string, string>> };
+/** A package's share of the app's env schema. */
+export type EnvFragment = {
+  schema: z.ZodRawShape;
+  productionRequired?: readonly string[];
+  groups?: Record<string, readonly string[]>;
+  buildPlaceholders?: Record<string, string>;
+};
