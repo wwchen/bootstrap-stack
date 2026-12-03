@@ -12,11 +12,23 @@ import { fakeCli } from "./helpers/fake-cli.ts";
 
 const fixtureMigrations = fileURLToPath(new URL("./fixtures/drizzle", import.meta.url));
 const templateMigrations = fileURLToPath(new URL("../../../template/drizzle", import.meta.url));
-const stackVersion = (
-  JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
-    version: string;
-  }
-).version;
+const stackPackage = JSON.parse(
+  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+) as {
+  version: string;
+  stack?: { requiresDeployed?: string };
+};
+const stackVersion = stackPackage.version;
+
+/**
+ * The template's contractions, each in the release after the one that stopped using what it drops (`2026-12-03-schema-changes-design.md`). The release that adds one names that earlier release in `stack.requiresDeployed`, so an app deploys it before the drop runs.
+ */
+const TEMPLATE_CONTRACTIONS: Record<string, { statements: string[]; requiresDeployed: string }> = {
+  "0002_stack_drop_rate_limit.sql": {
+    statements: ['DROP TABLE "rate_limit" CASCADE;'],
+    requiresDeployed: "0.8.0",
+  },
+};
 
 const extra = pgTable("extra", { id: text("id").primaryKey() });
 
@@ -83,7 +95,7 @@ describe("pendingStatements", () => {
     try {
       const notes = pgTable("notes", { id: text("id").primaryKey(), renamed: text("renamed") });
       await expect(pendingStatements({ ...schema, notes }, fixtureMigrations)).rejects.toThrow(
-        /rename.*drizzle-kit generate/,
+        /rename.*db:generate <name>/,
       );
     } finally {
       quiet.mockRestore();
@@ -163,17 +175,26 @@ describe("contractStatements", () => {
 });
 
 describe("the template's migration history", () => {
-  // Apps generated from the template run these migrations while the old deployment still serves: after the first, each one only adds.
-  it("has no contract statement after the first migration", () => {
+  // Apps generated from the template run these migrations while the old deployment still serves: after the first, each one only adds, except a listed contraction.
+  it("has no contract statement after the first migration but the listed contractions", () => {
     const later = readdirSync(templateMigrations)
       .filter((file) => file.endsWith(".sql") && !file.startsWith("0000_"))
       .sort();
-    const contracts = later.flatMap((file) =>
-      contractStatements(readFileSync(join(templateMigrations, file), "utf8")).map(
-        (statement) => `${file}: ${statement}`,
-      ),
-    );
-    expect(contracts).toEqual([]);
+    for (const file of later) {
+      const contracts = contractStatements(readFileSync(join(templateMigrations, file), "utf8"));
+      expect(contracts, file).toEqual(TEMPLATE_CONTRACTIONS[file]?.statements ?? []);
+    }
+  });
+
+  // An app that skips releases takes every migration since its own at once, so the newest contraction's release stays named, whatever was added after it.
+  it("names the release to deploy first while any contraction is in the history", () => {
+    const newest = readdirSync(templateMigrations)
+      .filter((file) => file in TEMPLATE_CONTRACTIONS)
+      .sort()
+      .at(-1);
+    const required =
+      newest === undefined ? undefined : TEMPLATE_CONTRACTIONS[newest]?.requiresDeployed;
+    expect(stackPackage.stack?.requiresDeployed).toBe(required);
   });
 
   // A new app's `drizzle/` is the template's, so `stack db:check` passes on it from the start.
@@ -207,7 +228,7 @@ describe("stack db:check", () => {
     expect(await runCli(["db:check"], t.deps)).toBe(1);
     const printed = t.err.join("\n");
     expect(printed).toMatch(/CREATE TABLE "extra"/);
-    expect(printed).toMatch(/drizzle-kit generate|db:generate/);
+    expect(printed).toMatch(/pnpm db:generate <name>/);
   });
 
   it("exits 1 and says to install drizzle-kit when it is missing", async () => {
@@ -226,6 +247,44 @@ describe("stack db:check", () => {
       vi.doUnmock("drizzle-kit/api");
       vi.resetModules();
     }
+  });
+});
+
+describe("stack db:generate", () => {
+  it("runs drizzle-kit generate with the name and any flags after it, on the terminal", async () => {
+    const t = fakeCli();
+    expect(await runCli(["db:generate", "add_widgets", "--custom"], t.deps)).toBe(0);
+    // Inherited, because drizzle-kit asks about renames on the terminal.
+    expect(t.calls).toEqual([
+      {
+        command: "pnpm",
+        args: ["exec", "drizzle-kit", "generate", "--name", "add_widgets", "--custom"],
+        options: { inherit: true },
+      },
+    ]);
+  });
+
+  it.each([[[]], [["--custom"]], [["Add-Widgets"]], [["add widgets"]]])(
+    "refuses %j without a snake_case name, running nothing",
+    async (args) => {
+      const t = fakeCli();
+      expect(await runCli(["db:generate", ...args], t.deps)).toBe(2);
+      expect(t.calls).toEqual([]);
+      expect(t.err.join("\n")).toMatch(/usage: stack db:generate <name>/);
+    },
+  );
+
+  it("refuses a name the stack upgrade's migrations use", async () => {
+    const t = fakeCli();
+    expect(await runCli(["db:generate", "stack_0_9_0"], t.deps)).toBe(2);
+    expect(t.calls).toEqual([]);
+    expect(t.err.join("\n")).toMatch(/stack upgrade's own/);
+  });
+
+  it("passes drizzle-kit's exit code through", async () => {
+    const t = fakeCli();
+    t.deps.exec = async () => ({ stdout: "", code: 3 });
+    expect(await runCli(["db:generate", "add_widgets"], t.deps)).toBe(3);
   });
 });
 

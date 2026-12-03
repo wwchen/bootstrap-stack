@@ -59,4 +59,12 @@ The upgrade PR does the rest by itself. The Copier task `stack migrate-suite` ad
 - A session carries `createdAt`, when it signed in: read it instead of Better Auth's own session, and add it to any `Session` a test builds.
 - `AUTH_RATE_LIMIT_PER_HOUR` is no longer read; delete it from the deployment's variables whenever convenient.
 
-Keep exporting `rateLimit` from `src/db/schema.ts`: the `rate_limit` table stays in 0.8, unused, so no migration drops it while the deployment before the upgrade still writes to it. The next release removes it from `authTables()`, and its upgrade PR carries the migration that drops the table.
+Keep exporting `rateLimit` from `src/db/schema.ts`: the `rate_limit` table stays in 0.8, unused, so no migration drops it while the deployment before the upgrade still writes to it. 0.9 drops it.
+
+## 0.9: the `rate_limit` table is dropped
+
+`authTables()` no longer returns `rateLimit`. The upgrade's `stack db:upgrade` generates the migration that drops the table (`stack_0_9_0`); review it (it should be one `DROP TABLE "rate_limit"`) and commit it with the upgrade.
+
+- **Deploy 0.8 to production first.** The migration runs in the build while the previous deployment still serves; a deployment before 0.8 still writes sign-in limits to `rate_limit`, and its sign-ins fail from the moment the table is gone until the new deployment takes over. 0.9 names 0.8.0 in `stack.requiresDeployed`, so the `copier-update` workflow takes an app on 0.7 or earlier to 0.8 first and to 0.9 on its next run. The workflow reads the app's `package.json`, not what is deployed: merge the 0.9 PR only once 0.8 is live.
+- `src/db/schema.ts` is the app's own file: drop `rateLimit` from its `authTables()` export by hand, or typecheck fails.
+- `pnpm db:generate` takes a name: `pnpm db:generate add_widgets` runs `stack db:generate`, which refuses to run without one, so `drizzle/` says what each migration does instead of drizzle-kit's random words. `copier update` changes the script in `package.json`; a script the app changed itself, or a permission rule that allows exactly `pnpm db:generate`, needs the same change by hand. Migrations already in `drizzle/` keep their names: renaming one breaks the journal and snapshots that refer to it.

@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { type Cli, type CliDeps, CliError, type ExecOptions, resolveDeps } from "./context.ts";
-import { dbCheck, dbUpgrade } from "./db.ts";
+import { dbCheck, dbGenerate, dbUpgrade } from "./db.ts";
 import { dev } from "./dev.ts";
 import { doctor } from "./doctor.ts";
 import { migrateSuite } from "./migrate-suite.ts";
@@ -28,6 +28,7 @@ const USAGE = `usage: stack <command>
   user:role <email> <admin|user>   change a user's role through the app's auth; --preview as above
   sync-blocks [--check]            refresh the stack-owned blocks in AGENTS.md, CLAUDE.md, .gitignore, .env.example
   db:check                         fail when src/db/schema.ts has changes drizzle/ has no migration for
+  db:generate <name> [flags]       drizzle-kit generate, named for what the migration does (snake_case)
   db:upgrade                       generate drizzle/'s migration for the schema's changes, named stack_<version>
   migrate-suite [--expect <version>]  move the app onto the suite's packages (@wwchen/stack-auth, -notify);
                                    --expect: refuse unless the installed stack is that version`;
@@ -62,6 +63,8 @@ export async function runCli(argv: string[], deps: CliDeps): Promise<number> {
         return await syncBlocksCommand(cli, args);
       case "db:check":
         return await dbCheck(cli);
+      case "db:generate":
+        return await dbGenerate(cli, args);
       case "db:upgrade":
         return await dbUpgrade(cli);
       case "migrate-suite":

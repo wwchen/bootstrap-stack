@@ -1,6 +1,6 @@
 {
-  "id": "5996860d-4cf3-4981-b0ef-c468724c8d14",
-  "prevId": "58cc3778-5f75-4878-bd99-a9cf31cbc892",
+  "id": "06387ce1-b43b-496c-9bdb-292344abe81f",
+  "prevId": "01d4c7d1-b80c-47e4-92c8-ea7b93bcacf0",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -188,37 +188,6 @@
           "value": "\"app_user\".\"email\" = lower(btrim(\"app_user\".\"email\"))"
         }
       },
-      "isRLSEnabled": false
-    },
-    "public.rate_limit": {
-      "name": "rate_limit",
-      "schema": "",
-      "columns": {
-        "key": {
-          "name": "key",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "count": {
-          "name": "count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "window_start": {
-          "name": "window_start",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.session": {

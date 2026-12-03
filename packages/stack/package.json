@@ -20,6 +20,9 @@
   "bin": {
     "stack": "dist/cli/index.js"
   },
+  "stack": {
+    "requiresDeployed": "0.8.0"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

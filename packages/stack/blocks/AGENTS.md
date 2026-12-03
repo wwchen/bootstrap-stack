@@ -55,7 +55,7 @@ The design system is LDS (Lew Design System), product theme: `@lew-ds/lds`, `@le
 - Local tooling refuses the production database unless you opt in deliberately.
 - Tests run on PGlite (one connection only) and, in CI, a real Postgres.
 - Every user has an email: required, unique, lower-cased and trimmed.
-- Schema changes go through `pnpm db:generate` and a reviewed migration, never through the Neon console or a database MCP server.
+- Schema changes go through `pnpm db:generate <name>` and a reviewed migration, never through the Neon console or a database MCP server.
 
 ## Security
 
