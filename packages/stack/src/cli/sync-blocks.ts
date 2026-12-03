@@ -101,14 +101,14 @@ function findBlocks(file: string, lines: Line[], style: Style): Found[] {
 }
 
 /**
- * Brings `source`'s package blocks in line with `wanted` (each package's name and block lines, in config order): a present block's text is replaced, a block for a package not in `wanted` is removed with the blank line before it, and a missing one is appended after the last block (or at the end of the file), so text outside every block is kept byte for byte.
+ * Brings `source`'s package blocks in line with `wanted` (each package's name and block lines, in config order): a present block's text is replaced, a block for a package not in `wanted` is removed with the blank line before it, and a missing one is appended after the last block (or at the end of the file), so text outside every block is kept byte for byte. `removed` names the packages whose blocks went, in file order.
  */
 function apply(
   file: string,
   source: string,
   wanted: { name: string; body: string[] }[],
   style: Style,
-): string {
+): { text: string; removed: string[] } {
   const eol = source.includes("\r\n") ? "\r\n" : "\n";
   const lines = linesOf(source);
   const found = findBlocks(file, lines, style);
@@ -119,6 +119,7 @@ function apply(
   // Each edit replaces `source.slice(start, end)` with `text`; none overlap.
   const edits: { start: number; end: number; text: string }[] = [];
   let last: Line | undefined;
+  const removed: string[] = [];
   for (const block of found) {
     const begin = lines[block.begin] as Line;
     const end = lines[block.end] as Line;
@@ -130,6 +131,7 @@ function apply(
       const before = lines[block.begin - 1];
       const blank = before !== undefined && before.text === "";
       edits.push({ start: blank ? before.start : begin.start, end: end.end, text: "" });
+      removed.push(block.name);
     }
   }
 
@@ -152,9 +154,9 @@ function apply(
     cursor = edit.end;
   }
   out += source.slice(cursor);
-  if (!added || last) return out;
+  if (!added || last) return { text: out, removed };
   const lead = out === "" ? "" : out.endsWith("\n") ? eol : eol + eol;
-  return `${out}${lead}${added}`;
+  return { text: `${out}${lead}${added}`, removed };
 }
 
 /** A block's lines, without trailing blank lines. */
@@ -199,23 +201,25 @@ function wantedBlocks(packages: readonly StackPackage[]) {
 }
 
 /**
- * Brings every composed package's marked blocks in AGENTS.md, CLAUDE.md, .gitignore and .env.example up to date, removes the blocks of packages the app no longer composes, and returns the files that were (or, with `check`, would be) changed. Every file is checked before any is written, so a malformed one leaves all of them untouched.
+ * Brings every composed package's marked blocks in AGENTS.md, CLAUDE.md, .gitignore and .env.example up to date, removes the blocks of packages the app no longer composes, and returns the files that were (or, with `check`, would be) changed, and each block that was (or would be) removed. Every file is checked before any is written, so a malformed one leaves all of them untouched.
  */
 export async function syncBlocks(
   cwd: string,
   packages: readonly StackPackage[],
   opts: { check?: boolean } = {},
-): Promise<{ changed: string[] }> {
+): Promise<{ changed: string[]; removed: { file: string; name: string }[] }> {
   const wanted = wantedBlocks(packages);
   const writes: { path: string; file: string; text: string }[] = [];
+  const removed: { file: string; name: string }[] = [];
   for (const { file, style } of TARGETS) {
     const path = join(cwd, file);
     const before = existsSync(path) ? readFileSync(path, "utf8") : "";
     const after = apply(file, before, wanted.get(file) ?? [], style);
-    if (after !== before) writes.push({ path, file, text: after });
+    if (after.text !== before) writes.push({ path, file, text: after.text });
+    removed.push(...after.removed.map((name) => ({ file, name })));
   }
   if (!opts.check) for (const w of writes) writeFileSync(w.path, w.text);
-  return { changed: writes.map((w) => w.file) };
+  return { changed: writes.map((w) => w.file), removed };
 }
 
 /** `stack sync-blocks [--check]`: writes each composed package's blocks; exits 1 when `--check` finds a stale file. */
@@ -223,11 +227,13 @@ export const syncBlocksCommand: Command = async (ctx, args) => {
   const unknown = args.filter((a) => a !== "--check");
   if (unknown.length > 0) throw new CliError(`sync-blocks: unknown argument ${unknown[0]}`);
   const check = args.includes("--check");
-  const { changed } = await syncBlocks(ctx.cwd, ctx.packages, { check });
+  const { changed, removed } = await syncBlocks(ctx.cwd, ctx.packages, { check });
   if (check && changed.length > 0) {
     ctx.error(`stale stack blocks: ${changed.join(", ")}. Run \`stack sync-blocks\`.`);
     return 1;
   }
+  // Removing a block is the one thing sync-blocks deletes, so each is said: a package the app composes no longer, or one stack.config.ts drops by mistake.
+  for (const { file, name } of removed) ctx.log(`removed ${name}'s block from ${file}`);
   for (const file of changed) ctx.log(`updated ${file}`);
   if (changed.length === 0) ctx.log("stack blocks are up to date");
   return 0;

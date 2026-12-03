@@ -383,6 +383,31 @@ describe("stack sync-blocks", () => {
     expect(await runCli(["sync-blocks", "--check"], t.deps)).toBe(0);
   });
 
+  test("says each block it removes, with the package and the file", async () => {
+    const t = fakeCli();
+    t.deps.cwd = dir;
+    const composed = blockPackage("@test/one", {
+      "CLAUDE.md": "one rules\n",
+      ".gitignore": "one.log\n",
+    });
+    writeFileSync(join(dir, "stack.config.ts"), "");
+    let packages: StackPackage[] = [composed];
+    t.deps.importModule = async () => ({ default: { packages } });
+    expect(await runCli(["sync-blocks"], t.deps)).toBe(0);
+    expect(t.out.filter((line) => line.startsWith("removed"))).toEqual([]);
+
+    packages = [];
+    t.out.length = 0;
+    expect(await runCli(["sync-blocks"], t.deps)).toBe(0);
+    expect(t.out).toEqual([
+      "removed @test/one's block from CLAUDE.md",
+      "removed @test/one's block from .gitignore",
+      "updated CLAUDE.md",
+      "updated .gitignore",
+    ]);
+    expect(read("CLAUDE.md")).not.toContain("@test/one");
+  });
+
   test("malformed markers exit 1 with the file name", async () => {
     write("AGENTS.md", `${MD[0]}\n`);
     const r = await run([]);
