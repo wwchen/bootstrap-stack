@@ -513,6 +513,43 @@ describe("password.set", () => {
     });
     expect(await signedInAs(auth, second)).toBe(email);
   });
+
+  it("keeps one password when two first passwords are set at once: the other answers current_password_required", async () => {
+    const provider = withPasswords();
+    const auth = authFor(provider);
+    const email = freshEmail("race");
+    const { user, cookie } = await addUser(provider, email);
+    // Past the reset window, so a set that runs second without racing answers the same.
+    await ageSessions(user.id, 60 * MINUTE);
+
+    const passwords = [PASSWORD, OTHER_PASSWORD];
+    const results = await Promise.all(
+      passwords.map((newPassword) =>
+        asAction(() => auth.password.set({ newPassword }), { cookie }),
+      ),
+    );
+
+    expect(results).toEqual(
+      expect.arrayContaining([
+        { ok: true, outcome: "set" },
+        { ok: false, code: "current_password_required" },
+      ]),
+    );
+    const rows = await h.database.db
+      .select({ id: fixtureTables.account.id })
+      .from(fixtureTables.account)
+      .where(eq(fixtureTables.account.userId, user.id));
+    expect(rows).toHaveLength(1);
+    const kept = passwords[results.findIndex((result) => result.ok)] as string;
+    const lost = passwords[results.findIndex((result) => !result.ok)] as string;
+    expect(await asAction(() => auth.signInWithPassword({ email, password: kept }))).toEqual({
+      ok: true,
+    });
+    expect(await asAction(() => auth.signInWithPassword({ email, password: lost }))).toEqual({
+      ok: false,
+      code: "refused",
+    });
+  });
 });
 
 describe("current-password guesses through password.set", () => {

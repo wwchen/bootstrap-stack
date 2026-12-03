@@ -34,6 +34,25 @@ export function betterAuthPasswords(auth: BetterAuthInstance): Passwords {
     await context.internalAdapter.updatePassword(userId, hash);
   }
 
+  /**
+   * Two first passwords set at once both pass Better Auth's check and each insert a credential row. Every caller keeps the same one, the earliest, and deletes the rest; true when the kept row holds this caller's password, so only that caller answers `set`.
+   */
+  async function keepFirstPassword(userId: string, newPassword: string): Promise<boolean> {
+    const context = await auth.$context;
+    const [kept, ...extra] = (await context.internalAdapter.findAccounts(userId))
+      .filter((row) => row.providerId === "credential" && row.password)
+      .sort(
+        (a, b) =>
+          new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime() ||
+          a.id.localeCompare(b.id),
+      );
+    for (const row of extra) await context.internalAdapter.deleteAccount(row.id);
+    return Boolean(
+      kept?.password &&
+        (await context.password.verify({ hash: kept.password, password: newPassword })),
+    );
+  }
+
   return {
     // Better Auth hashes the attempt when there is no password to check, and answers the same 401 for all three refusals; every 4xx is `refused` so no other refusal tells them apart either.
     async signIn(email, password, headers) {
@@ -64,8 +83,18 @@ export function betterAuthPasswords(auth: BetterAuthInstance): Passwords {
 
       const account = await context.internalAdapter.findCredentialAccount(userId);
       if (!account?.password) {
-        await auth.api.setPassword({ body: { newPassword }, headers });
-        return { ok: true, outcome: "set" };
+        try {
+          await auth.api.setPassword({ body: { newPassword }, headers });
+        } catch (error) {
+          // Another request set the first password since the check above: it is a change now.
+          if (error instanceof APIError && error.statusCode === 400) {
+            return failed("current_password_required");
+          }
+          throw error;
+        }
+        return (await keepFirstPassword(userId, newPassword))
+          ? { ok: true, outcome: "set" }
+          : failed("current_password_required");
       }
 
       // An empty field is no current password: the reset window decides. A current password longer than any password can be is wrong, and is never hashed.
