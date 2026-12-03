@@ -1,5 +1,7 @@
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 
+export { notifyEnv } from "./env.ts";
+
 /**
  * The one way an app sends mail: every message goes through `Mailer`, so one switch decides whether it is delivered or only recorded.
  *
@@ -52,7 +54,7 @@ export function createMailer(opts: MailerOptions): Mailer {
 /**
  * Production sends through Resend; every other environment uses the sink.
  *
- * A production run without `RESEND_API_KEY` or `EMAIL_FROM` gets a mailer that refuses every send, naming the missing variable, rather than a throw here: `next build` evaluates the app's mail module with `NODE_ENV=production` and no secrets (a build skips env validation), and must not fail on it. A booted production app never gets this far without them: the stack's env requires both in production.
+ * A production run without `RESEND_API_KEY` or `EMAIL_FROM` gets a mailer that refuses every send, naming the missing variable, rather than a throw here: `next build` evaluates the app's mail module with `NODE_ENV=production` and no secrets (a build skips env validation), and must not fail on it. A booted production app never gets this far without them: `notifyEnv` requires both in production.
  */
 export function mailerFromEnv(env: {
   NODE_ENV: string;

@@ -36,6 +36,10 @@
       "types": "./dist/db/index.d.ts",
       "default": "./dist/db/index.js"
     },
+    "./db/env": {
+      "types": "./dist/db/env.d.ts",
+      "default": "./dist/db/env.js"
+    },
     "./db/testing": {
       "types": "./dist/db/testing/index.d.ts",
       "default": "./dist/db/testing/index.js"
@@ -47,6 +51,10 @@
     "./connections": {
       "types": "./dist/connections/index.d.ts",
       "default": "./dist/connections/index.js"
+    },
+    "./connections/env": {
+      "types": "./dist/connections/env.d.ts",
+      "default": "./dist/connections/env.js"
     },
     "./jobs": {
       "types": "./dist/jobs/index.d.ts",

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { runCli } from "../src/cli/index.ts";
 import { DATABASE_URL_VARIABLES } from "../src/cli/vercel-build.ts";
-import { stackEnvSchema } from "../src/env/stack-env.ts";
+import { dbEnv } from "../src/db/env.ts";
 import { fakeCli } from "./helpers/fake-cli.ts";
 
 const PROD_DIRECT = "ep-prod-1.us-east-2.aws.neon.tech";
@@ -101,7 +101,7 @@ describe("stack vercel-build", () => {
   });
 
   it("checks every database URL the stack's env reads", () => {
-    const read = Object.keys(stackEnvSchema).filter((name) => name.startsWith("DATABASE_URL"));
+    const read = Object.keys(dbEnv.schema).filter((name) => name.startsWith("DATABASE_URL"));
     expect([...DATABASE_URL_VARIABLES].sort()).toEqual(read.sort());
   });
 

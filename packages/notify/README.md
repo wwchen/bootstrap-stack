@@ -13,6 +13,7 @@ await mailer.send({ to, subject, text });
 | --- | --- |
 | `createMailer(options)` | a `Mailer` in `resend` or `sink` mode |
 | `mailerFromEnv(env)` | Resend in production, the sink elsewhere |
+| `notifyEnv` | the env fragment for the stack's `defineEnv`: `RESEND_API_KEY` and `EMAIL_FROM` (both required in production), `MAGIC_LINK_SINK_PATH` |
 | `countSinkLines(path)` | how many links the sink holds now |
 | `waitForLink(path, afterLine, timeoutMs?)` | the first link after line `afterLine`, polling until the timeout |
 

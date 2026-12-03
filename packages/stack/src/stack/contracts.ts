@@ -85,10 +85,13 @@ export type GateResult<P> = { ok: true; principal: P } | { ok: false; status: 40
 export type Gate<P> = (headers: Headers) => Promise<GateResult<P>>;
 /** A health probe; its fields join the health response. */
 export type HealthCheck = { name: string; check(): Promise<Record<string, string>> };
-/** A package's share of the app's env schema. */
-export type EnvFragment = {
-  schema: z.ZodRawShape;
-  productionRequired?: readonly string[];
-  groups?: Record<string, readonly string[]>;
-  buildPlaceholders?: Record<string, string>;
+/** A package's share of the app's env schema, which the app merges in `defineEnv({ fragments })`. */
+export type EnvFragment<S extends z.ZodRawShape = z.ZodRawShape> = {
+  schema: S;
+  /** Required (non-blank, no default) when NODE_ENV is production. */
+  productionRequired?: readonly (keyof S & string)[];
+  /** Named all-or-none groups: either every member is set or none is. */
+  groups?: Readonly<Record<string, readonly (keyof S & string)[]>>;
+  /** Values an unset variable takes during a build or with validation skipped, where nothing connects to what it names. */
+  buildPlaceholders?: Partial<Record<keyof S & string, string>>;
 };
