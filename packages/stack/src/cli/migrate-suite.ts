@@ -1,6 +1,8 @@
-// `stack migrate-suite [--expect <version>]` — moves an app onto the suite's packages, as the installed stack knows them: adds the `@wwchen/stack-*` packages to package.json, moves imports of the stack's old paths to them, and exports and passes the auth package's `rate_limit` table where the schema and auth file have the template's shape. Copier runs it after `pnpm install`; it changes nothing on an app already moved.
+// `stack migrate-suite [--expect <version>]` — moves an app onto the suite's packages, as the installed stack knows them: adds the `@wwchen/stack-*` packages to package.json and to pnpm-workspace.yaml's release-age exemptions, moves imports of the stack's old paths to them, and exports and passes the auth package's `rate_limit` table where the schema and auth file have the template's shape. Copier runs it after `pnpm install`; it changes nothing on an app already moved.
 //
 // Imports are found with the TypeScript compiler API, never by searching text: a comment or a string that names an old path stays as it is. Every change is worked out before any file is written.
+//
+// It exits non-zero, after making every change it can, when the auth provider would get the `rate_limit` table from `authTables()` while the schema does not export it: drizzle-kit would never create the table and every sign-in would answer `unavailable`, so the upgrade must fail where someone sees it.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import type * as TS from "typescript";
@@ -38,6 +40,10 @@ const SCHEMA_IMPORT = "../db/schema.ts";
 const TEMPLATE_TABLES = ["account", "appUser", "session", "verification"];
 const RATE_LIMIT = "rateLimit";
 
+const STACK_PACKAGE_NAME = "@wwchen/stack";
+const WORKSPACE = "pnpm-workspace.yaml";
+const RELEASE_AGE_EXCLUDE = "minimumReleaseAgeExclude";
+
 export async function migrateSuite(cli: Cli, args: string[]): Promise<number> {
   const expected = parseArgs(args);
   if (expected !== undefined && expected !== "workspace:*" && expected !== STACK_PACKAGE.version) {
@@ -65,8 +71,14 @@ export async function migrateSuite(cli: Cli, args: string[]): Promise<number> {
     (existsSync(join(cli.cwd, path)) ? readFileSync(join(cli.cwd, path), "utf8") : undefined);
   const tables = rateLimitEdits(ts, current(SCHEMA), current(AUTH_FILE), new Set(moved));
   for (const [path, text] of Object.entries(tables.writes)) writes.set(path, text);
+  const workspacePath = join(cli.cwd, WORKSPACE);
+  const workspace = releaseAgeEdit(
+    existsSync(workspacePath) ? readFileSync(workspacePath, "utf8") : undefined,
+    suitePackages(packages.text),
+  );
 
   if (packages.added.length > 0) writeFileSync(pkgPath, packages.text);
+  if (workspace.text !== undefined) writeFileSync(workspacePath, workspace.text);
   for (const [path, text] of writes) writeFileSync(join(cli.cwd, path), text);
   const sorted = await sortImports(cli, [...writes.keys()]);
 
@@ -76,6 +88,10 @@ export async function migrateSuite(cli: Cli, args: string[]): Promise<number> {
       `package.json: added ${packages.added.map((name) => `${name} ${packages.spec}`).join(", ")}`,
     );
   }
+  if (workspace.added.length > 0) {
+    lines.push(`${WORKSPACE}: ${RELEASE_AGE_EXCLUDE} now lists ${workspace.added.join(", ")}`);
+  }
+  lines.push(...workspace.manual);
   if (moved.length > 0) {
     lines.push(
       `imports moved to the suite's packages in ${moved.length} ${moved.length === 1 ? "file" : "files"}:`,
@@ -93,13 +109,18 @@ export async function migrateSuite(cli: Cli, args: string[]): Promise<number> {
   cli.log(
     lines.map((line) => (line.startsWith("  ") ? line : `migrate-suite: ${line}`)).join("\n"),
   );
-  if (packages.added.length === 0) return 0;
-  // In CI pnpm defaults to a frozen lockfile, which the packages just added would fail.
-  const { code } = await cli.exec("pnpm", ["--dir", cli.cwd, "install", "--no-frozen-lockfile"], {
-    inherit: true,
-  });
-  if (code !== 0) cli.error("migrate-suite: pnpm install failed; run it again in the app.");
-  return code;
+  let code = 0;
+  // A new package, or a new exemption from the release-age hold, takes an install to settle the lockfile.
+  if (packages.added.length > 0 || workspace.text !== undefined) {
+    // In CI pnpm defaults to a frozen lockfile, which the packages just added would fail.
+    ({ code } = await cli.exec("pnpm", ["--dir", cli.cwd, "install", "--no-frozen-lockfile"], {
+      inherit: true,
+    }));
+    if (code !== 0) cli.error("migrate-suite: pnpm install failed; run it again in the app.");
+  }
+  if (tables.refusal === undefined) return code;
+  cli.error(`migrate-suite: ${tables.refusal}`);
+  return code === 0 ? 1 : code;
 }
 
 function parseArgs(args: string[]): string | undefined {
@@ -142,6 +163,132 @@ function addPackages(text: string): { text: string; added: string[]; spec: strin
   }
   pkg.dependencies = Object.fromEntries(entries);
   return { text: `${JSON.stringify(pkg, null, 2)}\n`, added, spec };
+}
+
+/** `@wwchen/stack` and every `@wwchen/stack-*` package the app's package.json names, sorted. */
+function suitePackages(pkgText: string): string[] {
+  const pkg = JSON.parse(pkgText) as Record<string, unknown>;
+  const names = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]
+    .flatMap((s) => Object.keys((pkg[s] as Record<string, string> | undefined) ?? {}))
+    .filter((name) => name === STACK_PACKAGE_NAME || name.startsWith(`${STACK_PACKAGE_NAME}-`));
+  return [...new Set(names)].sort();
+}
+
+type WorkspaceEdit = { text?: string; added: string[]; manual: string[] };
+
+/** A YAML list item's or flow element's scalar: its value and the quote it is written with. */
+type Scalar = { value: string; quote: string };
+
+/** A single-line scalar and an optional comment after it; undefined for anything else (an anchor, an alias, a nested collection). */
+function readScalar(raw: string): Scalar | undefined {
+  const text = raw.trim();
+  const double = /^"((?:[^"\\]|\\.)*)"\s*(?:#.*)?$/.exec(text);
+  if (double) return { value: double[1] as string, quote: '"' };
+  const single = /^'((?:[^']|'')*)'\s*(?:#.*)?$/.exec(text);
+  if (single) return { value: (single[1] as string).replace(/''/g, "'"), quote: "'" };
+  const plain = /^([^\s#&*!|>[\]{},'"%@`-][^#]*?|-[^\s#][^#]*?)(?:\s+#.*)?$/.exec(text);
+  return plain ? { value: plain[1] as string, quote: "" } : undefined;
+}
+
+/** Whether an exemption names a package: exactly, or by a `*` pattern (`@scope/*`). */
+const exempts = (entry: string, name: string) =>
+  entry === name ||
+  (entry.includes("*") &&
+    new RegExp(`^${entry.split("*").map(escapeRegExp).join(".*")}$`).test(name));
+
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * pnpm-workspace.yaml with every suite package in `minimumReleaseAgeExclude`, so an upgrade installs a release on the day it ships: missing names go in after the list's last `@wwchen/` entry (or its end), quoted and indented as its items are. Where only `minimumReleaseAge` is set, the key is added after it. Nothing where neither key is set (no name is exempt from the hold), the hold is off, or there is no file; the names to add when the key holds something else.
+ */
+function releaseAgeEdit(text: string | undefined, names: string[]): WorkspaceEdit {
+  const none: WorkspaceEdit = { added: [], manual: [] };
+  if (text === undefined || names.length === 0) return none;
+  const lines = text.split("\n");
+  const quoted = (name: string, quote: string) => `${quote || '"'}${name}${quote || '"'}`;
+  const keyAt = lines.findIndex((line) => line.startsWith(`${RELEASE_AGE_EXCLUDE}:`));
+
+  if (keyAt === -1) {
+    const ageAt = lines.findIndex((line) => /^minimumReleaseAge\s*:/.test(line));
+    const age = ageAt === -1 ? undefined : (lines[ageAt] as string).replace(/^[^:]*:|#.*$/g, "");
+    if (age === undefined || /^\s*0*\s*$/.test(age)) return none;
+    const block = [`${RELEASE_AGE_EXCLUDE}:`, ...names.map((name) => `  - ${quoted(name, '"')}`)];
+    lines.splice(ageAt + 1, 0, ...block);
+    return { text: lines.join("\n"), added: names, manual: [] };
+  }
+
+  const unreadable: WorkspaceEdit = {
+    added: [],
+    manual: [
+      `${WORKSPACE}'s ${RELEASE_AGE_EXCLUDE} is not a list migrate-suite can read; add these to it by hand, or a release of them is held for a day:`,
+      ...names.map((name) => `  - ${quoted(name, '"')}`),
+    ],
+  };
+  const keyLine = lines[keyAt] as string;
+  const rest = keyLine.slice(RELEASE_AGE_EXCLUDE.length + 1);
+  const missingFrom = (entries: Scalar[]) =>
+    names.filter((name) => !entries.some((entry) => exempts(entry.value, name)));
+  /** Where the new names go: after the last `@wwchen/` entry, else after the last entry. */
+  const insertAfter = (entries: Scalar[]) => {
+    const at = entries.findLastIndex((entry) => entry.value.startsWith("@wwchen/"));
+    return at === -1 ? entries.length - 1 : at;
+  };
+
+  // A flow list on the key's line: `[a, "b"]`.
+  const flow = /^(\s*\[)(.*)\](\s*(?:#.*)?)$/.exec(rest);
+  if (flow) {
+    const inner = flow[2] as string;
+    const pieces = inner.trim() === "" ? [] : inner.split(",");
+    const entries = pieces.map(readScalar);
+    if (entries.some((entry) => entry === undefined)) return unreadable;
+    const read = entries as Scalar[];
+    const missing = missingFrom(read);
+    if (missing.length === 0) return none;
+    const quote = read.at(-1)?.quote ?? '"';
+    const list = missing.map((name) => quoted(name, quote)).join(", ");
+    let rewritten: string;
+    if (pieces.length === 0) {
+      rewritten = list;
+    } else {
+      const after = insertAfter(read);
+      const end = pieces
+        .slice(0, after + 1)
+        .join(",")
+        .trimEnd().length;
+      rewritten = `${inner.slice(0, end)}, ${list}${inner.slice(end)}`;
+    }
+    lines[keyAt] = `${RELEASE_AGE_EXCLUDE}:${flow[1]}${rewritten}]${flow[3]}`;
+    return { text: lines.join("\n"), added: missing, manual: [] };
+  }
+  if (!/^\s*(#.*)?$/.test(rest)) return unreadable;
+
+  // A block list under the key: `- item` lines, with blank and comment lines among them.
+  const items: { at: number; indent: string; scalar: Scalar }[] = [];
+  for (let at = keyAt + 1; at < lines.length; at++) {
+    const line = lines[at] as string;
+    if (/^\s*(#.*)?$/.test(line)) continue;
+    const item = /^(\s*)-\s+(.*)$/.exec(line);
+    if (!item) {
+      // An indented line that is not an item belongs to the value: something this cannot read.
+      if (/^\s/.test(line)) return unreadable;
+      break;
+    }
+    const scalar = readScalar(item[2] as string);
+    if (!scalar || (items[0] && items[0].indent !== item[1])) return unreadable;
+    items.push({ at, indent: item[1] as string, scalar });
+  }
+  const read = items.map((item) => item.scalar);
+  const missing = missingFrom(read);
+  if (missing.length === 0) return none;
+  const last = items[insertAfter(read)];
+  const indent = last?.indent ?? "  ";
+  const quote = items.at(-1)?.scalar.quote ?? '"';
+  lines.splice(
+    (last?.at ?? keyAt) + 1,
+    0,
+    ...missing.map((name) => `${indent}- ${quoted(name, quote)}`),
+  );
+  return { text: lines.join("\n"), added: missing, manual: [] };
 }
 
 /**
@@ -412,10 +559,16 @@ function splitMail(
   return { start, end: decl.end, text: `${authPart}\n${indent}${notifyPart}` };
 }
 
-type TableEdits = { writes: Record<string, string>; done: string[]; manual: string[] };
+type TableEdits = {
+  writes: Record<string, string>;
+  done: string[];
+  manual: string[];
+  /** Why the app cannot ship as it is: its provider gets a table the schema never creates. */
+  refusal?: string;
+};
 
 /**
- * Adds `rateLimit` to the schema's `authTables()` export and to auth's `tables` and its import, each only when it has exactly the template's shape; otherwise the file is left as it is and the lines to write are given. Auth is edited only once the schema exports the table.
+ * Adds `rateLimit` to the schema's `authTables()` export and to auth's `tables` and its import, each only when it has exactly the template's shape; otherwise the file is left as it is and the lines to write are given. Auth is edited only once the schema exports the table. A refusal when auth hands the provider an `authTables()` result, which carries the table, and the schema will not export it.
  */
 function rateLimitEdits(
   ts: Ts,
@@ -440,6 +593,12 @@ function rateLimitEdits(
   if (authText === undefined) return result;
   const auth = authEdit(ts, authText);
   if (auth.kind === "has") return result;
+  if (auth.kind === "carries") {
+    if (schema.kind === "manual") {
+      result.refusal = `${AUTH_FILE} gives betterAuthProvider the rate_limit table from authTables(), and ${SCHEMA} does not export it: every sign-in would answer \`unavailable\` until the table is exported and migrated. Make ${SCHEMA} read as printed above, then run \`pnpm exec stack db:upgrade\` and commit the migration it generates.`;
+    }
+    return result;
+  }
   if (auth.kind === "edit" && schema.kind !== "manual") {
     result.writes[AUTH_FILE] = auth.text;
     result.done.push(`${AUTH_FILE}: passes rateLimit to betterAuthProvider`);
@@ -456,6 +615,8 @@ function rateLimitEdits(
 
 type FileEdit =
   | { kind: "has" }
+  /** Auth's tables are an `authTables()` result, whole or spread, so they hold `rateLimit` whatever the schema exports. */
+  | { kind: "carries" }
   | { kind: "edit"; text: string; lines: string[] }
   | { kind: "manual"; lines: string[]; replace: boolean };
 
@@ -604,21 +765,45 @@ function authEdit(ts: Ts, text: string): FileEdit {
         )
       : [];
   const tables = tablesProps.length === 1 ? tablesProps[0] : undefined;
-  const value = tables && ts.isPropertyAssignment(tables) ? tables.initializer : undefined;
+  const value =
+    tables && ts.isPropertyAssignment(tables)
+      ? tables.initializer
+      : tables && ts.isShorthandPropertyAssignment(tables)
+        ? tables.name
+        : undefined;
   if (value && ts.isObjectLiteralExpression(value)) {
     const names = value.properties.map((p) =>
       p.name && ts.isIdentifier(p.name) ? p.name.text : "",
     );
     if (names.includes(RATE_LIMIT)) return { kind: "has" };
   }
-  // `authTables()` passed whole already carries the table.
-  if (
-    value &&
-    ts.isCallExpression(value) &&
-    ts.isIdentifier(value.expression) &&
-    value.expression.text === tablesFn
-  ) {
-    return { kind: "has" };
+  if (value && tablesFn) {
+    // Top-level `const x = authTables(…)`.
+    const results = new Set(
+      sf.statements.flatMap((s) =>
+        ts.isVariableStatement(s) && (s.declarationList.flags & ts.NodeFlags.Const) !== 0
+          ? s.declarationList.declarations.flatMap((d) =>
+              ts.isIdentifier(d.name) && d.initializer && callsTables(ts, d.initializer, tablesFn)
+                ? [d.name.text]
+                : [],
+            )
+          : [],
+      ),
+    );
+    const isResult = (node: TS.Expression) => {
+      const inner = unwrap(ts, node);
+      return (
+        callsTables(ts, inner, tablesFn) || (ts.isIdentifier(inner) && results.has(inner.text))
+      );
+    };
+    const inner = unwrap(ts, value);
+    if (
+      isResult(inner) ||
+      (ts.isObjectLiteralExpression(inner) &&
+        inner.properties.some((p) => ts.isSpreadAssignment(p) && isResult(p.expression)))
+    ) {
+      return { kind: "carries" };
+    }
   }
 
   const imports = sf.statements.filter(
@@ -677,3 +862,26 @@ function authEdit(ts: Ts, text: string): FileEdit {
   const edits = [appendTo(value.properties), importEdit() as Edit];
   return { kind: "edit", text: applyEdits(text, edits), lines };
 }
+
+/** An expression without the parentheses, `as`, `satisfies` and `!` around it. */
+function unwrap(ts: Ts, node: TS.Expression): TS.Expression {
+  let at = node;
+  while (
+    ts.isParenthesizedExpression(at) ||
+    ts.isAsExpression(at) ||
+    ts.isSatisfiesExpression(at) ||
+    ts.isNonNullExpression(at)
+  ) {
+    at = at.expression;
+  }
+  return at;
+}
+
+const callsTables = (ts: Ts, node: TS.Expression, tablesFn: string) => {
+  const inner = unwrap(ts, node);
+  return (
+    ts.isCallExpression(inner) &&
+    ts.isIdentifier(inner.expression) &&
+    inner.expression.text === tablesFn
+  );
+};

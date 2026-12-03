@@ -107,6 +107,14 @@ function snapshot(root: string): Record<string, string> {
 
 const read = (root: string, path: string) => readFileSync(join(root, path), "utf8");
 const fixtureFile = (fixture: string, path: string) => read(join(fixtures, fixture), path);
+/** Every file of a fixture that holds only the files it changes, to lay over another. */
+const overlay = (fixture: string) => snapshot(join(fixtures, fixture));
+
+/** The template's `pnpm-workspace.yaml`, as a new app gets it. */
+const templateWorkspace = read(
+  join(repo, "template"),
+  "{% if stack_version != 'workspace:*' %}pnpm-workspace.yaml{% endif %}",
+);
 
 /** Installs `root`'s packages as an app's would be: the example app's `node_modules`, with the workspace's `@wwchen/stack`, `@wwchen/stack-auth` and `@wwchen/stack-notify` (their built `dist`). */
 function installModules(root: string): void {
@@ -427,6 +435,250 @@ describe("stack migrate-suite: an app with its own shape", () => {
     );
     expect(out).toContain(
       '  import { account, appUser, rateLimit, session, verification } from "../db/schema.ts";',
+    );
+  });
+});
+
+describe("stack migrate-suite: a provider given rate_limit the schema does not export", () => {
+  const SCHEMA = "src/db/schema.ts";
+  const AUTH = "src/lib/auth.ts";
+  const install = (root: string) => ["--dir", root, "install", "--no-frozen-lockfile"];
+  const movedImports = (text: string) =>
+    text
+      .replace('"@wwchen/stack/auth"', '"@wwchen/stack-auth"')
+      .replace('"@wwchen/stack/auth/better-auth"', '"@wwchen/stack-auth/better-auth"');
+
+  /** Runs the migration that refuses, checks it finished everything else, then makes the schema as printed and runs again. */
+  async function refusesUntilExported(
+    root: string,
+    printed: string[],
+    exportTable: (schema: string) => string,
+  ) {
+    const before = snapshot(root);
+    const { code, out, err, pnpm } = await migrate(root);
+    expect(code).toBe(1);
+    expect(out).toContain(printed.join("\n"));
+    expect(err).toContain(
+      "src/lib/auth.ts gives betterAuthProvider the rate_limit table from authTables(), and src/db/schema.ts does not export it: every sign-in would answer `unavailable` until the table is exported and migrated.",
+    );
+    expect(err).toContain("then run `pnpm exec stack db:upgrade`");
+    // Nothing half-done: rateLimit is added nowhere, every other change is complete and installed.
+    expect(read(root, SCHEMA)).toBe(movedImports(before[SCHEMA] as string));
+    expect(read(root, AUTH)).toBe(movedImports(before[AUTH] as string));
+    expect(JSON.parse(read(root, "package.json")).dependencies["@wwchen/stack-auth"]).toBe(
+      stackVersion,
+    );
+    expect(pnpm).toEqual([install(root)]);
+
+    // Run again as it was: the same refusal, and nothing written or installed.
+    const refused = snapshot(root);
+    const again = await migrate(root);
+    expect(again.code).toBe(1);
+    expect(again.err).toContain("`unavailable`");
+    expect(snapshot(root)).toEqual(refused);
+    expect(again.pnpm).toEqual([]);
+
+    // Once the schema exports the table, a run exits 0 and changes nothing.
+    writeFileSync(join(root, SCHEMA), exportTable(read(root, SCHEMA)));
+    const exported = snapshot(root);
+    const fixed = await migrate(root);
+    expect(fixed.err).toBe("");
+    expect(fixed.code).toBe(0);
+    expect(fixed.out).toBe("migrate-suite: nothing to change");
+    expect(snapshot(root)).toEqual(exported);
+    expect(fixed.pnpm).toEqual([]);
+  }
+
+  it("refuses when auth passes authTables() whole, until the schema exports rateLimit", async () => {
+    const line = "export const { rateLimit } = authTables();";
+    await refusesUntilExported(
+      appFrom("template-shaped", { extra: overlay("whole-tables") }),
+      [
+        "src/db/schema.ts does not have the template's shape, so rateLimit is not added to it (only its imports were moved). Export the rate_limit table by hand, adding this line:",
+        `  ${line}`,
+      ],
+      (schema) => `${schema}${line}\n`,
+    );
+  });
+
+  const spreads: [name: string, auth: (text: string) => string][] = [
+    ["a spread of a const bound to authTables()", (text) => text],
+    [
+      "a spread of an authTables() call",
+      (text) =>
+        text
+          .replace('const tables = authTables({ userTable: "user" });\n\n', "")
+          .replace("tables: { ...tables },", 'tables: { ...authTables({ userTable: "user" }) },'),
+    ],
+    [
+      "a const bound to authTables(), passed whole",
+      (text) => text.replace("tables: { ...tables },", "tables,"),
+    ],
+  ];
+  it.each(spreads)("refuses on %s, until the schema exports rateLimit", async (_name, auth) => {
+    const files = overlay("spread-tables");
+    const authText = auth(files[AUTH] as string);
+    expect(authText).toContain("authTables(");
+    const original =
+      'export const { appUser: user, session, account, verification } = authTables({ userTable: "user" });';
+    const line =
+      'export const { appUser: user, session, account, verification, rateLimit } = authTables({ userTable: "user" });';
+    await refusesUntilExported(
+      appFrom("template-shaped", { extra: { ...files, [AUTH]: authText } }),
+      [
+        "src/db/schema.ts does not have the template's shape, so rateLimit is not added to it (only its imports were moved). Export the rate_limit table by hand, so this line reads:",
+        `  ${line}`,
+      ],
+      (schema) => schema.replace(original, line),
+    );
+  });
+
+  it("exports rateLimit from a schema with the template's shape, leaving auth's authTables() as it is", async () => {
+    const auth = overlay("whole-tables")[AUTH] as string;
+    const root = appFrom("template-shaped", { extra: { [AUTH]: auth } });
+    const { code, out, err } = await migrate(root);
+    expect(err).toBe("");
+    expect(code).toBe(0);
+    expect(read(root, SCHEMA)).toBe(fixtureFile("already-migrated", SCHEMA));
+    expect(read(root, AUTH)).toBe(movedImports(auth));
+    expect(out).toContain("src/db/schema.ts: exports rateLimit");
+    expect(out).not.toContain("by hand");
+  });
+
+  it("passes when the schema already exports rateLimit", async () => {
+    const root = appFrom("already-migrated", {
+      extra: { [AUTH]: movedImports(overlay("whole-tables")[AUTH] as string) },
+    });
+    const { code, out, err } = await migrate(root);
+    expect(err).toBe("");
+    expect(code).toBe(0);
+    expect(out).toBe("migrate-suite: nothing to change");
+  });
+});
+
+describe("stack migrate-suite: pnpm's release-age hold", () => {
+  const WS = "pnpm-workspace.yaml";
+  const install = (root: string) => ["--dir", root, "install", "--no-frozen-lockfile"];
+  /** The file an app made before the suite had more than one package. */
+  const beforeSuite = templateWorkspace.replace(
+    '  - "@wwchen/stack-auth"\n  - "@wwchen/stack-notify"\n',
+    "",
+  );
+  const added =
+    "migrate-suite: pnpm-workspace.yaml: minimumReleaseAgeExclude now lists @wwchen/stack-auth, @wwchen/stack-notify";
+
+  it("adds the packages it adds to package.json to the list, beside @wwchen/stack", async () => {
+    expect(beforeSuite).not.toBe(templateWorkspace);
+    const root = appFrom("template-shaped", { extra: { [WS]: beforeSuite } });
+    const { code, out, pnpm } = await migrate(root);
+    expect(code).toBe(0);
+    expect(read(root, WS)).toBe(templateWorkspace);
+    expect(out).toContain(added);
+    expect(pnpm).toEqual([install(root)]);
+  });
+
+  it("adds the packages an app already depends on, and installs though package.json is unchanged", async () => {
+    const root = appFrom("already-migrated", { extra: { [WS]: beforeSuite } });
+    const pkg = read(root, "package.json");
+    const { code, out, pnpm } = await migrate(root);
+    expect(code).toBe(0);
+    expect(read(root, WS)).toBe(templateWorkspace);
+    expect(read(root, "package.json")).toBe(pkg);
+    expect(out).toBe(added);
+    expect(pnpm).toEqual([install(root)]);
+  });
+
+  it("keeps the file's own style: indent, quotes, comments and the items' order", async () => {
+    const before = [
+      "packages:",
+      "  - .",
+      "minimumReleaseAgeExclude:",
+      "- '@lew-ds/*'",
+      "# The stack, by name.",
+      "- '@wwchen/stack' # pinned exactly",
+      "",
+      "allowBuilds:",
+      "  esbuild: true",
+      "",
+    ].join("\n");
+    const root = appFrom("already-migrated", { extra: { [WS]: before } });
+    expect((await migrate(root)).code).toBe(0);
+    expect(read(root, WS)).toBe(
+      before.replace(
+        "- '@wwchen/stack' # pinned exactly\n",
+        "- '@wwchen/stack' # pinned exactly\n- '@wwchen/stack-auth'\n- '@wwchen/stack-notify'\n",
+      ),
+    );
+  });
+
+  it("appends to a flow list", async () => {
+    const root = appFrom("already-migrated", {
+      extra: { [WS]: 'minimumReleaseAgeExclude: ["@lew-ds/*", "@wwchen/stack"]\n' },
+    });
+    expect((await migrate(root)).code).toBe(0);
+    expect(read(root, WS)).toBe(
+      'minimumReleaseAgeExclude: ["@lew-ds/*", "@wwchen/stack", "@wwchen/stack-auth", "@wwchen/stack-notify"]\n',
+    );
+  });
+
+  it("adds the key, with every suite package, where minimumReleaseAge is set and nothing is exempt", async () => {
+    const before = "minimumReleaseAge: 1440\nallowBuilds:\n  esbuild: true\n";
+    const root = appFrom("template-shaped", { extra: { [WS]: before } });
+    const { code, out } = await migrate(root);
+    expect(code).toBe(0);
+    expect(read(root, WS)).toBe(
+      [
+        "minimumReleaseAge: 1440",
+        "minimumReleaseAgeExclude:",
+        '  - "@wwchen/stack"',
+        '  - "@wwchen/stack-auth"',
+        '  - "@wwchen/stack-notify"',
+        "allowBuilds:",
+        "  esbuild: true",
+        "",
+      ].join("\n"),
+    );
+    expect(out).toContain(
+      "pnpm-workspace.yaml: minimumReleaseAgeExclude now lists @wwchen/stack, @wwchen/stack-auth, @wwchen/stack-notify",
+    );
+  });
+
+  it("changes nothing where every package is already exempt, by name or by pattern", async () => {
+    for (const text of [templateWorkspace, 'minimumReleaseAgeExclude:\n  - "@wwchen/*"\n']) {
+      const root = appFrom("already-migrated", { extra: { [WS]: text } });
+      const { code, out, pnpm } = await migrate(root);
+      expect(code).toBe(0);
+      expect(out).toBe("migrate-suite: nothing to change");
+      expect(read(root, WS)).toBe(text);
+      expect(pnpm).toEqual([]);
+    }
+  });
+
+  it("changes nothing where neither key is set, where the hold is off, or where there is no file", async () => {
+    for (const text of ["allowBuilds:\n  esbuild: true\n", "minimumReleaseAge: 0\n"]) {
+      const root = appFrom("already-migrated", { extra: { [WS]: text } });
+      expect((await migrate(root)).out).toBe("migrate-suite: nothing to change");
+      expect(read(root, WS)).toBe(text);
+    }
+    const root = appFrom("already-migrated");
+    expect((await migrate(root)).out).toBe("migrate-suite: nothing to change");
+    expect(existsSync(join(root, WS))).toBe(false);
+  });
+
+  it("says what to add where the key is not a list it can read", async () => {
+    const text = 'minimumReleaseAgeExclude: "@wwchen/stack"\n';
+    const root = appFrom("already-migrated", { extra: { [WS]: text } });
+    const { code, out, pnpm } = await migrate(root);
+    expect(code).toBe(0);
+    expect(read(root, WS)).toBe(text);
+    expect(pnpm).toEqual([]);
+    expect(out).toBe(
+      [
+        "migrate-suite: pnpm-workspace.yaml's minimumReleaseAgeExclude is not a list migrate-suite can read; add these to it by hand, or a release of them is held for a day:",
+        '  - "@wwchen/stack"',
+        '  - "@wwchen/stack-auth"',
+        '  - "@wwchen/stack-notify"',
+      ].join("\n"),
     );
   });
 });
