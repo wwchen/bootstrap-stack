@@ -1,13 +1,15 @@
-import type { Session, StackAuth } from "@wwchen/stack-auth";
 import { z } from "zod";
 import { hasNoBody, isJsonRequest, isMutation, isSameOrigin } from "../http/guards.ts";
+import type { Gate } from "../stack/contracts.ts";
 
 /**
- * The shell every API route runs in: session, admin check, the request guards, the handler, and the envelope for whatever it throws. Written once so route files cannot drift on it.
+ * The shell every API route runs in: the gate, the request guards, the handler, and the envelope for whatever it throws. Written once so route files cannot drift on it.
+ *
+ * The gate decides who the caller is: its 401 is answered `unauthenticated`, its 404 `not_found` (never a 403, so a route the caller may not use does not announce itself), and its principal is handed to the handler. A gate that throws is a bug like any other.
  *
  * Every failure answers `{ error: { code, message } }`. An `ApiError` is answered as it says; that is how `readJson` reports the request body (400 `invalid_json`, 422 `invalid_input`). Anything else is a bug, even a SyntaxError or a ZodError from the route's own code, and becomes a 500 with a fixed message: what was thrown is logged for the operator and never sent to the caller.
  *
- * `CRON_SECRET` and `HEALTH_TOKEN` are never read here. This wrapper accepts a session and nothing else, so neither secret opens an API route.
+ * `CRON_SECRET` and `HEALTH_TOKEN` are never read here. This wrapper admits only what its gate admits, so neither secret opens an API route.
  */
 
 /** An error a route throws on purpose: its message is written for the caller and is sent as is. */
@@ -101,24 +103,24 @@ export async function readJson<T>(req: Request, schema?: BodySchema<T>): Promise
   }
 }
 
-export type ApiHandlerOptions = {
-  auth: StackAuth;
+export type ApiHandlerOptions<P> = {
   /** What a failure logs as: `"PUT /api/v1/things/:id"`. */
   label: string;
-  /** Admin only: any other signed-in caller gets the 404 envelope, never a 403. */
-  admin?: boolean;
+  /** Who may call the route; what it admits is the handler's `principal`. */
+  gate: Gate<P>;
 };
 
-export function apiHandler<C = unknown>(
-  opts: ApiHandlerOptions,
-  fn: (req: Request, ctx: C, session: Session) => Promise<Response>,
+export function apiHandler<P, C = unknown>(
+  opts: ApiHandlerOptions<P>,
+  fn: (req: Request, ctx: C, principal: P) => Promise<Response>,
 ): (req: Request, ctx: C) => Promise<Response> {
   return async (req, ctx) => {
     try {
-      const session = await opts.auth.getSession(req.headers);
-      if (!session) return apiError(401, "unauthenticated", "Sign in to continue.");
-      if (opts.admin && session.user.role !== "admin") {
-        return apiError(404, "not_found", "Not found.");
+      const admitted = await opts.gate(req.headers);
+      if (!admitted.ok) {
+        return admitted.status === 401
+          ? apiError(401, "unauthenticated", "Sign in to continue.")
+          : apiError(404, "not_found", "Not found.");
       }
 
       if (isMutation(req)) {
@@ -130,7 +132,7 @@ export function apiHandler<C = unknown>(
           return apiError(403, "cross_origin", "Cross-origin request refused.");
       }
 
-      return await fn(req, ctx, session);
+      return await fn(req, ctx, admitted.principal);
     } catch (error) {
       if (error instanceof ApiError) {
         return apiError(error.status, error.code, error.message, error.details);

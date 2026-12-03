@@ -38,6 +38,7 @@ export function createDb<S extends Record<string, unknown>>(opts: {
 }
 
 export { ExplainingPool, PGLITE_HINT } from "./explaining-pool.ts";
+export { databaseCheck } from "./health.ts";
 export { migrationStatus } from "./migration-status.ts";
 export { explicitSslMode } from "./ssl.ts";
 export {
