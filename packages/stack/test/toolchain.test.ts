@@ -81,8 +81,8 @@ describe("toolchain", () => {
     }
   });
 
-  // The stack's package.json is the one place these versions are edited; `pnpm sync-pins` writes them into the template and the example.
-  it("the template and the example pin every package they share with the stack at the stack's version", () => {
+  // The stack's package.json is the one place these versions are edited; `pnpm sync-pins` writes them into the template.
+  it("the template pins every package it shares with the stack at the stack's version", () => {
     const pins: Record<string, string> = Object.fromEntries(
       (
         Object.entries({ ...stackPkg.dependencies, ...stackPkg.peerDependencies }) as [
@@ -91,15 +91,12 @@ describe("toolchain", () => {
         ][]
       ).filter(([name]) => !name.startsWith("@wwchen/")),
     );
-    const example = JSON.parse(read("examples/basic/package.json"));
-    for (const [file, pkg] of [
-      ["template", templatePkg],
-      ["example", example],
-    ] as const) {
-      const installed: Record<string, string> = { ...pkg.dependencies, ...pkg.devDependencies };
-      for (const [name, version] of Object.entries(installed)) {
-        if (name in pins) expect(version, `${file}: ${name} (run pnpm sync-pins)`).toBe(pins[name]);
-      }
+    const installed: Record<string, string> = {
+      ...templatePkg.dependencies,
+      ...templatePkg.devDependencies,
+    };
+    for (const [name, version] of Object.entries(installed)) {
+      if (name in pins) expect(version, `${name} (run pnpm sync-pins)`).toBe(pins[name]);
     }
   });
 

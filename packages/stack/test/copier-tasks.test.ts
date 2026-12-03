@@ -84,7 +84,7 @@ describe("Copier's git init task", () => {
   });
 });
 
-/** Copier as check-example.mjs runs it: from `uvx` when uv is installed, else `copier` on PATH; undefined when neither is. */
+/** Copier as render-example.mjs runs it: from `uvx` when uv is installed, else `copier` on PATH; undefined when neither is. */
 const copier = ((): [string, string[]] | undefined => {
   if (spawnSync("uv", ["--version"], { stdio: "ignore" }).status === 0) {
     return ["uvx", ["--from", "copier==9.19.1", "copier"]];
