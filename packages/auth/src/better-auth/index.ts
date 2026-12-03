@@ -228,7 +228,8 @@ function createInstance(opts: BetterAuthProviderOptions) {
       },
     },
     rateLimit: { enabled: opts.rateLimit ?? true },
-    logger: { log: logWithoutSignInDetail },
+    // Only password sign-in logs the refusals it filters; without passwords Better Auth logs as it does by default.
+    ...(opts.emailAndPassword ? { logger: { log: logWithoutSignInDetail } } : {}),
     plugins: [
       magicLink({
         expiresIn: ttlSeconds, // and single use

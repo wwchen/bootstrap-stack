@@ -14,12 +14,12 @@ import type { AuthProvider, AuthResult, PasswordSetResult, Session } from "./typ
 export type CreateAuthOptions = {
   provider: AuthProvider;
   /**
-   * Sign-in requests allowed per client address per hour (default 10). Spent by every magic-link request and Google start, whatever the address typed. `Infinity` turns the limit off.
+   * Sign-in requests allowed per client address per hour (default 10). Spent by every magic-link request and Google start, whatever the address typed, and the default of `passwordRateLimitPerHour`. `Infinity` turns the limit off.
    */
   rateLimitPerHour?: number;
   /** Password sign-ins allowed per client address per hour (default `rateLimitPerHour`). */
   passwordRateLimitPerHour?: number;
-  /** Password sign-ins allowed per account (the normalised email, known or not) per hour, from any address (default 10). */
+  /** Password guesses allowed per account (the normalised email, known or not) per hour, from any address (default 10): every password sign-in, and every `password.set` that gives a current password. */
   passwordRateLimitPerAccountPerHour?: number;
   /** How long after a sign-in, by any method, `password.set` needs no current password (default 900). */
   passwordResetWindowSeconds?: number;
@@ -53,7 +53,7 @@ export type StackAuth = {
     /** Whether the session's user has a password; false with no session, or no passwords. */
     has(): Promise<boolean>;
     /**
-     * Sets the session user's password: `set` when they have none; with `currentPassword`, `changed` or `wrong_password`; without, `reset` inside the reset window after a sign-in, else `current_password_required`. A change or reset signs out every other session of the user.
+     * Sets the session user's password: `set` when they have none; with `currentPassword`, `changed` or `wrong_password`; without, `reset` inside the reset window after a sign-in, else `current_password_required`. A change or reset signs out every other session of the user. A current password is a guess like a sign-in: it spends the account's password budget (`rate_limited` once spent).
      */
     set(input: { currentPassword?: string; newPassword: string }): Promise<PasswordSetResult>;
   };
@@ -132,6 +132,11 @@ export function createAuth(opts: CreateAuthOptions): StackAuth {
     return spend(`${caller}:${path}`, perHour);
   }
 
+  /** One password guess against the account's budget, shared by sign-in and password changes, whatever the address. */
+  function spendAccountBudget(email: string): Promise<Refusal | null> {
+    return spend(`account:${normaliseEmail(email)}`, accountLimit);
+  }
+
   /** Spends one sign-in request from this caller's budget: the refusal's code, or null when it fits. */
   async function budgetSpent(): Promise<Refusal["code"] | null> {
     const headers = await requestHeaders();
@@ -182,7 +187,7 @@ export function createAuth(opts: CreateAuthOptions): StackAuth {
       const headers = await requestHeaders();
       const refusals = await Promise.all([
         spendBudget(PASSWORD_BUDGET_PATH, headers, passwordLimit),
-        spend(`account:${normaliseEmail(email)}`, accountLimit),
+        spendAccountBudget(email),
       ]);
       const refused =
         refusals.find((refusal) => refusal?.code === "unavailable") ?? refusals.find(Boolean);
@@ -208,6 +213,14 @@ export function createAuth(opts: CreateAuthOptions): StackAuth {
         if (!provider.password) return { ok: false, code: "unavailable" };
         const headers = await requestHeaders();
         try {
+          // A current password is checked like a sign-in, so it spends the same account budget; a stolen session is not a way to guess the password unbudgeted. Setting a first password and a reset check none.
+          if (currentPassword) {
+            const current = await provider.getSession(headers);
+            if (current && (await provider.password.has(current.user.id))) {
+              const refused = await spendAccountBudget(current.user.email);
+              if (refused) return { ok: false, code: refused.code };
+            }
+          }
           return await provider.password.set({
             headers,
             ...(currentPassword !== undefined ? { currentPassword } : {}),

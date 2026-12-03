@@ -515,6 +515,125 @@ describe("password.set", () => {
   });
 });
 
+describe("current-password guesses through password.set", () => {
+  it("spend the account's sign-in budget, then answer rate_limited, for sign-in too", async () => {
+    const provider = withPasswords();
+    const email = freshEmail("guess-change");
+    const { cookie } = await addUser(provider, email, PASSWORD);
+    const auth = authFor(provider, { passwordRateLimitPerAccountPerHour: 3 });
+    const guess = () =>
+      asAction(
+        () =>
+          auth.password.set({ currentPassword: "not the password", newPassword: OTHER_PASSWORD }),
+        { cookie },
+      );
+
+    for (let i = 0; i < 3; i++) {
+      expect(await guess()).toEqual({ ok: false, code: "wrong_password" });
+    }
+    expect(await guess()).toEqual({ ok: false, code: "rate_limited" });
+    // The right current password is refused too, and so is a sign-in to that account.
+    expect(
+      await asAction(
+        () => auth.password.set({ currentPassword: PASSWORD, newPassword: OTHER_PASSWORD }),
+        { cookie },
+      ),
+    ).toEqual({ ok: false, code: "rate_limited" });
+    expect(await asAction(() => auth.signInWithPassword({ email, password: PASSWORD }))).toEqual({
+      ok: false,
+      code: "rate_limited",
+    });
+  });
+
+  it("share the budget with sign-in, spelled as the session's email", async () => {
+    const provider = withPasswords();
+    const email = freshEmail("shared");
+    const { cookie } = await addUser(provider, email, PASSWORD);
+    const auth = authFor(provider, { passwordRateLimitPerAccountPerHour: 1 });
+
+    expect(
+      await asAction(() =>
+        auth.signInWithPassword({ email: ` ${email.toUpperCase()} `, password: OTHER_PASSWORD }),
+      ),
+    ).toEqual({ ok: false, code: "refused" });
+    expect(
+      await asAction(
+        () => auth.password.set({ currentPassword: PASSWORD, newPassword: OTHER_PASSWORD }),
+        { cookie },
+      ),
+    ).toEqual({ ok: false, code: "rate_limited" });
+  });
+
+  it("are the only set that spends: a first password and a reset spend nothing", async () => {
+    const provider = withPasswords();
+    const email = freshEmail("nospend");
+    const { cookie } = await addUser(provider, email);
+    const auth = authFor(provider, { passwordRateLimitPerAccountPerHour: 1 });
+
+    expect(await asAction(() => auth.password.set({ newPassword: PASSWORD }), { cookie })).toEqual({
+      ok: true,
+      outcome: "set",
+    });
+    expect(
+      await asAction(() => auth.password.set({ newPassword: OTHER_PASSWORD }), { cookie }),
+    ).toEqual({ ok: true, outcome: "reset" });
+    expect(await countOf(`account:${email}`)).toBeUndefined();
+    expect(
+      await asAction(() => auth.signInWithPassword({ email, password: OTHER_PASSWORD })),
+    ).toEqual({ ok: true });
+  });
+
+  it("answer unavailable when the budget store fails, and change nothing", async () => {
+    const provider = withPasswords();
+    const email = freshEmail("store-down");
+    const { cookie } = await addUser(provider, email, PASSWORD);
+    const failing: RateLimitStore = {
+      hit: async () => {
+        throw new Error("relation does not exist");
+      },
+    };
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const auth = authFor(
+        { ...provider, limiter: failing },
+        { passwordRateLimitPerAccountPerHour: 10 },
+      );
+      expect(
+        await asAction(
+          () => auth.password.set({ currentPassword: PASSWORD, newPassword: OTHER_PASSWORD }),
+          { cookie },
+        ),
+      ).toEqual({ ok: false, code: "unavailable" });
+    } finally {
+      error.mockRestore();
+    }
+    expect(
+      await asAction(() => authFor(provider).signInWithPassword({ email, password: PASSWORD })),
+    ).toEqual({ ok: true });
+  });
+
+  it("answer wrong_password for a current password longer than any password can be", async () => {
+    const provider = withPasswords();
+    const { cookie } = await addUser(provider, freshEmail("long-current"), PASSWORD);
+    const auth = authFor(provider);
+    expect(
+      await asAction(
+        () => auth.password.set({ currentPassword: "x".repeat(65), newPassword: OTHER_PASSWORD }),
+        { cookie },
+      ),
+    ).toEqual({ ok: false, code: "wrong_password" });
+  });
+});
+
+describe("Better Auth's log", () => {
+  it("is left as Better Auth writes it when passwords are off", () => {
+    const options = (h.build() as BetterAuthProvider).instance.options as { logger?: unknown };
+    expect(options.logger).toBeUndefined();
+    const withPw = withPasswords().instance.options as { logger?: unknown };
+    expect(withPw.logger).toBeDefined();
+  });
+});
+
 describe("without emailAndPassword", () => {
   it("answers unavailable everywhere, spends no budget, and has() is false", async () => {
     const email = freshEmail("off");

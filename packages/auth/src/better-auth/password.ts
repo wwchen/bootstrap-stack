@@ -9,9 +9,6 @@ import type { BetterAuthInstance } from "./index.ts";
 
 type Passwords = NonNullable<AuthProvider["password"]>;
 
-/** Better Auth's codes for a current password that does not match (a too-long one cannot). */
-const WRONG_CURRENT: ReadonlySet<string> = new Set(["INVALID_PASSWORD", "PASSWORD_TOO_LONG"]);
-
 const failed = (code: Extract<PasswordSetResult, { ok: false }>["code"]): PasswordSetResult => ({
   ok: false,
   code,
@@ -25,6 +22,16 @@ export function betterAuthPasswords(auth: BetterAuthInstance): Passwords {
       .filter((session) => session.id !== keepSessionId)
       .map((session) => session.token);
     if (others.length > 0) await internalAdapter.deleteSessions(others);
+  }
+
+  /**
+   * A change or reset: every other session signed out, then the new password written. In that order, a failure between the two leaves the old password, never a new one beside sessions that should have ended.
+   */
+  async function replacePassword(userId: string, keepSessionId: string, newPassword: string) {
+    const context = await auth.$context;
+    const hash = await context.password.hash(newPassword);
+    await signOutOthers(userId, keepSessionId);
+    await context.internalAdapter.updatePassword(userId, hash);
   }
 
   return {
@@ -61,17 +68,13 @@ export function betterAuthPasswords(auth: BetterAuthInstance): Passwords {
         return { ok: true, outcome: "set" };
       }
 
-      // An empty field is no current password: the reset window decides.
+      // An empty field is no current password: the reset window decides. A current password longer than any password can be is wrong, and is never hashed.
       if (currentPassword) {
-        try {
-          await auth.api.changePassword({ body: { currentPassword, newPassword }, headers });
-        } catch (error) {
-          if (error instanceof APIError && WRONG_CURRENT.has(String(error.body?.code))) {
-            return failed("wrong_password");
-          }
-          throw error;
-        }
-        await signOutOthers(userId, current.session.id);
+        const matches =
+          currentPassword.length <= maxPasswordLength &&
+          (await context.password.verify({ hash: account.password, password: currentPassword }));
+        if (!matches) return failed("wrong_password");
+        await replacePassword(userId, current.session.id, newPassword);
         return { ok: true, outcome: "changed" };
       }
 
@@ -79,12 +82,7 @@ export function betterAuthPasswords(auth: BetterAuthInstance): Passwords {
       if (Date.now() - new Date(current.session.createdAt).getTime() >= resetWindowMs) {
         return failed("current_password_required");
       }
-      // Others first: a failure between the two leaves the old password, never a new one beside sessions that should have ended.
-      await signOutOthers(userId, current.session.id);
-      await context.internalAdapter.updatePassword(
-        userId,
-        await context.password.hash(newPassword),
-      );
+      await replacePassword(userId, current.session.id, newPassword);
       return { ok: true, outcome: "reset" };
     },
   };

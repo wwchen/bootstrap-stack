@@ -33,6 +33,7 @@ export type PasswordSetResult =
         | "wrong_password"
         | "invalid_password"
         | "unauthenticated"
+        | "rate_limited"
         | "unavailable";
     };
 
