@@ -12,6 +12,7 @@ const PLACEHOLDER_DATABASE_URL = "postgres://unused:unused@127.0.0.1:1/unused";
 
 /** Stands in for a package's fragment: a secret with a development default, two production-only mail settings and an all-or-none pair. */
 const packageEnv = {
+  name: "packageEnv",
   schema: {
     SIGNING_SECRET: z.string().min(32).default("dev-only-signing-secret-change-me"),
     MAIL_KEY: z.string().optional(),
@@ -320,14 +321,24 @@ describe("defineEnv over fragments", () => {
 
   it("refuses a name two fragments define, naming both", () => {
     expect(() =>
-      defineEnv({ fragments: [coreEnv, { schema: { APP_URL: z.string() } }] }, {}),
-    ).toThrow(/APP_URL is defined twice: by fragment 1 and fragment 2/);
+      defineEnv(
+        { fragments: [coreEnv, { name: "otherEnv", schema: { APP_URL: z.string() } }] },
+        {},
+      ),
+    ).toThrow(/APP_URL is defined twice: by coreEnv and otherEnv/);
   });
 
   it("refuses a name a fragment and the app's schema both define", () => {
     expect(() =>
       defineEnv({ fragments: [coreEnv, dbEnv], schema: { APP_URL: z.string() } }, {}),
-    ).toThrow(/APP_URL is defined twice: by fragment 1 and the app's schema/);
+    ).toThrow("APP_URL is defined twice: by coreEnv and the app's schema");
+  });
+
+  it("names a fragment from plain JavaScript that has no name by its position", () => {
+    const unnamed = { schema: { APP_URL: z.string() } } as unknown as typeof coreEnv;
+    expect(() => defineEnv({ fragments: [coreEnv, unnamed] }, {})).toThrow(
+      "APP_URL is defined twice: by coreEnv and fragment 2",
+    );
   });
 
   it("refuses a production requirement or a group member nothing defines", () => {
@@ -335,10 +346,11 @@ describe("defineEnv over fragments", () => {
       /MY_VAR is named by the app's productionRequired, but no fragment or the app's schema defines it/,
     );
     expect(() =>
-      defineEnv({ fragments: [{ schema: { A: z.string() }, groups: { ab: ["A", "B"] } }] }, {}),
-    ).toThrow(
-      /B is named by fragment 1's group ab, but no fragment or the app's schema defines it/,
-    );
+      defineEnv(
+        { fragments: [{ name: "abEnv", schema: { A: z.string() }, groups: { ab: ["A", "B"] } }] },
+        {},
+      ),
+    ).toThrow(/B is named by abEnv's group ab, but no fragment or the app's schema defines it/);
   });
 
   it("takes a fragment's build placeholder only in the build phase", () => {
@@ -349,6 +361,7 @@ describe("defineEnv over fragments", () => {
     ]);
 
     const apiEnv = {
+      name: "apiEnv",
       schema: { API_URL: z.string() },
       buildPlaceholders: { API_URL: "https://unused.invalid" },
     };

@@ -5,6 +5,7 @@ import { z } from "zod";
  * Sign-in's variables, an env fragment the app passes to the stack's `defineEnv({ fragments })`.
  */
 export const authEnv = {
+  name: "authEnv",
   schema: {
     // Signs session cookies and tokens. Better Auth warns on fewer than 32 characters.
     BETTER_AUTH_SECRET: z.string().min(32).default("dev-only-better-auth-secret-change-me"),

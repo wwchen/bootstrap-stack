@@ -17,6 +17,7 @@ const schema = {
  * The variables every stack app shares, the first of the app's fragments: `defineEnv({ fragments: [coreEnv, dbEnv, …], schema: { MY_VAR: z.string() } })`. Blank values are treated as absent by `defineEnv`, so no field needs its own preprocessing.
  */
 export const coreEnv = {
+  name: "coreEnv",
   schema,
   productionRequired: ["APP_URL"],
 } satisfies EnvFragment<typeof schema>;

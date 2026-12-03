@@ -127,7 +127,7 @@ Each line reads `<file>:<line>: <what to change by hand>`. The 0.10 PR's descrip
 - a string or mock that names one of the stack's old paths;
 - `Biome could not format …; run pnpm lint:fix`, with what Biome said.
 
-**`<file>:<line>: NAME is also defined by <fragment>; keep one`** needs doing before the app runs again. The app's own `schema` defines a variable a fragment defines too, and `defineEnv` throws `NAME is defined twice` wherever the env loads, so the app fails at startup, and its build and tests fail, until one of the two is removed. Delete the app's field and keep the fragment's, unless the app's rule differs on purpose; then compare the two before choosing.
+**`<file>:<line>: NAME is also defined by <fragment>; keep one`** needs doing before the app runs again. The app's own `schema` defines a variable a fragment defines too, and `defineEnv` throws `NAME is defined twice: by <fragment> and the app's schema` wherever the env loads, so the app fails at startup, and its build and tests fail, until one of the two is removed. Delete the app's field and keep the fragment's, unless the app's rule differs on purpose; then compare the two before choosing.
 
 ### Order on the hand path
 

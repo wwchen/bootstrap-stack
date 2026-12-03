@@ -1,3 +1,4 @@
+export { coreEnv, isProductionEnv } from "./core-env.ts";
 export {
   ConfigError,
   defineEnv,
@@ -7,4 +8,3 @@ export {
   type MergedShape,
 } from "./define-env.ts";
 export { loadEnvFile } from "./load-env-file.ts";
-export { coreEnv, isProductionEnv } from "./stack-env.ts";

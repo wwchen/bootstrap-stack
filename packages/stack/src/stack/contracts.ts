@@ -92,6 +92,8 @@ export type Gate<P> = (headers: Headers) => Promise<GateResult<P>>;
 export type HealthCheck = { name: string; check(): Promise<Record<string, string>> };
 /** A package's share of the app's env schema, which the app merges in `defineEnv({ fragments })`. */
 export type EnvFragment<S extends z.ZodRawShape = z.ZodRawShape> = {
+  /** The fragment's export name (`coreEnv`), by which `defineEnv` names it in a mistake. */
+  name: string;
   schema: S;
   /** Required (non-blank, no default) when NODE_ENV is production. */
   productionRequired?: readonly (keyof S & string)[];

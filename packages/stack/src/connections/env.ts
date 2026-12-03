@@ -3,6 +3,7 @@ import { z } from "zod";
 
 /** Connected accounts' variables, an env fragment for `defineEnv({ fragments })`. */
 export const connectionsEnv = {
+  name: "connectionsEnv",
   schema: {
     // Encrypts connected-account tokens (`@wwchen/stack/connections`): 32 bytes, base64 (`openssl rand -base64 32`). Keep it forever: a new key makes every stored token unreadable.
     TOKEN_ENCRYPTION_KEY: z

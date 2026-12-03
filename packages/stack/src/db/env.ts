@@ -3,6 +3,7 @@ import { z } from "zod";
 
 /** The database's variables, an env fragment for `defineEnv({ fragments })`. */
 export const dbEnv = {
+  name: "dbEnv",
   schema: {
     DATABASE_URL: z.string().min(1),
     DATABASE_URL_UNPOOLED: z.string().optional(),

@@ -110,20 +110,21 @@ type Merged = {
 };
 
 /**
- * Merges the fragments and the app's own schema into one. A fragment is named by its position (`fragment 1` is the first). A variable defined twice, or a requirement or group member that nothing defines, is a mistake in the app's code, not its environment, so it throws a plain `Error` naming each one.
+ * Merges the fragments and the app's own schema into one. A fragment is named by its `name` (`coreEnv`). A variable defined twice, or a requirement or group member that nothing defines, is a mistake in the app's code, not its environment, so it throws a plain `Error` naming each one.
  */
 function merge(spec: EnvSpec<readonly EnvFragment[], z.ZodRawShape>): Merged {
   const app: EnvFragment = {
+    name: "the app's schema",
     schema: spec.schema ?? {},
     productionRequired: spec.productionRequired,
     groups: spec.groups,
   };
   const sources: { label: string; whose: string; fragment: EnvFragment }[] = [
-    ...(spec.fragments ?? []).map((fragment, i) => ({
-      label: `fragment ${i + 1}`,
-      whose: `fragment ${i + 1}'s`,
-      fragment,
-    })),
+    ...(spec.fragments ?? []).map((fragment, i) => {
+      // A fragment from plain JavaScript may lack its name; its position names it then.
+      const label = fragment.name || `fragment ${i + 1}`;
+      return { label, whose: `${label}'s`, fragment };
+    }),
     { label: "the app's schema", whose: "the app's", fragment: app },
   ];
 
