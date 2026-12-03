@@ -11,6 +11,7 @@
         "react",
         "react-dom",
         "drizzle-orm",
+        "drizzle-kit",
         "@lew-ds/lds",
         "@lew-ds/lds-react",
         "@lew-ds/open-icons",

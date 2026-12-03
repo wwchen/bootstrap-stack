@@ -57,6 +57,7 @@ describe("toolchain", () => {
       "@lew-ds/lds-react",
       "@lew-ds/open-icons",
       "@storybook/nextjs-vite",
+      "drizzle-kit",
       "drizzle-orm",
       "next",
       "react",
@@ -102,6 +103,14 @@ describe("toolchain", () => {
       expect(templatePkg.devDependencies[name], name).toBeDefined();
     }
     expect(templatePkg.scripts["storybook:build"]).toBe("storybook build");
+  });
+
+  // `stack db:check` and `stack db:upgrade` diff the schema through `drizzle-kit/api`; nothing else in the stack loads it.
+  it("drizzle-kit is an optional peer the template installs", () => {
+    expect(stackPkg.peerDependenciesMeta["drizzle-kit"]).toEqual({ optional: true });
+    expect(templatePkg.devDependencies["drizzle-kit"]).toBe(
+      stackPkg.peerDependencies["drizzle-kit"],
+    );
   });
 
   // An app's Renovate leaves the stack and its peers to the copier-update PR, so the list names exactly those.

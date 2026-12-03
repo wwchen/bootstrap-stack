@@ -114,6 +114,7 @@
     "@lew-ds/lds-react": "2.1.0",
     "@lew-ds/open-icons": "1.1.0",
     "@storybook/nextjs-vite": "10.6.2",
+    "drizzle-kit": "0.31.11",
     "drizzle-orm": "0.45.4",
     "next": "16.4.6",
     "react": "19.3.1",
@@ -128,6 +129,9 @@
       "optional": true
     },
     "@storybook/nextjs-vite": {
+      "optional": true
+    },
+    "drizzle-kit": {
       "optional": true
     },
     "storybook": {
