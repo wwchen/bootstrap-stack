@@ -1,6 +1,6 @@
 // Owned by @wwchen/stack: `copier update` rewrites this file.
 //
-// Next 16's request hook (formerly middleware). It only checks that a session cookie is present and sends anyone without one to `/sign-in?next=<path>`; the real check is `requireSession()` in the `(app)` layout. Add paths anyone may see with `sessionProxy({ publicPaths: [...] })`.
+// Next's request hook. It only checks that a session cookie is present and sends anyone without one to `/sign-in?next=<path>`; the real check is `requireSession()` in the `(app)` layout. Add paths anyone may see with `sessionProxy({ publicPaths: [...] })`.
 import { sessionProxy } from "@wwchen/stack-auth/proxy";
 
 export const proxy = sessionProxy();
