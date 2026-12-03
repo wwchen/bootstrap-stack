@@ -3,7 +3,7 @@ import { type NextRequest, NextResponse } from "next/server.js";
 /**
  * The redirect half of route protection, for the app's `src/proxy.ts` (Next 16's name for middleware), and the only place the request path is knowable: a Next 16 server layout receives no pathname, so `/sign-in?next=<path>` cannot be built there. Running before routing also means an anonymous request is redirected rather than answered with a 404 by a page it cannot see yet.
  *
- * This checks only for the PRESENCE of a session cookie: a proxy has no database. It is a convenience — the real enforcement is `requireSession()` in the `(app)` layout, and every API route guards itself. Its own module, `@wwchen/stack/auth/proxy`, so the proxy bundle never pulls in the database or the auth provider.
+ * This checks only for the PRESENCE of a session cookie: a proxy has no database. It is a convenience — the real enforcement is `requireSession()` in the `(app)` layout, and every API route guards itself. Its own module, `@wwchen/stack-auth/proxy`, so the proxy bundle never pulls in the database or the auth provider.
  */
 
 // Better Auth names its cookie `<prefix>.session_token`, and prefixes it `__Secure-` when the cookie is secure — which it is whenever the app's URL is https.

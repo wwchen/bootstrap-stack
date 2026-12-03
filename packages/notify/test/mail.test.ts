@@ -164,6 +164,6 @@ describe("waitForLink", () => {
   it("rejects on timeout", async () => {
     const path = sinkFile();
     writeFileSync(path, "https://x.test/old\n");
-    await expect(waitForLink(path, 1, 300)).rejects.toThrow(/No magic link/);
+    await expect(waitForLink(path, 1, 300)).rejects.toThrow(/No link reached/);
   });
 });

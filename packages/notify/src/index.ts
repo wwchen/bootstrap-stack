@@ -1,7 +1,7 @@
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 
 /**
- * The one way an app sends mail, and sign-in is the only mail it sends.
+ * The one way an app sends mail: every message goes through `Mailer`, so one switch decides whether it is delivered or only recorded.
  *
  * Production posts to Resend's HTTP API with `fetch` — no SDK, one request. Everywhere else nothing is sent: the first URL in the text is appended, one per line, to the sink file, which is what lets development, the tests and e2e sign in with no mail account and no network. The sink never holds the body or the address.
  */
@@ -111,7 +111,7 @@ export async function waitForLink(
   for (;;) {
     const line = sinkLines(sinkPath)[afterLine];
     if (line) return line;
-    if (Date.now() >= deadline) throw new Error(`No magic link reached ${sinkPath}`);
+    if (Date.now() >= deadline) throw new Error(`No link reached ${sinkPath}`);
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
 }

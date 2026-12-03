@@ -1,7 +1,9 @@
+import { waitForLink } from "@wwchen/stack-notify";
 import { headers as requestHeaders } from "next/headers.js";
 import { normaliseEmail } from "./email.ts";
 import { clientIp } from "./http/client-ip.ts";
 import { memoryRateLimitStore, rateLimitedResponse } from "./limits.ts";
+import { PASSWORD_ROUTES } from "./password-routes.ts";
 import { safeNext } from "./safe-next.ts";
 import type { AuthProvider, AuthResult, PasswordSetResult, Session } from "./types.ts";
 
@@ -88,11 +90,9 @@ const PASSWORD_BUDGET_PATH = "/api/auth/sign-in/email";
 /**
  * Better Auth's password routes. Passwords are off unless an app opts in with `betterAuthProvider({ emailAndPassword })`; they are then reached in-process through `signInWithPassword` and `password`, behind their budgets. Served here too, each would be a second door with its own budget, multiplying the guesses an attacker gets. Answered 404 whether or not the option is on (off, Better Auth refuses them anyway).
  */
-const NOT_SERVED: ReadonlySet<string> = new Set([
-  "/api/auth/sign-in/email",
-  "/api/auth/change-password",
-  "/api/auth/verify-password",
-]);
+const NOT_SERVED: ReadonlySet<string> = new Set(
+  PASSWORD_ROUTES.map((route) => `/api/auth${route.replace(/\/:.*$/, "")}`),
+);
 
 type Refusal = { code: "rate_limited"; retryAfterSeconds: number } | { code: "unavailable" };
 
@@ -304,3 +304,7 @@ export type {
   Role,
   Session,
 } from "./types.ts";
+
+/** The sign-in link the mail sink received after line `afterLine` (a count from `countSinkLines`), polling until `timeoutMs`. */
+export const waitForMagicLink: typeof waitForLink = waitForLink;
+export { PASSWORD_ROUTES } from "./password-routes.ts";

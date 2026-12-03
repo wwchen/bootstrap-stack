@@ -8,6 +8,7 @@ import { magicLink } from "better-auth/plugins/magic-link";
 import { getTableName } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
+import { PASSWORD_ROUTES } from "../password-routes.ts";
 import type { AuthProvider, AuthResult } from "../types.ts";
 import { databaseRateLimitStore } from "./limits.ts";
 import { betterAuthPasswords } from "./password.ts";
@@ -18,7 +19,7 @@ import { createUsers, normaliseEmail } from "./users.ts";
  * The self-hosted provider: Better Auth running in the app, over the app's own database. Users, sessions, linked accounts and magic-link tokens live in the tables of `./tables.ts`, and so do sign-in budgets (`rate_limit`, through `./limits.ts`); who may sign in is managed by `./users.ts`. This module only configures Better Auth and adapts it to `AuthProvider`.
  *
  * Invite-only throughout: no sign-in path creates a user. Off unless the app opts in —
- * - `emailAndPassword`: passwords, for an app that keeps them. Sign-up is forced off, and the HTTP password routes stay unserved (`createAuth`'s handler answers 404 for sign-in/email, change-password and verify-password): the app reaches them through `StackAuth.signInWithPassword` and `StackAuth.password` (`./password.ts`), which spend their budgets first.
+ * - `emailAndPassword`: passwords, for an app that keeps them. Sign-up is forced off, and the HTTP password routes stay unserved (`PASSWORD_ROUTES`, refused by `disabledPaths` and again by `createAuth`'s handler): the app reaches them through `StackAuth.signInWithPassword` and `StackAuth.password` (`./password.ts`), which spend their budgets first.
  * Deliberately absent —
  * - the generic OAuth plugin: it registers its providers as first-class social sign-in providers, reachable through /sign-in/social and /sign-in/oauth2, outside the Google settings below;
  * - Better Auth's `admin()` plugin: it serves /api/auth/admin/* (impersonate a user, set a role, remove or create a user) that would bypass the last-admin rule. `users.ts` is the admin API;
@@ -53,7 +54,10 @@ export type BetterAuthInstance = ReturnType<typeof createInstance>;
 /**
  * The provider, plus the Better Auth instance behind it. `instance` is not part of `AuthProvider`: it is for an app's own server actions (a password sign-in), which keep their own budget.
  */
-export type BetterAuthProvider = AuthProvider & { readonly instance: BetterAuthInstance };
+export type BetterAuthProvider = AuthProvider & {
+  /** @deprecated Use `StackAuth.signInWithPassword` and `StackAuth.password`, which spend their budgets first. */
+  readonly instance: BetterAuthInstance;
+};
 
 const DAY = 60 * 60 * 24;
 
@@ -160,6 +164,8 @@ function createInstance(opts: BetterAuthProviderOptions) {
         verification: tables.verification,
       },
     }),
+    // Better Auth answers these 404 over HTTP (in-process `auth.api` calls are unaffected); with passwords off its own `enabled: false` is not what keeps them closed.
+    disabledPaths: [...PASSWORD_ROUTES],
     // Off unless asked for. On, it never signs anyone up: a password belongs to an added user.
     emailAndPassword: opts.emailAndPassword
       ? {
