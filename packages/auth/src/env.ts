@@ -1,7 +1,8 @@
+import type { EnvFragment } from "@wwchen/stack";
 import { z } from "zod";
 
 /**
- * Sign-in's variables, an env fragment the app passes to the stack's `defineEnv({ fragments })`. Its shape is the stack's `EnvFragment`, written out here because this package does not depend on the stack.
+ * Sign-in's variables, an env fragment the app passes to the stack's `defineEnv({ fragments })`.
  */
 export const authEnv = {
   schema: {
@@ -13,7 +14,7 @@ export const authEnv = {
   },
   productionRequired: ["BETTER_AUTH_SECRET"],
   groups: { google: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"] },
-} as const;
+} as const satisfies EnvFragment;
 
 /**
  * The test environment's auth variables, for the app's Vitest `test.env`: a fixed, test-only value so the suite is self-sufficient on a clean checkout (CI has no `.env`). It is not a secret and must never be used outside tests.

@@ -1,4 +1,3 @@
-import type { Session, StackAuth } from "@wwchen/stack-auth";
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { z } from "zod";
 import type { Gate, GateResult } from "../src/index.ts";
@@ -66,8 +65,6 @@ describe("apiHandler", () => {
       expectTypeOf(principal).toEqualTypeOf<Principal>();
       return ok();
     });
-    // Auth's session gate fits by shape alone: auth imports nothing from the core.
-    expectTypeOf<ReturnType<StackAuth["gate"]>>().toExtend<Gate<Session>>();
   });
 
   it("answers a gate that throws as a 500 and logs the label", async () => {

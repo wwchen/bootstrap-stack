@@ -10,8 +10,11 @@ import {
   parseEncryptionKey,
   TokenKeyError,
 } from "../src/connections/index.ts";
-import { connection } from "./fixtures/schema.ts";
-import { type AuthHarness, fixtureTables, startAuth } from "./helpers/auth.ts";
+import { startTestDatabase, type TestDatabase } from "../src/db/testing/index.ts";
+import * as fixture from "./fixtures/schema.ts";
+
+const { appUser, connection } = fixture;
+const migrationsFolder = "test/fixtures/drizzle";
 
 /** Connected accounts: token encryption, the start/callback flow, and what is stored. */
 
@@ -89,7 +92,7 @@ function fakeProvider() {
 }
 
 describe("the connect flow", () => {
-  let h: AuthHarness;
+  let database: TestDatabase<typeof fixture>;
   let fake: ReturnType<typeof fakeProvider>;
   let clock: number;
   let connections: Connections;
@@ -98,7 +101,7 @@ describe("the connect flow", () => {
 
   const build = (extra: Partial<Parameters<typeof createConnections>[0]> = {}) =>
     createConnections({
-      db: h.database.db,
+      db: database.db,
       table: connection,
       providers: [fake.provider],
       secret: "connections-test-secret-long-enough",
@@ -141,21 +144,29 @@ describe("the connect flow", () => {
     };
   };
 
+  /** A person in the app's own user table; the connections table references it. */
+  const addUser = async (email: string): Promise<string> => {
+    const [row] = await database.db.insert(appUser).values({ email }).returning({ id: appUser.id });
+    if (!row) throw new Error(`no row for ${email}`);
+    return row.id;
+  };
+  const users = () => database.db.select().from(appUser);
+
   beforeAll(async () => {
-    h = await startAuth();
+    database = await startTestDatabase({ schema: fixture, migrationsFolder });
   });
 
   afterAll(async () => {
-    await h.stop();
+    await database.stop();
   });
 
   beforeEach(async () => {
-    await h.database.db.delete(fixtureTables.appUser);
+    await database.db.delete(appUser);
     fake = fakeProvider();
     clock = Date.parse("2026-12-02T12:00:00Z");
     connections = build();
-    pat = (await h.provider.users.add("pat@example.com", "admin")).id;
-    sam = (await h.provider.users.add("sam@example.com")).id;
+    pat = await addUser("pat@example.com");
+    sam = await addUser("sam@example.com");
   });
 
   afterEach(() => {
@@ -205,7 +216,7 @@ describe("the connect flow", () => {
       { code: "the-code", redirectUri: `${BASE}/api/connections/fake/callback` },
     ]);
 
-    const [row] = await h.database.db.select().from(connection);
+    const [row] = await database.db.select().from(connection);
     expect(row).toMatchObject({ userId: pat, provider: "fake", subject: "fsq-1", name: "Pat" });
     expect(row?.token).not.toContain("token-1");
     expect(await connections.token(pat, "fake")).toBe("token-1");
@@ -267,7 +278,7 @@ describe("the connect flow", () => {
     const flow = begin(pat);
     expect(result(await finish(null, flow)).result).toBe("wrong_user");
     expect(result(await finish(sam, flow)).result).toBe("wrong_user");
-    expect(await h.database.db.select().from(connection)).toEqual([]);
+    expect(await database.db.select().from(connection)).toEqual([]);
   });
 
   it("reports a decline at the provider as denied", async () => {
@@ -285,14 +296,14 @@ describe("the connect flow", () => {
     expect(result(res).result).toBe("exchange");
     expect(error).toHaveBeenCalledTimes(1);
     expect(String(error.mock.calls[0]?.[0])).not.toContain("the-code");
-    expect(await h.database.db.select().from(connection)).toEqual([]);
+    expect(await database.db.select().from(connection)).toEqual([]);
   });
 
   it("refuses an account already connected to someone else as taken", async () => {
     await finish(pat, begin(pat));
     const res = await finish(sam, begin(sam));
     expect(result(res).result).toBe("taken");
-    const rows = await h.database.db.select().from(connection);
+    const rows = await database.db.select().from(connection);
     expect(rows.map((r) => r.userId)).toEqual([pat]);
     expect(await connections.token(pat, "fake")).toBe("token-1");
   });
@@ -301,7 +312,7 @@ describe("the connect flow", () => {
     await finish(pat, begin(pat));
     fake.answers(async () => ({ token: "token-2", subject: "fsq-2", name: "Pat B" }));
     expect(result(await finish(pat, begin(pat))).result).toBe("connected");
-    const rows = await h.database.db.select().from(connection);
+    const rows = await database.db.select().from(connection);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ subject: "fsq-2", name: "Pat B" });
     expect(await connections.token(pat, "fake")).toBe("token-2");
@@ -316,16 +327,15 @@ describe("the connect flow", () => {
 
   it("removing a person removes their connections", async () => {
     await finish(sam, begin(sam));
-    await h.provider.users.remove(sam);
-    expect(await h.database.db.select().from(connection).where(eq(connection.userId, sam))).toEqual(
+    await database.db.delete(appUser).where(eq(appUser.id, sam));
+    expect(await database.db.select().from(connection).where(eq(connection.userId, sam))).toEqual(
       [],
     );
   });
 
-  it("never creates a user or a session", async () => {
-    const before = await h.provider.users.list();
+  it("never creates a user", async () => {
+    const before = await users();
     await finish(pat, begin(pat));
-    expect(await h.provider.users.list()).toEqual(before);
-    expect(await h.database.db.select().from(fixtureTables.session)).toEqual([]);
+    expect(await users()).toEqual(before);
   });
 });

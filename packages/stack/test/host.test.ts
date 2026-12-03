@@ -79,6 +79,20 @@ describe("the stack CLI host", () => {
     expect(seen.ctx?.cwd).toBe(dir);
   });
 
+  // A package's command refuses by throwing; the host prints the message alone and exits 1.
+  it("answers a composed command that throws with its message and exit 1", async () => {
+    const t = composing({
+      name: "pkg",
+      commands: {
+        fail: async () => async () => {
+          throw new Error("no such thing. Nothing changed.");
+        },
+      },
+    });
+    expect(await runCli(["fail"], t.deps)).toBe(1);
+    expect(t.err).toEqual(["no such thing. Nothing changed."]);
+  });
+
   it("refuses a command two packages name, naming both, and runs nothing", async () => {
     const ran: string[] = [];
     const t = composing(pkg("a", ["hello"], ran), pkg("b", ["hello", "other"], ran));

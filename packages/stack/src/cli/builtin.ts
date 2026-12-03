@@ -33,8 +33,6 @@ export function builtinPackage(cli: Cli): StackPackage {
       }),
       "vercel-build": command(async () => (await import("./vercel-build.ts")).vercelBuild),
       doctor: command(async () => (await import("./doctor.ts")).doctor),
-      "user:create": command(async () => (await import("./user-create.ts")).userCreate),
-      "user:role": command(async () => (await import("./user-create.ts")).userRole),
       "sync-blocks": async () => (await import("./sync-blocks.ts")).syncBlocksCommand,
       "db:check": command(async () => (await import("./db.ts")).dbCheck),
       "db:generate": command(async () => (await import("./db.ts")).dbGenerate),

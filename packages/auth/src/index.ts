@@ -1,8 +1,9 @@
+import type { Gate } from "@wwchen/stack";
+import { safeNext } from "@wwchen/stack/http";
 import { waitForLink } from "@wwchen/stack-notify";
 import { headers as requestHeaders } from "next/headers.js";
-import { type SessionGateResult, sessionGate } from "./gate.ts";
+import { sessionGate } from "./gate.ts";
 import { PASSWORD_ROUTES } from "./password-routes.ts";
-import { safeNext } from "./safe-next.ts";
 import type { AuthProvider, AuthResult, PasswordSetResult, Session } from "./types.ts";
 
 /**
@@ -31,7 +32,7 @@ export type StackAuth = {
   /**
    * The gate for `apiHandler({ gate: auth.gate(), label }, fn)`: no session is a 401; with `admin`, a user who is not an admin is a 404; otherwise the session is the handler's principal. Reads the session from the headers it is handed.
    */
-  gate(opts?: { admin?: boolean }): (headers: Headers) => Promise<SessionGateResult>;
+  gate(opts?: { admin?: boolean }): Gate<Session>;
   /**
    * Sends a sign-in link. `{ ok: true }` for every address, known or not (the provider sends nothing to an address nobody added).
    */
@@ -199,8 +200,6 @@ function routePath(req: Request): string {
     .replace(/(.)\/$/, "$1");
 }
 
-export { clientIp } from "./http/client-ip.ts";
-export { safeNext } from "./safe-next.ts";
 export type {
   AppUser,
   AuthErrorCode,

@@ -1,0 +1,73 @@
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+// The core knows no other package: packages depend on it, never the reverse.
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+const src = join(root, "src");
+const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as Record<
+  string,
+  Record<string, string> | undefined
+>;
+
+const SECTIONS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
+
+/** Every specifier a file imports or re-exports: `import … from`, `import "…"`, `export … from`, and `import("…")`. */
+function specifiers(text: string): string[] {
+  const found: string[] = [];
+  for (const pattern of [
+    /\b(?:import|export)\s[^;]*?\bfrom\s*["']([^"']+)["']/g,
+    /\bimport\s*["']([^"']+)["']/g,
+    /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g,
+  ]) {
+    for (const match of text.matchAll(pattern)) found.push(match[1] as string);
+  }
+  return found;
+}
+
+const sourceFiles = (): string[] =>
+  readdirSync(src, { recursive: true, encoding: "utf8" })
+    .filter((f) => /\.tsx?$/.test(f))
+    .map((f) => join(src, f));
+
+describe("the core's boundary", () => {
+  it("declares no @wwchen/stack-* package in any dependency section", () => {
+    for (const section of SECTIONS) {
+      const names = Object.keys(pkg[section] ?? {});
+      expect(
+        names.filter((name) => name.startsWith("@wwchen/stack-")),
+        section,
+      ).toEqual([]);
+    }
+  });
+
+  it("imports no @wwchen/stack-*, better-auth or resend in src/", () => {
+    const forbidden = /^(?:@wwchen\/stack-|better-auth(?:\/|$)|resend(?:\/|$))/;
+    const hits = sourceFiles().flatMap((file) =>
+      specifiers(readFileSync(file, "utf8"))
+        .filter((s) => forbidden.test(s))
+        .map((s) => `${relative(root, file)}: ${s}`),
+    );
+    expect(hits).toEqual([]);
+  });
+
+  // `@wwchen/stack/db` is bundled into the app's runtime; the CLI reads the package's package.json at load and reaches the PGlite helpers, so nothing under src/cli/ may be in its graph. `@wwchen/stack/db/branches` is the CLI's own export.
+  it("keeps src/cli/ out of @wwchen/stack/db's import graph", () => {
+    const seen = new Set<string>();
+    const walk = (file: string): void => {
+      if (seen.has(file)) return;
+      seen.add(file);
+      for (const specifier of specifiers(readFileSync(file, "utf8"))) {
+        if (!specifier.startsWith(".")) continue;
+        const target = resolve(dirname(file), specifier);
+        expect(existsSync(target), `${relative(root, file)} imports ${specifier}`).toBe(true);
+        walk(target);
+      }
+    };
+    walk(join(src, "db", "index.ts"));
+    expect(seen.size).toBeGreaterThan(1);
+    expect([...seen].map((f) => relative(src, f)).filter((f) => f.startsWith("cli/"))).toEqual([]);
+  });
+});

@@ -42,7 +42,7 @@ export type ConnectionsOptions = {
   db: Database;
   table: ConnectionTable;
   providers: ConnectionProvider[];
-  /** Signs the OAuth state. The app's `BETTER_AUTH_SECRET`; a sub-key is derived from it. */
+  /** Signs the OAuth state: a long secret of the app's own; a sub-key is derived from it. */
   secret: string;
   /** `TOKEN_ENCRYPTION_KEY`: 32 bytes, base64. Checked on first use, not at construction. */
   encryptionKey: string | undefined;

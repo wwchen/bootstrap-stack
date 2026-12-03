@@ -13,8 +13,9 @@ const templatePkg = JSON.parse(
     .replaceAll("{{ app_slug }}", "app")
     .replaceAll("{{ stack_version }}", "0.0.0"),
 );
-/** The suite's other packages the stack depends on (`@wwchen/stack-auth`, …). */
-const suitePackages = Object.keys(stackPkg.dependencies)
+/** The suite's other packages, each a directory under `packages/` (`@wwchen/stack-auth`, …). The stack depends on none of them. */
+const suitePackages = readdirSync(fileURLToPath(new URL("packages/", repoRoot)))
+  .map((dir) => JSON.parse(read(`packages/${dir}/package.json`)).name as string)
   .filter((name) => name.startsWith("@wwchen/stack-"))
   .sort();
 
@@ -47,13 +48,7 @@ describe("toolchain", () => {
   });
 
   it("the stack names its dependencies and peers at exact versions", () => {
-    expect(Object.keys(stackPkg.dependencies).sort()).toEqual([
-      "@vercel/functions",
-      "@wwchen/stack-auth",
-      "@wwchen/stack-notify",
-      "pg",
-      "zod",
-    ]);
+    expect(Object.keys(stackPkg.dependencies).sort()).toEqual(["@vercel/functions", "pg", "zod"]);
     expect(Object.keys(stackPkg.peerDependencies).sort()).toEqual([
       "@electric-sql/pglite",
       "@electric-sql/pglite-socket",

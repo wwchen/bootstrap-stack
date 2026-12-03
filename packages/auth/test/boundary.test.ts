@@ -1,4 +1,6 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as Record<
@@ -6,15 +8,40 @@ const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url),
   Record<string, string> | undefined
 >;
 
+const SECTIONS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
+const names = (section: string) => Object.keys(pkg[section] ?? {});
+const src = fileURLToPath(new URL("../src/", import.meta.url));
+
+/** Every specifier a file imports or re-exports: `import … from`, `import "…"`, `export … from`, and `import("…")`. */
+function specifiers(text: string): string[] {
+  return [
+    /\b(?:import|export)\s[^;]*?\bfrom\s*["']([^"']+)["']/g,
+    /\bimport\s*["']([^"']+)["']/g,
+    /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g,
+  ].flatMap((pattern) => [...text.matchAll(pattern)].map((m) => m[1] as string));
+}
+
+// Auth depends on the core, never the reverse: the core is a peer (the app installs one copy) and a devDependency (for this package's own build and tests).
 describe("package boundary", () => {
-  it("declares no @wwchen/stack dependency in any section", () => {
-    for (const section of [
-      "dependencies",
-      "devDependencies",
-      "peerDependencies",
-      "optionalDependencies",
-    ]) {
-      expect(Object.keys(pkg[section] ?? {}), section).not.toContain("@wwchen/stack");
+  it("takes @wwchen/stack only as a peer and a devDependency", () => {
+    expect(pkg.peerDependencies?.["@wwchen/stack"]).toBe("workspace:*");
+    expect(pkg.devDependencies?.["@wwchen/stack"]).toBe("workspace:*");
+    for (const section of ["dependencies", "optionalDependencies"]) {
+      expect(names(section), section).not.toContain("@wwchen/stack");
     }
+  });
+
+  it("names no other @wwchen/stack-* package than @wwchen/stack-notify", () => {
+    for (const section of SECTIONS) {
+      const others = names(section).filter(
+        (name) => name.startsWith("@wwchen/stack-") && name !== "@wwchen/stack-notify",
+      );
+      expect(others, section).toEqual([]);
+    }
+    const imported = readdirSync(src, { recursive: true, encoding: "utf8" })
+      .filter((f) => /\.tsx?$/.test(f))
+      .flatMap((f) => specifiers(readFileSync(join(src, f), "utf8")).map((s) => `${f}: ${s}`))
+      .filter((line) => /: @wwchen\/stack-(?!notify(?:\/|$))/.test(line));
+    expect(imported).toEqual([]);
   });
 });

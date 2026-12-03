@@ -8,10 +8,10 @@ import { startPgliteServer } from "../db/testing/pglite.ts";
 import { loadEnvFile } from "../env/index.ts";
 import type { Env, ExecOptions, ExecResult } from "../stack/contracts.ts";
 
-/** The stack's own package.json: the installed version, and the suite packages it depends on. It sits two levels above both `src/cli/` and `dist/cli/`. */
+/** The stack's own package.json, for the installed version. It sits two levels above both `src/cli/` and `dist/cli/`. */
 export const STACK_PACKAGE = JSON.parse(
   readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
-) as { version: string; dependencies: Record<string, string> };
+) as { version: string };
 
 export type { Env, ExecOptions, ExecResult };
 
@@ -29,7 +29,7 @@ export type CliDeps = {
   username?: string;
   log?(message: string): void;
   error?(message: string): void;
-  /** Imports the app's own TypeScript (`src/lib/auth.ts`, `db/seed.ts`) with Node's type stripping. */
+  /** Imports the app's own TypeScript (`stack.config.ts`, `db/seed.ts`) with Node's type stripping. */
   importModule?(specifier: string): Promise<Record<string, unknown>>;
   /** Runs one SQL statement against a database, for emptying the new `seed` branch. */
   sql?(url: string, statement: string): Promise<Record<string, unknown>[]>;

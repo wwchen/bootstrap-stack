@@ -1,7 +1,7 @@
 {
   "name": "@wwchen/stack",
   "version": "0.9.1",
-  "description": "Shared Next.js, Neon, Better Auth, Resend and lew-ds building blocks.",
+  "description": "Shared Next.js, Neon and lew-ds building blocks, and the stack CLI that composes an app's packages.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -39,6 +39,10 @@
     "./db/env": {
       "types": "./dist/db/env.d.ts",
       "default": "./dist/db/env.js"
+    },
+    "./db/branches": {
+      "types": "./dist/db/branches.d.ts",
+      "default": "./dist/db/branches.js"
     },
     "./db/testing": {
       "types": "./dist/db/testing/index.d.ts",
@@ -101,8 +105,6 @@
   },
   "dependencies": {
     "@vercel/functions": "3.12.0",
-    "@wwchen/stack-auth": "workspace:*",
-    "@wwchen/stack-notify": "workspace:*",
     "pg": "8.23.1",
     "zod": "4.6.7"
   },

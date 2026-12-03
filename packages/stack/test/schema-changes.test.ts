@@ -2,7 +2,6 @@ import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { authTables } from "@wwchen/stack-auth/better-auth";
 import { pgSchema, pgTable, text } from "drizzle-orm/pg-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runCli } from "../src/cli/index.ts";
@@ -195,11 +194,6 @@ describe("the template's migration history", () => {
     const required =
       newest === undefined ? undefined : TEMPLATE_CONTRACTIONS[newest]?.requiresDeployed;
     expect(stackPackage.stack?.requiresDeployed).toBe(required);
-  });
-
-  // A new app's `drizzle/` is the template's, so `stack db:check` passes on it from the start.
-  it("has a migration for every auth table", async () => {
-    expect(await pendingStatements(authTables(), templateMigrations)).toEqual([]);
   });
 });
 

@@ -132,6 +132,9 @@ function installModules(root: string): void {
   }
 }
 
+/** The one error the suite move leaves: `safeNext` is `@wwchen/stack/http`'s, not auth's. */
+const NO_SAFE_NEXT = `Module '"@wwchen/stack-auth"' has no exported member 'safeNext'.`;
+
 /** Type-checks `root` with its own tsconfig, its packages installed by `installModules`. */
 function typecheck(root: string): string[] {
   installModules(root);
@@ -198,10 +201,14 @@ describe("stack migrate-suite: an app with the template's shape", () => {
     expect(out).not.toContain("by hand");
   });
 
-  it("typechecks once migrated", async () => {
+  // The suite move leaves `safeNext` on `@wwchen/stack-auth`, which no longer exports it: `safeNext` is `@wwchen/stack/http`'s, and the release's upgrade edits move that import (Task 8 removes these expected errors). Nothing else fails.
+  it("typechecks once migrated, but for safeNext's import", async () => {
     const root = appFrom("template-shaped");
     expect((await migrate(root)).code).toBe(0);
-    expect(typecheck(root)).toEqual([]);
+    expect(typecheck(root)).toEqual([
+      `src/app/(auth)/actions.ts:5: ${NO_SAFE_NEXT}`,
+      `src/app/(auth)/sign-in/page.tsx:1: ${NO_SAFE_NEXT}`,
+    ]);
   });
 
   it("changes nothing on a second run, and installs nothing", async () => {
@@ -367,10 +374,11 @@ describe("stack migrate-suite: an app with its own shape", () => {
     expect(out.match(/a string names/g)).toHaveLength(1);
   });
 
-  it("typechecks once migrated", async () => {
+  // As for the template's shape: only the re-export of `safeNext` from `@wwchen/stack-auth` fails (Task 8 removes this expected error).
+  it("typechecks once migrated, but for safeNext's import", async () => {
     const root = appFrom("custom-shaped");
     expect((await migrate(root)).code).toBe(0);
-    expect(typecheck(root)).toEqual([]);
+    expect(typecheck(root)).toEqual([`tests/e2e/sign-in.ts:6: ${NO_SAFE_NEXT}`]);
   });
 
   it("changes nothing on a second run", async () => {

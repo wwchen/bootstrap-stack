@@ -11,6 +11,8 @@ type Edit = { start: number; end: number; text: string };
 
 const AUTH = "@wwchen/stack-auth";
 const NOTIFY = "@wwchen/stack-notify";
+/** The packages the suite move adds to the app, at the stack's version. */
+const SUITE = [AUTH, NOTIFY];
 const MAIL = "@wwchen/stack/mail";
 /** Each old path and the specifier that replaces it. A Map, so no string matches an inherited property name. */
 const MOVED = new Map<string, string>([
@@ -123,7 +125,7 @@ async function loadTypeScript(): Promise<Ts> {
 }
 
 /**
- * The app's package.json with every suite package the installed stack depends on, sorted in among `dependencies`; nothing else moves. Each is added at the stack's version, or at the app's own `workspace:` spec for the stack when it takes the stack from its workspace.
+ * The app's package.json with every suite package (`SUITE`) it lacks, sorted in among `dependencies`; nothing else moves. Each is added at the stack's version, or at the app's own `workspace:` spec for the stack when it takes the stack from its workspace.
  */
 function addPackages(text: string): { text: string; added: string[]; spec: string } {
   const pkg = JSON.parse(text) as Record<string, unknown>;
@@ -136,9 +138,7 @@ function addPackages(text: string): { text: string; added: string[]; spec: strin
   const has = (name: string) => sections.some((section) => Object.hasOwn(section, name));
   const stackSpec = sections.map((section) => section["@wwchen/stack"]).find(Boolean);
   const spec = stackSpec?.startsWith("workspace:") ? stackSpec : STACK_PACKAGE.version;
-  const added = Object.keys(STACK_PACKAGE.dependencies)
-    .filter((name) => name.startsWith("@wwchen/stack-") && !has(name))
-    .sort();
+  const added = SUITE.filter((name) => !has(name)).sort();
   if (added.length === 0) return { text, added, spec };
   const entries = Object.entries((pkg.dependencies as Record<string, string> | undefined) ?? {});
   for (const name of added) {

@@ -1,4 +1,4 @@
-// `stack run <script> [args...]` — runs one of the app's own scripts (`scripts/backfill.ts`, say) with this Node, type stripping and all, and the environment every other command gives the app: your Neon dev branch unless DATABASE_URL or ENV_FILE says otherwise, then the app's `.env` (or the file ENV_FILE names) for whatever is still unset. ENV_FILE is also the deliberate production opt-in, exactly as for `user:create`. The arguments and the exit code pass through.
+// `stack run <script> [args...]` — runs one of the app's own scripts (`scripts/backfill.ts`, say) with this Node, type stripping and all, and the environment every other command gives the app: your Neon dev branch unless DATABASE_URL or ENV_FILE says otherwise, then the app's `.env` (or the file ENV_FILE names) for whatever is still unset. ENV_FILE is also the deliberate production opt-in, exactly as for `databaseEnv` (`@wwchen/stack/db/branches`). The arguments and the exit code pass through.
 import { resolve } from "node:path";
 import { assertDevDatabase } from "../db/index.ts";
 import { type Cli, loadAppEnv } from "./context.ts";

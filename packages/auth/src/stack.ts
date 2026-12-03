@@ -1,24 +1,28 @@
-// Sign-in's entry for the app's `stack.config.ts`. Every `stack` command loads this module, so it imports nothing: neither Better Auth, Next nor this package's index.
-
-/** A file `stack sync-blocks` writes a marked block into, and the block's text. */
-type Block = { file: "CLAUDE.md" | "AGENTS.md" | ".env.example" | ".gitignore"; source: URL };
+// Sign-in's entry for the app's `stack.config.ts`. Every `stack` command loads this module, so at load it imports nothing but types: the user commands' module (and through it the core's database helpers and the app's auth object, Better Auth and Next) loads only when one of them runs.
+import type { Command, StackPackage } from "@wwchen/stack";
+import type { AuthLoader } from "./commands/users.ts";
 
 /** `blocks/` sits beside `src/` and `dist/`, so one relative path serves both and an installed package. */
 const block = (name: string) => new URL(`../blocks/${name}`, import.meta.url);
 
 /**
- * Sign-in's package for the app's `stack.config.ts`: its agent rules and `.env.example` variables, written by `stack sync-blocks`. `auth` loads the app's auth object; nothing here calls it at load. Its shape is the stack's `StackPackage`, written out here because this package does not depend on the stack.
+ * Sign-in's package for the app's `stack.config.ts`: `stack user:create` and `stack user:role`, and its agent rules and `.env.example` variables, written by `stack sync-blocks`. `auth` loads the app's auth object (`() => import("./src/lib/auth.ts").then((m) => m.auth)`); a command calls it only once its database is set, and nothing calls it at load.
  */
-export function authCommands(_opts: { auth: () => Promise<unknown> }): {
-  name: string;
-  blocks: Block[];
-} {
+export function authCommands(opts: { auth: AuthLoader }) {
+  const command = (name: "userCreate" | "userRole") => async (): Promise<Command> => {
+    const run = (await import("./commands/users.ts"))[name];
+    return (ctx, args) => run(ctx, args, opts.auth);
+  };
   return {
     name: "@wwchen/stack-auth",
+    commands: {
+      "user:create": command("userCreate"),
+      "user:role": command("userRole"),
+    },
     blocks: [
       { file: "AGENTS.md", source: block("AGENTS.md") },
       { file: "CLAUDE.md", source: block("CLAUDE.md") },
       { file: ".env.example", source: block("env.example") },
     ],
-  };
+  } satisfies StackPackage;
 }
