@@ -7,6 +7,55 @@ A shared stack for small apps: Next.js 16, Neon Postgres, Better Auth (magic lin
 
 `examples/basic` is the template rendered once. This repository's CI regenerates it and fails if it differs, so the template cannot drift from a working app.
 
+## Principles
+
+1. **One way to do each thing.** The stack picks GitHub, Vercel, Next.js, Neon, Better Auth, Resend and LDS, and gives each concern one answer. Options are added only where an app genuinely differs (Google sign-in, a cron route).
+2. **The template is the reference app.** `examples/basic` is the template rendered and tested; CI fails when it drifts from what `copier copy` produces.
+3. **Apps stay current by default.** One version covers package, template and shared CI. Each app gets one upgrade PR a week; an app that falls behind still upgrades in one step.
+4. **Safe by default, not by discipline.** Local tooling and preview builds refuse the production database; dev and preview data come from a fake `seed` branch; sign-in never creates a user; authorization is checked on every request.
+5. **Agents are first-class contributors.** The rules an agent needs live in the repository, in `CLAUDE.md` and `AGENTS.md` blocks the stack owns and `stack sync-blocks` keeps current. Agents open pull requests and get them green; the owner merges.
+6. **Reproducible.** Node, pnpm and every dependency the stack names are pinned exactly.
+7. **Opinions are written down where they can be checked.** Where a rule can be enforced by a tool, it is; the table below says which rules are only conventions.
+
+Where it is going: a suite of `@wwchen/stack-*` packages, with a required core and Vercel infra and optional packages for the database, auth, email, frontend and connected accounts (`docs/superpowers/specs/2026-12-03-suite-roadmap.md`). Today it is still one package.
+
+## Design choices
+
+| Concern | Choice | Why |
+|---|---|---|
+| Hosting | Vercel only; migrations run in the build (`stack vercel-build`), never on boot | The old deployment serves while the new one builds, so every migration is expand-then-contract |
+| Framework | Next.js App Router; server components by default; `src/proxy.ts` for the request hook | Less client code; the proxy only redirects, every page and route checks the session itself |
+| Database | Neon Postgres, a branch per developer cut from `seed`; Drizzle; PGlite in tests | Real Postgres everywhere without real people's data outside production |
+| Auth | Better Auth in the app, invite-only, magic links by default, Google for added users, passwords opt-in and never served over HTTP; database sessions | Removing a user signs them out at once; no sign-up surface |
+| Email | Resend over plain `fetch` in production; a file sink everywhere else | No SDK; tests and dev sign in with no mail account |
+| Frontend | LDS through the stack; Tailwind for layout only; container queries; theme from a cookie | One design system, correct on the first render, no hand-rolled controls |
+| Scheduled jobs | Vercel Cron behind `CRON_SECRET`; routes answer counts only | The secret can trigger jobs and nothing else |
+| Secrets and config | Variables named in `.env.example`, values only in Vercel and local `.env`; no deployment domain or project id in the repo | A public repository leaks nothing |
+| Upgrades | Copier for template files, npm for code, one weekly PR; Renovate for everything else | One reviewable change per release |
+| Releases | release-please from conventional commits; npm trusted publishing with provenance | No long-lived npm token |
+
+## Code hygiene
+
+| Rule | Enforced by | Here | In apps |
+|---|---|---|---|
+| Format: 2 spaces, 100 columns, double quotes, semicolons, trailing commas | Biome formatter (`configs/biome.json`) | yes | yes |
+| Lint: Biome's recommended rules, warnings fail | `biome ci --error-on-warnings` | yes | yes |
+| Types: `strict` TypeScript | `tsc --noEmit` | yes | yes |
+| Gate: lint, typecheck, test pass before a task is done | CI (`ci-passed` is the one required check) | yes | yes |
+| Prose is never hard-wrapped (comments, Markdown) | `scripts/check-wraps.mjs` in `pnpm lint` | yes | no, convention |
+| Conventional-commit PR titles | `pr-title` workflow | yes | no |
+| Dependencies pinned exactly; template and example agree with the package | `toolchain.test.ts`, `pnpm sync-pins` | yes | through the upgrade PR |
+| Package code reads `process.env` only in `src/env/`; no `"use server"` module in the package | `toolchain.test.ts` | yes | not applicable |
+| Agent rules blocks match the stack | `stack sync-blocks --check` | — | yes |
+| Every story builds | Storybook build in CI | — | yes |
+| Relative imports carry `.ts`; `@/` only in `src/app`, `src/components`, `tests` | Convention (code that runs as plain Node fails at run time without it) | yes | yes |
+| Route handlers validate input with zod first; another user's row answers 404 | Convention; `readJson` and `apiHandler` make it the easy path | — | yes |
+| Components stay under 300 lines; `"use client"` only on leaves | Convention | — | yes |
+| Generated migrations are never edited by hand | Convention | — | yes |
+| No secrets or `.env` committed | `.gitignore` only; no secret scanner | yes | yes |
+| A new dependency needs a reason in its commit message | Convention | yes | yes |
+| Comments state the rule or the reason, not the history | Convention | yes | yes |
+
 ## Start an app
 
 ```sh

@@ -16,20 +16,20 @@ Out: assume-roles and a template for apps without auth, such as an anonymous sta
 
 | Package | From `packages/stack/src` | Depends on |
 |---|---|---|
-| `@wwchen/stack-notify` | `mail/` (Resend, the dev file sink, the sink readers) | nothing |
+| `@wwchen/stack-notify` | `mail/` (Resend, the dev file sink, the sink readers) | `zod` (for its env fragment) |
 | `@wwchen/stack-auth` | `auth/**`, `http/rate-limit.ts`, `http/client-ip.ts` | `better-auth`, `zod`, notify; peers `next`, `drizzle-orm` |
 | `@wwchen/stack` | the rest | auth, notify; no longer `better-auth` |
 
 - Auth exports `.`, `./better-auth`, `./proxy`. Notify exports `.`.
 - Neither package reads env vars; `stackEnvSchema` stays in the stack.
-- The sink stays generic (first link of each message, nothing else). `waitForMagicLink` becomes `waitForLink`.
+- The sink stays generic (first link of each message, nothing else). Notify's reader is `waitForLink`; auth exports `waitForMagicLink` on top of it, so no app code is renamed.
 - Boundary: no `@wwchen/stack` in any dependency section (a test checks), `rootDir` per package, pnpm's strict resolution. This is stricter than the suite's rule (`2026-12-03-suite-roadmap.md`: a package may depend on the core) only while the stack re-exports auth and notify, which would make a cycle; it relaxes when the re-exports go. Auth's tests get their own small PGlite and server-action helpers.
 
 ## Password interface
 
 Opt-in as today (`betterAuthProvider({ emailAndPassword })`), reached through `StackAuth`:
 
-- `signInWithPassword({ email, password })`: same `refused` for wrong password, unknown email or no password. Two budgets: per client address and per account (normalised email, default 10/hour). Better Auth's own limiter does not cover in-process calls.
+- `signInWithPassword({ email, password })`: same `refused` for wrong password, unknown email or no password. Two budgets: per client address and per account (normalised email, default 10/hour). Better Auth's own limiter does not cover in-process calls. Both budgets are in memory, like today's sign-in budget: on Vercel each instance counts on its own, so they slow guessing but do not cap it (see Open question).
 - `password.has()` and `password.set({ currentPassword?, newPassword })` for the session's user:
   - no password: set;
   - current given: changed, or `wrong_password`;
@@ -42,7 +42,7 @@ Opt-in as today (`betterAuthProvider({ emailAndPassword })`), reached through `S
 
 ## Migrating existing apps
 
-Apps' `package.json` and most auth-importing files are never rewritten by `copier update`, and the weekly upgrade can skip releases. So the migration runs from the target release's template: a task runs `stack migrate-suite`, which adds the `@wwchen/stack-*` packages at the stack's exact version and rewrites old import paths. It is idempotent, and its changes land in the normal upgrade PR.
+Apps' `package.json` and most auth-importing files are never rewritten by `copier update`, and the weekly upgrade can skip releases. So the migration runs from the target release's template: a Copier task, after `pnpm install`, runs `stack migrate-suite`, which adds the `@wwchen/stack-*` packages at the stack's exact version and rewrites old paths in import and export specifiers (static and dynamic, parsed with the TypeScript compiler API, never a text replace), then runs `pnpm install` again if it changed `package.json`. It is a no-op on a new app and on a second run, and its changes land in the normal upgrade PR. Run by hand against an app whose stack is older than the template, it stops before changing anything and says to upgrade `@wwchen/stack` first.
 
 - Release N: packages published, template uses them, migration task runs, old paths re-exported and deprecated as a safety net.
 - Release N+1 or later (`feat!`): re-exports and `instance` removed.
@@ -60,6 +60,10 @@ Auth is optional. The core is what a project with no optional packages gets: a N
 - `next/api`, `connections` and the CLI use small structural types defined in the stack (`{ getSession(headers) }`, a user table with a uuid `id`, `{ users }`) instead of importing auth's.
 - Env: `coreEnvSchema` and its production-required list hold only what every app needs. Auth and notify export their own fragments (`authEnvSchema`, `notifyEnvSchema`, each with its production-required names), which the template spreads in. `stackEnvSchema` stays as a deprecated union of all three, so existing apps' `env.ts` keeps working.
 - Until N+1 the stack still depends on auth, for the re-exports.
+
+## Open question
+
+Should the password budgets be durable? In memory they are per Vercel instance, so a determined guesser spread across instances is slowed, not stopped. Durable means a small rate-limit table among auth's tables, which every auth app gets through its own migration (a schema change this design otherwise avoids). The same table would make today's magic-link budget exact too.
 
 ## Left to the builder
 

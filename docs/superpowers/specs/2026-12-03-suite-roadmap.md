@@ -2,7 +2,7 @@
 
 Date: 2026-12-03 · Status: proposed
 
-A new app takes the required packages and picks the rest. Every package is `@wwchen/stack-<name>`, shares one version, and exposes an interface with providers behind it.
+A new app takes the required packages and picks the rest. Every package is `@wwchen/stack-<name>` and shares one version. An optional package defines an interface with providers behind it where a second provider is plausible (auth, email); the core and infra are Vercel and Next.js only and do not pretend otherwise.
 
 ## Packages
 
@@ -11,12 +11,12 @@ A new app takes the required packages and picks the rest. Every package is `@wwc
 | `@wwchen/stack` (core) | yes | env, shared configs, Next helpers (API handler, config, base health check), request guards, cron, the CLI host, `sync-blocks` | — |
 | `stack-infra` | yes, Vercel only | the build step, `doctor`, GitHub workflows (CI, weekly upgrade, Renovate), `vercel.json`, pushing settings to Vercel | core |
 | `stack-db` | no | pool, SSL, production-database guard, migration status, PGlite harness, Neon commands, migrate before build, database health check | core, infra |
-| `stack-auth` | no | see the auth and notify design; plus `user:create` and `user:role` | core, notify, db |
-| `stack-notify` | no | email: Resend, the dev sink | core |
+| `stack-auth` | no | see the auth and notify design; plus `user:create`, `user:role` and its agent rules ("sign-in never creates a user", today in the core's block) | core, notify; `drizzle-orm` as a peer. Its CLI commands find the database through `stack-db` when installed |
+| `stack-notify` | no | email: Resend, the dev sink | none (`zod` only) |
 | `stack-fe` | no | LDS wiring, theme, icons, CSS, Storybook helpers and config, the Storybook CI job and preview deploy | core |
 | `stack-connections` | no | linked third-party accounts, token encryption | core, auth, db |
 
-The rule: a package depends on the core and on other packages' interfaces, never the reverse. The core knows no optional package.
+The rule: a package may depend on the core and on other packages' interfaces, never the reverse. The core knows no optional package. One version for all means a change to any package releases all of them; the changelog says which changed.
 
 ## Extension points
 
