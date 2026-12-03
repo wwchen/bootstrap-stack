@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/wwchen/bootstrap-stack/compare/v0.6.4...v0.7.0) (2026-12-03)
+
+
+### Features
+
+* split auth and mail into @wwchen/stack-auth and @wwchen/stack-notify ([#39](https://github.com/wwchen/bootstrap-stack/issues/39)) ([a5f877f](https://github.com/wwchen/bootstrap-stack/commit/a5f877f339ef19df27e163b9b5c889aba7c240a5))
+
 ## [0.6.4](https://github.com/wwchen/bootstrap-stack/compare/v0.6.3...v0.6.4) (2026-12-02)
 
 
