@@ -1,6 +1,7 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -55,7 +56,16 @@ function appFrom(
   return root;
 }
 
-/** Runs the CLI in `root`: git for real, `pnpm` recorded and answered with `pnpmCode`. */
+/** The workspace's Biome, the version the template installs. */
+const biome = join(repo, "node_modules", ".bin", "biome");
+
+/** Runs Biome in `root`, as `pnpm exec biome` would. */
+function runBiome(root: string, args: string[]) {
+  const run = spawnSync(biome, args, { cwd: root, encoding: "utf8" });
+  return { stdout: `${run.stdout}${run.stderr}`, code: run.status ?? 1 };
+}
+
+/** Runs the CLI in `root`: git for real, `pnpm exec biome` for real, any other `pnpm` recorded and answered with `pnpmCode`. */
 async function migrate(root: string, args: string[] = [], pnpmCode = 0) {
   const calls: Call[] = [];
   const out: string[] = [];
@@ -68,6 +78,10 @@ async function migrate(root: string, args: string[] = [], pnpmCode = 0) {
     exec: async (command, execArgs, options) => {
       calls.push({ command, args: execArgs, options });
       if (command === "git") return exec(command, execArgs, options);
+      const at = execArgs.indexOf("biome");
+      if (command === "pnpm" && execArgs[at - 1] === "exec") {
+        return runBiome(execArgs[1] as string, execArgs.slice(at + 1));
+      }
       return { stdout: "", code: command === "pnpm" ? pnpmCode : 1 };
     },
   };
@@ -94,12 +108,11 @@ function snapshot(root: string): Record<string, string> {
 const read = (root: string, path: string) => readFileSync(join(root, path), "utf8");
 const fixtureFile = (fixture: string, path: string) => read(join(fixtures, fixture), path);
 
-/**
- * Type-checks `root` with its own tsconfig, resolving packages as an installed app would: the example app's `node_modules`, with the workspace's `@wwchen/stack`, `@wwchen/stack-auth` and `@wwchen/stack-notify` (their built `dist`).
- */
-function typecheck(root: string): string[] {
+/** Installs `root`'s packages as an app's would be: the example app's `node_modules`, with the workspace's `@wwchen/stack`, `@wwchen/stack-auth` and `@wwchen/stack-notify` (their built `dist`). */
+function installModules(root: string): void {
   const example = join(repo, "examples", "basic", "node_modules");
   const modules = join(root, "node_modules");
+  if (existsSync(join(modules, "@wwchen"))) return;
   mkdirSync(join(modules, "@wwchen"), { recursive: true });
   for (const name of readdirSync(example)) {
     if (name !== "@wwchen") symlinkSync(realpathSync(join(example, name)), join(modules, name));
@@ -111,6 +124,11 @@ function typecheck(root: string): string[] {
   ]) {
     symlinkSync(join(repo, "packages", dir as string), join(modules, "@wwchen", name as string));
   }
+}
+
+/** Type-checks `root` with its own tsconfig, its packages installed by `installModules`. */
+function typecheck(root: string): string[] {
+  installModules(root);
   const config = ts.getParsedCommandLineOfConfigFile(join(root, "tsconfig.json"), undefined, {
     ...ts.sys,
     onUnRecoverableConfigFileDiagnostic: (d) => {
@@ -211,6 +229,74 @@ describe("stack migrate-suite: an app with the template's shape", () => {
     expect(read(root, "src/scratch.ts")).toBe(scratch);
   });
 
+  it("sorts the imports it moved with the app's Biome, so the app's lint passes", async () => {
+    const sink = [
+      'import { countSinkLines, waitForMagicLink } from "@wwchen/stack/mail";',
+      'import { Banner } from "@wwchen/stack/ui";',
+      "",
+      "export const sink = { Banner, countSinkLines, waitForMagicLink };",
+      "",
+    ].join("\n");
+    const root = appFrom("template-shaped", {
+      extra: {
+        "biome.json": read(join(repo, "examples", "basic"), "biome.json"),
+        "src/lib/sink.ts": sink,
+      },
+    });
+    installModules(root);
+    const before = snapshot(root);
+    const { code, pnpm } = await migrate(root);
+    expect(code).toBe(0);
+
+    const rewritten = Object.keys(before).filter((path) => read(root, path) !== before[path]);
+    const sources = rewritten.filter((path) => path.endsWith(".ts") || path.endsWith(".tsx"));
+    expect(sources).toContain("src/lib/sink.ts");
+    expect(pnpm).toEqual([
+      [
+        "--dir",
+        root,
+        "exec",
+        "biome",
+        "check",
+        "--write",
+        "--formatter-enabled=false",
+        "--linter-enabled=false",
+        "--no-errors-on-unmatched",
+        "--files-ignore-unknown=true",
+        ...sources.sort().map((path) => join(root, path)),
+      ],
+      ["--dir", root, "install", "--no-frozen-lockfile"],
+    ]);
+    expect(read(root, "src/lib/sink.ts")).toBe(
+      [
+        'import { Banner } from "@wwchen/stack/ui";',
+        'import { waitForMagicLink } from "@wwchen/stack-auth";',
+        'import { countSinkLines } from "@wwchen/stack-notify";',
+        "",
+        "export const sink = { Banner, countSinkLines, waitForMagicLink };",
+        "",
+      ].join("\n"),
+    );
+    const ci = runBiome(root, ["ci", "--colors=off", ...rewritten]);
+    expect(ci.stdout).not.toMatch(/organizeImports|error/i);
+    expect(ci.code).toBe(0);
+  });
+
+  it("adds the packages as workspace:* where the app takes the stack from its workspace", async () => {
+    const pkg = JSON.parse(fixtureFile("template-shaped", "package.json"));
+    pkg.dependencies["@wwchen/stack"] = "workspace:*";
+    const root = appFrom("template-shaped", {
+      extra: { "package.json": `${JSON.stringify(pkg, null, 2)}\n` },
+    });
+    const { out } = await migrate(root);
+    const migrated = JSON.parse(read(root, "package.json"));
+    expect(migrated.dependencies["@wwchen/stack-auth"]).toBe("workspace:*");
+    expect(migrated.dependencies["@wwchen/stack-notify"]).toBe("workspace:*");
+    expect(out).toContain(
+      "package.json: added @wwchen/stack-auth workspace:*, @wwchen/stack-notify workspace:*",
+    );
+  });
+
   it("reports pnpm install's failure", async () => {
     const root = appFrom("template-shaped");
     const { code, err } = await migrate(root, [], 7);
@@ -242,13 +328,13 @@ describe("stack migrate-suite: an app with its own shape", () => {
 
     expect(out).toContain(
       [
-        "src/db/schema.ts does not have the template's shape, so it is left as is. Export the rate_limit table by hand, so this line reads:",
+        "src/db/schema.ts does not have the template's shape, so rateLimit is not added to it (only its imports were moved). Export the rate_limit table by hand, so this line reads:",
         '  export const { appUser: user, session, account, verification, rateLimit } = authTables({ userTable: "user" });',
       ].join("\n"),
     );
     expect(out).toContain(
       [
-        "src/lib/auth.ts does not have the template's shape, so it is left as is. Pass the rate_limit table to betterAuthProvider by hand, so these lines read:",
+        "src/lib/auth.ts does not have the template's shape, so rateLimit is not added to it (only its imports were moved). Pass the rate_limit table to betterAuthProvider by hand, so these lines read:",
         '  import { account, rateLimit, session, user, verification } from "../db/schema.ts";',
         "  tables: { appUser: user, session, account, verification, rateLimit },",
       ].join("\n"),
@@ -286,7 +372,7 @@ describe("stack migrate-suite: an app with its own shape", () => {
     expect(migrated).toContain('"Moved out of @wwchen/stack/auth into its own package."');
     expect(migrated).toContain('export const mocked = "@wwchen/stack/mail";');
     expect(out).toContain(
-      'tests/e2e/sign-in.ts:12: a string names "@wwchen/stack/mail" outside an import; if it names the module (a test\'s module mock), change it to "@wwchen/stack-notify"',
+      'tests/e2e/sign-in.ts:12: a string names "@wwchen/stack/mail" outside an import; if it names the module, change it to "@wwchen/stack-notify"',
     );
     // Line 12 once the mail import is split in two; the sentence that only mentions a path is not pointed out.
     expect(out.match(/a string names/g)).toHaveLength(1);
@@ -305,7 +391,10 @@ describe("stack migrate-suite: an app with its own shape", () => {
     const second = await migrate(root);
     expect(snapshot(root)).toEqual(once);
     expect(second.pnpm).toEqual([]);
-    expect(second.out).toContain("src/db/schema.ts does not have the template's shape");
+    // Nothing moved this time, so the note says only what was held back.
+    expect(second.out).toContain(
+      "src/db/schema.ts does not have the template's shape, so rateLimit is not added to it. Export",
+    );
     expect(second.out).not.toContain("imports moved");
     expect(first.out).toContain("imports moved");
   });
@@ -329,12 +418,12 @@ describe("stack migrate-suite: an app with its own shape", () => {
     expect(read(root, "src/lib/auth.ts")).toContain('from "@wwchen/stack-auth/better-auth"');
     expect(out).toContain(
       [
-        "src/db/schema.ts does not have the template's shape, so it is left as is. Export the rate_limit table by hand, adding this line:",
+        "src/db/schema.ts does not have the template's shape, so rateLimit is not added to it (only its imports were moved). Export the rate_limit table by hand, adding this line:",
         "  export const { rateLimit } = authTables();",
       ].join("\n"),
     );
     expect(out).toContain(
-      "src/lib/auth.ts is left as is until src/db/schema.ts exports rateLimit. Then make these lines read:",
+      "src/lib/auth.ts gets no rateLimit until src/db/schema.ts exports it (only its imports were moved). Then make these lines read:",
     );
     expect(out).toContain(
       '  import { account, appUser, rateLimit, session, verification } from "../db/schema.ts";',
@@ -386,6 +475,70 @@ describe("stack migrate-suite: imports from @wwchen/stack/mail", () => {
     );
     await migrate(root);
     expect(read(root, "src/x.ts")).toContain('import("@wwchen/stack-notify")');
+  });
+});
+
+describe("stack migrate-suite: module mocks in tests", () => {
+  const testFile = (text: string) =>
+    appFrom("already-migrated", { extra: { "tests/unit/x.test.ts": text } });
+
+  it("moves the module a vi.mock, vi.doMock or vi.importActual names, and flags every other string", async () => {
+    const text = [
+      'import { vi } from "vitest";',
+      "",
+      'vi.mock("@wwchen/stack/auth");',
+      'vi.mock("@wwchen/stack/mail", () => ({ countSinkLines: () => 0 }));',
+      'vi.doMock("@wwchen/stack/auth/proxy");',
+      'vi.unmock("@wwchen/stack/auth/better-auth");',
+      'export const actual = await vi.importActual("@wwchen/stack/auth");',
+      'export const label = "@wwchen/stack/auth";',
+      "",
+    ].join("\n");
+    const root = testFile(text);
+    const { out } = await migrate(root);
+    expect(read(root, "tests/unit/x.test.ts")).toBe(
+      text
+        .replace('vi.mock("@wwchen/stack/auth")', 'vi.mock("@wwchen/stack-auth")')
+        .replace('vi.mock("@wwchen/stack/mail"', 'vi.mock("@wwchen/stack-notify"')
+        .replace('vi.doMock("@wwchen/stack/auth/proxy")', 'vi.doMock("@wwchen/stack-auth/proxy")')
+        .replace(
+          'vi.unmock("@wwchen/stack/auth/better-auth")',
+          'vi.unmock("@wwchen/stack-auth/better-auth")',
+        )
+        .replace('vi.importActual("@wwchen/stack/auth")', 'vi.importActual("@wwchen/stack-auth")'),
+    );
+    expect(out).toContain(
+      'tests/unit/x.test.ts:8: a string names "@wwchen/stack/auth" outside an import',
+    );
+    expect(out.match(/a string names/g)).toHaveLength(1);
+  });
+
+  it("leaves a vi.mock of mail in a file that uses waitForMagicLink, and says what to change", async () => {
+    const text = [
+      'import { vi } from "vitest";',
+      "",
+      'vi.mock("@wwchen/stack/mail", () => ({ waitForMagicLink: vi.fn() }));',
+      "",
+    ].join("\n");
+    const root = testFile(text);
+    const { out } = await migrate(root);
+    expect(read(root, "tests/unit/x.test.ts")).toBe(text);
+    expect(out).toContain(
+      'tests/unit/x.test.ts:3: "@wwchen/stack/mail" is imported whole and the file uses waitForMagicLink; left as is.',
+    );
+  });
+});
+
+describe("stack migrate-suite: strings that are not paths", () => {
+  it("says nothing about a string that names a property every object has", async () => {
+    const root = appFrom("already-migrated", {
+      extra: {
+        "src/names.ts":
+          'export const names = ["constructor", "toString", "valueOf", "hasOwnProperty", "__proto__"];\n',
+      },
+    });
+    expect((await migrate(root)).out).toBe("migrate-suite: nothing to change");
+    expect((await migrate(root)).out).toBe("migrate-suite: nothing to change");
   });
 });
 
