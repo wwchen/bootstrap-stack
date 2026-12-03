@@ -8,7 +8,7 @@ The repository becomes a suite of packages an app picks from, named `@wwchen/sta
 
 ## Scope
 
-In: the two packages, the password interface, durable sign-in limits, the schema-change process, migrating existing apps, releasing three packages, and the stack no longer depending on auth once the re-exports go.
+In: the two packages, the password interface, durable sign-in limits, building the db package's schema-change process (separate design), migrating existing apps, releasing three packages, and the stack no longer depending on auth once the re-exports go.
 
 Out: assume-roles and a template for apps without auth, such as an anonymous static site (later projects), splitting anything else, notify channels other than email, any change to cookies or sign-in behaviour. The one schema change is the rate-limit table.
 
@@ -48,17 +48,9 @@ Every sign-in budget (magic links, Google starts, passwords, the per-route limit
 - Expired rows are deleted as new ones are written.
 - `AuthTables.rateLimit` is optional in release N: without it, auth falls back to memory and logs a warning once. It becomes required when the re-exports go.
 
-## Schema changes
+## The rate-limit table reaches apps
 
-One migration history per app, owned by the app. Packages ship table definitions (`authTables()`); the app exports them from its schema and drizzle-kit generates the SQL. No package runs migrations.
-
-- Package tables change only additively: no rename, no drop, no new `NOT NULL` column without a default. A stack test generates the example's migration and fails on any of them.
-- A release whose tables changed says so under "Database" in its release notes. The template's `drizzle/` is regenerated so a new app starts current.
-- The upgrade generates the SQL: after `migrate-suite`, the Copier task runs `drizzle-kit generate --name stack_<version>`. The SQL lands in the upgrade PR next to the code that needs it.
-- A new table must also be exported from the app's schema, or drizzle-kit never sees it. `migrate-suite` adds it to the app's `authTables()` export (here: `rateLimit`).
-- App CI fails on drift: it generates into a temporary folder and fails if anything comes out.
-- Dropping something takes two releases: one stops using it, a later one drops it. That later release names the release that must already be deployed (`"stack": { "requiresDeployed": "<version>" }` in its `package.json`), and the upgrade workflow stops there first. This ships in release N, before any drop, because the workflow an app runs is the copy from its previous upgrade.
-- A backfill is avoided where possible (nullable or defaulted columns, filled by code). When unavoidable, the package ships the SQL and `migrate-suite` adds it as a custom migration.
+The `rate_limit` table is the first change to a stack table since apps adopted the stack, so it goes through the db package's schema-change process (`2026-12-03-schema-changes-design.md`). That process is built in this project, in the stack's `db` module, because this table needs it; it moves into `stack-db` with the rest of the database code. The auth-specific step: `migrate-suite` adds `rateLimit` to the app's `authTables()` export.
 
 ## Migrating existing apps
 

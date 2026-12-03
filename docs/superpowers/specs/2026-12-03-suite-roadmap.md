@@ -10,13 +10,13 @@ A new app takes the required packages and picks the rest. Every package is `@wwc
 |---|---|---|---|
 | `@wwchen/stack` (core) | yes | env, shared configs, Next helpers (API handler, config, base health check), request guards, cron, the CLI host, `sync-blocks` | — |
 | `stack-infra` | yes, Vercel only | the build step, `doctor`, GitHub workflows (CI, weekly upgrade, Renovate), `vercel.json`, pushing settings to Vercel | core |
-| `stack-db` | no | pool, SSL, production-database guard, migration status, PGlite harness, Neon commands, migrate before build, database health check | core, infra |
+| `stack-db` | no | pool, SSL, production-database guard, migration status, PGlite harness, Neon commands, migrate before build, database health check, the schema-change process (generate on upgrade, drift check, additive-only test) | core, infra |
 | `stack-auth` | no | see the auth and notify design; plus `user:create`, `user:role` and its agent rules ("sign-in never creates a user", today in the core's block) | core, notify; `drizzle-orm` as a peer. Its CLI commands find the database through `stack-db` when installed |
 | `stack-notify` | no | email: Resend, the dev sink | none (`zod` only) |
 | `stack-fe` | no | LDS wiring, theme, icons, CSS, Storybook helpers and config, the Storybook CI job and preview deploy | core |
 | `stack-connections` | no | linked third-party accounts, token encryption | core, auth, db |
 
-Schema: one migration history per app, owned by the app. A package with tables ships definitions, never runs migrations, changes them only additively, and drops something only through a release that names a required prior release. The full process is in the auth and notify design (Schema changes); every package with tables follows it.
+Schema: one migration history per app, owned by the app. The db package owns the process by which a package's table change reaches every app (`2026-12-03-schema-changes-design.md`); every package with tables follows it.
 
 The rule: a package may depend on the core and on other packages' interfaces, never the reverse. The core knows no optional package. One version for all means a change to any package releases all of them; the changelog says which changed.
 
