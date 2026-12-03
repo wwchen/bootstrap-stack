@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.9.0](https://github.com/wwchen/bootstrap-stack/compare/v0.8.0...v0.9.0) (2026-12-03)
+
+
+### ⚠ BREAKING CHANGES
+
+* **auth:** drop the rate_limit table ([#45](https://github.com/wwchen/bootstrap-stack/issues/45))
+
+### Features
+
+* **auth:** drop the rate_limit table ([#45](https://github.com/wwchen/bootstrap-stack/issues/45)) ([b8c7539](https://github.com/wwchen/bootstrap-stack/commit/b8c7539fc621a149eccd33d357e6d62b4614f79f))
+
 ## [0.8.0](https://github.com/wwchen/bootstrap-stack/compare/v0.7.1...v0.8.0) (2026-12-03)
 
 
