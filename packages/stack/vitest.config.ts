@@ -5,7 +5,7 @@ export default defineConfig({
     environment: "node",
     globals: false,
     include: ["test/**/*.test.{ts,tsx}"],
-    exclude: ["node_modules/**", "dist/**"],
+    exclude: ["node_modules/**", "dist/**", "test/fixtures/**"],
     setupFiles: ["test/setup/next-runtime.ts"],
     pool: "forks",
     testTimeout: 60000,

@@ -3,17 +3,9 @@
 // `stack db:upgrade` — after the stack is upgraded, generates the migration for its tables' changes (`stack_<version>`), so the app's one history carries them. Copier runs it after `pnpm install`.
 //
 // Both run in the app's root and import its schema with Node's type stripping, so it must use relative `.ts` imports.
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pendingStatements } from "../db/schema-changes.ts";
-import { type Cli, importApp } from "./context.ts";
-
-/** `package.json` sits two levels above both `src/cli/` and `dist/cli/`. */
-const STACK_VERSION = (
-  JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as {
-    version: string;
-  }
-).version;
+import { type Cli, importApp, STACK_PACKAGE } from "./context.ts";
 
 async function pending(cli: Cli): Promise<string[]> {
   const schema = await importApp(cli, "src/db/schema.ts");
@@ -31,7 +23,7 @@ export async function dbCheck(cli: Cli): Promise<number> {
 
 export async function dbUpgrade(cli: Cli): Promise<number> {
   if ((await pending(cli)).length === 0) return 0;
-  const name = `stack_${STACK_VERSION.replaceAll(".", "_")}`;
+  const name = `stack_${STACK_PACKAGE.version.replaceAll(".", "_")}`;
   cli.log(`generating drizzle/ migration ${name} for the schema's changes`);
   return (
     await cli.exec("pnpm", ["exec", "drizzle-kit", "generate", "--name", name], { inherit: true })

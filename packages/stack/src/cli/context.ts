@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -5,6 +6,11 @@ import pg from "pg";
 import { explicitSslMode } from "../db/ssl.ts";
 import { startPgliteServer } from "../db/testing/pglite.ts";
 import { loadEnvFile } from "../env/index.ts";
+
+/** The stack's own package.json: the installed version, and the suite packages it depends on. It sits two levels above both `src/cli/` and `dist/cli/`. */
+export const STACK_PACKAGE = JSON.parse(
+  readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
+) as { version: string; dependencies: Record<string, string> };
 
 export type Env = Record<string, string | undefined>;
 export type ExecResult = { stdout: string; code: number };

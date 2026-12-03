@@ -18,7 +18,8 @@
         "@electric-sql/pglite",
         "@electric-sql/pglite-socket",
         "storybook",
-        "@storybook/nextjs-vite"
+        "@storybook/nextjs-vite",
+        "typescript"
       ],
       "enabled": false
     },

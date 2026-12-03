@@ -63,6 +63,7 @@ describe("toolchain", () => {
       "react",
       "react-dom",
       "storybook",
+      "typescript",
     ]);
     for (const [name, version] of Object.entries({
       ...stackPkg.dependencies,
@@ -70,6 +71,8 @@ describe("toolchain", () => {
     })) {
       // Workspace packages are linked by `workspace:*` and published at the stack's version.
       if (name.startsWith("@wwchen/")) expect(version, name).toBe("workspace:*");
+      // TypeScript's patch releases carry no breaking change, so the repository and the template take them with `~`.
+      else if (name === "typescript") expect(version, name).toMatch(/^~\d+\.\d+\.\d+$/);
       else expect(version, name).toMatch(/^\d+\.\d+\.\d+$/);
     }
   });
