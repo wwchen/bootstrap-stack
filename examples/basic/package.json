@@ -15,7 +15,7 @@
     "lint": "biome ci --error-on-warnings .",
     "lint:fix": "biome check --write .",
     "test": "vitest run",
-    "db:generate": "drizzle-kit generate",
+    "db:generate": "stack db:generate",
     "db:migrate": "stack with-neon drizzle-kit migrate",
     "neon:seed": "stack neon seed",
     "storybook": "storybook dev -p 6006 --no-open",

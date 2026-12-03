@@ -95,7 +95,7 @@ describe("pendingStatements", () => {
     try {
       const notes = pgTable("notes", { id: text("id").primaryKey(), renamed: text("renamed") });
       await expect(pendingStatements({ ...schema, notes }, fixtureMigrations)).rejects.toThrow(
-        /rename.*drizzle-kit generate/,
+        /rename.*db:generate <name>/,
       );
     } finally {
       quiet.mockRestore();
@@ -228,7 +228,7 @@ describe("stack db:check", () => {
     expect(await runCli(["db:check"], t.deps)).toBe(1);
     const printed = t.err.join("\n");
     expect(printed).toMatch(/CREATE TABLE "extra"/);
-    expect(printed).toMatch(/drizzle-kit generate|db:generate/);
+    expect(printed).toMatch(/pnpm db:generate <name>/);
   });
 
   it("exits 1 and says to install drizzle-kit when it is missing", async () => {
@@ -247,6 +247,44 @@ describe("stack db:check", () => {
       vi.doUnmock("drizzle-kit/api");
       vi.resetModules();
     }
+  });
+});
+
+describe("stack db:generate", () => {
+  it("runs drizzle-kit generate with the name and any flags after it, on the terminal", async () => {
+    const t = fakeCli();
+    expect(await runCli(["db:generate", "add_widgets", "--custom"], t.deps)).toBe(0);
+    // Inherited, because drizzle-kit asks about renames on the terminal.
+    expect(t.calls).toEqual([
+      {
+        command: "pnpm",
+        args: ["exec", "drizzle-kit", "generate", "--name", "add_widgets", "--custom"],
+        options: { inherit: true },
+      },
+    ]);
+  });
+
+  it.each([[[]], [["--custom"]], [["Add-Widgets"]], [["add widgets"]]])(
+    "refuses %j without a snake_case name, running nothing",
+    async (args) => {
+      const t = fakeCli();
+      expect(await runCli(["db:generate", ...args], t.deps)).toBe(2);
+      expect(t.calls).toEqual([]);
+      expect(t.err.join("\n")).toMatch(/usage: stack db:generate <name>/);
+    },
+  );
+
+  it("refuses a name the stack upgrade's migrations use", async () => {
+    const t = fakeCli();
+    expect(await runCli(["db:generate", "stack_0_9_0"], t.deps)).toBe(2);
+    expect(t.calls).toEqual([]);
+    expect(t.err.join("\n")).toMatch(/stack upgrade's own/);
+  });
+
+  it("passes drizzle-kit's exit code through", async () => {
+    const t = fakeCli();
+    t.deps.exec = async () => ({ stdout: "", code: 3 });
+    expect(await runCli(["db:generate", "add_widgets"], t.deps)).toBe(3);
   });
 });
 

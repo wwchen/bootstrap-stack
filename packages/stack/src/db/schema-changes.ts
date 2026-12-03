@@ -52,7 +52,7 @@ export async function pendingStatements(
     // drizzle-kit asks whether a dropped and an added table or column are a rename, and cannot ask without a terminal.
     if (error instanceof Error && /Interactive prompts require a TTY/.test(error.message)) {
       throw new Error(
-        "the schema both drops and adds a table or column, and only a person can say whether it is a rename: run `drizzle-kit generate` in a terminal.",
+        "the schema both drops and adds a table or column, and only a person can say whether it is a rename: run `pnpm db:generate <name>` in a terminal.",
         { cause: error },
       );
     }
