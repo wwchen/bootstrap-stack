@@ -1,7 +1,7 @@
 // The linked Vercel project's metadata, read through the Vercel CLI (`vercel api`): the project `vercel link` wrote, its variables' metadata and the API's answers. Never asks the API to decrypt: a variable's value is dropped the moment the response is parsed, and never printed. For the `stack` commands that audit or change the project's settings; never part of the app's runtime, and it loads nothing but Node's own modules.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { CommandContext, EnvVarMeta } from "../stack/contracts.ts";
+import type { CommandContext, DoctorCheck, EnvVarMeta } from "../stack/contracts.ts";
 
 export type { EnvVarMeta };
 
@@ -11,7 +11,8 @@ export type VercelContext = Pick<CommandContext, "cwd" | "exec">;
 /** The linked project: its id, and the `?teamId=` query its team's API calls carry ("" for a personal account). */
 export type LinkedProject = { id: string; query: string };
 
-const str = (value: unknown): string | undefined =>
+/** A non-empty string, or undefined: how a field of an API answer or a link file is read. */
+export const nonEmptyString = (value: unknown): string | undefined =>
   typeof value === "string" && value !== "" ? value : undefined;
 
 /** A JSON file's object; undefined when there is no such file or it holds no object (`null`, a number). */
@@ -40,9 +41,9 @@ export function linkedProject(ctx: Pick<VercelContext, "cwd">): LinkedProject {
   if (!link) {
     throw new Error("this directory is not linked to a Vercel project: run `vercel link`.");
   }
-  const id = str(link.projectId);
+  const id = nonEmptyString(link.projectId);
   if (!id) throw new Error(".vercel/project.json has no projectId: run `vercel link`.");
-  const orgId = str(link.orgId);
+  const orgId = nonEmptyString(link.orgId);
   return { id, query: orgId?.startsWith("team_") ? `?teamId=${encodeURIComponent(orgId)}` : "" };
 }
 
@@ -73,9 +74,9 @@ export function envVarMeta(raw: unknown): EnvVarMeta {
     key: String(r.key ?? ""),
     type: String(r.type ?? ""),
     target: target.filter((t): t is string => typeof t === "string"),
-    gitBranch: str(r.gitBranch),
-    configurationId: str(r.configurationId),
-    comment: str(r.comment),
+    gitBranch: nonEmptyString(r.gitBranch),
+    configurationId: nonEmptyString(r.configurationId),
+    comment: nonEmptyString(r.comment),
   };
 }
 
@@ -93,4 +94,22 @@ export async function listEnvs(
     envs: (Array.isArray(listed.envs) ? listed.envs : []).map(envVarMeta),
     truncated: next !== undefined && next !== null,
   };
+}
+
+/**
+ * `stack doctor`'s check that each of `keys`, a package's secrets, holds Preview's own value, never production's (runbook §3): a warning for each that is one variable for Production and Preview, in the order given.
+ */
+export function previewOwnSecretsCheck(keys: readonly string[]): DoctorCheck {
+  const previewOwnSecrets: DoctorCheck = async ({ envs }) =>
+    keys
+      .filter((key) =>
+        envs.some(
+          (v) => v.key === key && v.target.includes("production") && v.target.includes("preview"),
+        ),
+      )
+      .map((key) => ({
+        severity: "warning",
+        message: `${key} is one variable for Production and Preview: give Preview its own value, so a preview can never use production's.`,
+      }));
+  return previewOwnSecrets;
 }

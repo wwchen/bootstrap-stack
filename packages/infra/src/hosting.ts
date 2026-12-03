@@ -4,16 +4,11 @@ import type { DoctorFacts, Finding } from "@wwchen/stack";
 import {
   linkedProject,
   listEnvs,
+  nonEmptyString,
   readJsonFile,
   type VercelContext,
   vercelApi,
 } from "@wwchen/stack/vercel";
-
-/** A non-empty string field of an API answer, or undefined. */
-const field = (answer: Record<string, unknown>, key: string): string | undefined => {
-  const value = answer[key];
-  return typeof value === "string" && value !== "" ? value : undefined;
-};
 
 /** Infra's checks: the framework preset, and whether every variable was read. */
 export function hostingChecks(h: DoctorFacts): Finding[] {
@@ -61,8 +56,8 @@ export async function readHosting(ctx: VercelContext): Promise<DoctorFacts> {
   const { envs, truncated } = await listEnvs(ctx, linked);
   const vercelJson = readJsonFile(join(ctx.cwd, "vercel.json")) ?? {};
   return {
-    project: field(project, "name") ?? linked.id,
-    framework: field(project, "framework") ?? null,
+    project: nonEmptyString(project.name) ?? linked.id,
+    framework: nonEmptyString(project.framework) ?? null,
     vercelJsonFramework:
       "framework" in vercelJson ? ((vercelJson.framework as string | null) ?? null) : undefined,
     envs,

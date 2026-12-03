@@ -7,6 +7,8 @@ import {
   envVarMeta,
   linkedProject,
   listEnvs,
+  nonEmptyString,
+  previewOwnSecretsCheck,
   readJsonFile,
   type VercelContext,
   vercelApi,
@@ -122,4 +124,36 @@ it("envVarMeta keeps no value from an API variable", () => {
   const meta = envVarMeta({ id: "env_1", key: "S", type: "encrypted", target: [], value: FAKE });
   expect(JSON.stringify(meta)).not.toContain(FAKE);
   expect(Object.keys(meta)).not.toContain("value");
+});
+
+it("nonEmptyString keeps a non-empty string only", () => {
+  expect(nonEmptyString("a")).toBe("a");
+  for (const value of ["", undefined, null, 3, {}]) expect(nonEmptyString(value)).toBeUndefined();
+});
+
+describe("previewOwnSecretsCheck", () => {
+  const facts = (...envs: { key: string; target: string[] }[]) => ({
+    project: "app",
+    framework: "nextjs",
+    envs: envs.map((v, i) => ({ id: `env_${i}`, type: "encrypted", ...v })),
+  });
+
+  it("warns, in the order given, of each key that is one variable for Production and Preview", async () => {
+    const check = previewOwnSecretsCheck(["B", "A", "C"]);
+    // `stack doctor` names a check that throws by its name.
+    expect(check.name).toBe("previewOwnSecrets");
+    const h = facts(
+      { key: "A", target: ["production", "preview"] },
+      { key: "B", target: ["production", "preview", "development"] },
+      { key: "C", target: ["production"] },
+      { key: "C", target: ["preview"] },
+      { key: "D", target: ["production", "preview"] },
+    );
+    expect(await check(h)).toEqual(
+      ["B", "A"].map((key) => ({
+        severity: "warning",
+        message: `${key} is one variable for Production and Preview: give Preview its own value, so a preview can never use production's.`,
+      })),
+    );
+  });
 });

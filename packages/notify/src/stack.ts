@@ -7,7 +7,7 @@ type Block = { file: "CLAUDE.md" | "AGENTS.md" | ".env.example" | ".gitignore"; 
 type Finding = { severity: "error" | "warning" | "info"; message: string };
 type Facts = { envs: { key: string; target: string[] }[] };
 
-/** `stack doctor`'s check of mail's variables: RESEND_API_KEY must hold Preview's own value, never production's (runbook §3). */
+/** `stack doctor`'s check of mail's variables: RESEND_API_KEY must hold Preview's own value, never production's (runbook §3). It mirrors `previewOwnSecretsCheck` from `@wwchen/stack/vercel`, predicate and message, because this package imports no stack package. */
 async function sharedSecret({ envs }: Facts): Promise<Finding[]> {
   const key = "RESEND_API_KEY";
   const shared = envs.some(

@@ -14,6 +14,7 @@ import type {
   Finding,
   Severity,
 } from "../stack/contracts.ts";
+import { previewOwnSecretsCheck } from "../vercel/index.ts";
 import { endpointOf } from "./index.ts";
 
 /** Every variable the stack's env reads a database connection from. */
@@ -118,18 +119,7 @@ export async function databaseChecks(h: DoctorFacts): Promise<Finding[]> {
     );
   }
 
-  for (const key of PREVIEW_OWN_SECRETS) {
-    const shared = h.envs.filter(
-      (v) => v.key === key && v.target.includes("production") && v.target.includes("preview"),
-    );
-    if (shared.length > 0) {
-      add(
-        "warning",
-        `${key} is one variable for Production and Preview: give Preview its own value, so a ` +
-          "preview can never use production's.",
-      );
-    }
-  }
+  findings.push(...(await previewOwnSecretsCheck(PREVIEW_OWN_SECRETS)(h)));
 
   for (const target of ["production", "preview", "development"] as const) {
     if (covering(h, "PRODUCTION_DATABASE_HOST", target).length === 0) {
