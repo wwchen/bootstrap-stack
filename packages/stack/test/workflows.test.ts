@@ -35,8 +35,10 @@ function runShell(script: string, env: Record<string, string>, cwd?: string) {
   });
 }
 
-/** The packages release.yml publishes, dependencies first: auth depends on notify, the stack on both. */
-const releasedInOrder = ["notify", "auth", "stack"];
+/** The packages release.yml publishes, dependencies first: auth depends on notify and peers on the stack, infra peers on the stack, and notify and the upgrade depend on no package of the suite. */
+const releasedInOrder = ["notify", "stack", "auth", "infra", "upgrade"];
+/** A released package's npm name. */
+const npmName = (name: string) => (name === "stack" ? "@wwchen/stack" : `@wwchen/stack-${name}`);
 
 const workflows = [
   ".github/workflows/ci.yml",
@@ -447,6 +449,26 @@ describe("workflows", () => {
     }
   });
 
+  it("releases every package under packages/, each after the suite's packages it depends on or peers on", () => {
+    const dirs = readdirSync(fileURLToPath(new URL("packages/", repoRoot))).sort();
+    expect([...releasedInOrder].sort()).toEqual(dirs);
+    for (const [i, name] of releasedInOrder.entries()) {
+      const pkg = JSON.parse(read(`packages/${name}/package.json`));
+      expect(pkg.name).toBe(npmName(name));
+      const needs = Object.keys({ ...pkg.dependencies, ...pkg.peerDependencies }).filter(
+        (dep) => dep === "@wwchen/stack" || dep.startsWith("@wwchen/stack-"),
+      );
+      const before = releasedInOrder.slice(0, i).map(npmName);
+      for (const dep of needs) expect(before, `${name} needs ${dep}`).toContain(dep);
+    }
+  });
+
+  it("the publish job checks and publishes the packages in release order", () => {
+    const publish = read(".github/workflows/release.yml").split("\n  publish:")[1] ?? "";
+    const loops = [...publish.matchAll(/for name in ([^;]+); do/g)].map((m) => m[1]);
+    expect(loops).toEqual([releasedInOrder.join(" "), releasedInOrder.join(" ")]);
+  });
+
   it("before 1.0, a breaking change bumps the minor version, not to 1.0.0", () => {
     const pkg = JSON.parse(read("release-please-config.json")).packages["."];
     expect(pkg["bump-minor-pre-major"]).toBe(true);
@@ -540,15 +562,14 @@ describe("workflows", () => {
     const script = () =>
       runBlock(read(".github/workflows/release.yml").split("\n  publish:")[1] ?? "", "Publish", 10);
 
-    /** A checkout with the three packages at `version`, and `pnpm` and `npm` stand-ins that log each call. */
+    /** A checkout with the released packages at `version`, and `pnpm` and `npm` stand-ins that log each call. */
     function checkout(version: string) {
       const dir = mkdtempSync(join(tmpdir(), "release-publish-"));
       for (const name of releasedInOrder) {
         mkdirSync(join(dir, "packages", name), { recursive: true });
-        const pkgName = name === "stack" ? "@wwchen/stack" : `@wwchen/stack-${name}`;
         writeFileSync(
           join(dir, "packages", name, "package.json"),
-          JSON.stringify({ name: pkgName, version }),
+          JSON.stringify({ name: npmName(name), version }),
         );
       }
       const bin = join(dir, "bin");
@@ -598,7 +619,7 @@ exit 0
       return { dir, run };
     }
 
-    it("packs each package with pnpm pack and publishes the tarball: notify, then auth, then the stack", () => {
+    it("packs each package with pnpm pack and publishes the tarball, in release order", () => {
       const { dir, run } = checkout("0.7.0");
       try {
         const result = run();
@@ -606,14 +627,20 @@ exit 0
         const packs = result.calls.filter((call) => call.startsWith("pnpm pack"));
         expect(packs.map((call) => call.split(" in ")[1])).toEqual([
           "packages/notify",
-          "packages/auth",
           "packages/stack",
+          "packages/auth",
+          "packages/infra",
+          "packages/upgrade",
         ]);
         const publishes = result.calls.filter((call) => call.startsWith("npm publish"));
-        expect(publishes).toHaveLength(3);
-        const tarballs = ["stack-notify", "stack-auth", "stack"].map(
-          (n) => `wwchen-${n}-0.7.0.tgz`,
-        );
+        expect(publishes).toHaveLength(5);
+        const tarballs = [
+          "stack-notify",
+          "stack",
+          "stack-auth",
+          "stack-infra",
+          "stack-upgrade",
+        ].map((n) => `wwchen-${n}-0.7.0.tgz`);
         for (const [i, tarball] of tarballs.entries()) {
           const [, , path, ...flags] = publishes[i].split(" ");
           expect(path.endsWith(`/${tarball}`), path).toBe(true);
@@ -624,9 +651,13 @@ exit 0
         expect(order.filter((call) => !call.startsWith("npm publish"))).toEqual([
           "npm view @wwchen/stack-notify@0.7.0",
           "pnpm pack --pack-destination",
+          "npm view @wwchen/stack@0.7.0",
+          "pnpm pack --pack-destination",
           "npm view @wwchen/stack-auth@0.7.0",
           "pnpm pack --pack-destination",
-          "npm view @wwchen/stack@0.7.0",
+          "npm view @wwchen/stack-infra@0.7.0",
+          "pnpm pack --pack-destination",
+          "npm view @wwchen/stack-upgrade@0.7.0",
           "pnpm pack --pack-destination",
         ]);
       } finally {
@@ -637,15 +668,22 @@ exit 0
     it("skips a package whose version npm already has, and publishes the rest", () => {
       const { dir, run } = checkout("0.7.0");
       try {
-        const result = run({ PUBLISHED: "@wwchen/stack-notify@0.7.0 @wwchen/stack-auth@0.7.0" });
+        const result = run({
+          PUBLISHED: "@wwchen/stack-notify@0.7.0 @wwchen/stack@0.7.0 @wwchen/stack-auth@0.7.0",
+        });
         expect(result.status, result.stderr).toBe(0);
         expect(result.stdout).toContain("@wwchen/stack-notify@0.7.0 is already on npm");
+        expect(result.stdout).toContain("@wwchen/stack@0.7.0 is already on npm");
         expect(result.stdout).toContain("@wwchen/stack-auth@0.7.0 is already on npm");
         const packs = result.calls.filter((call) => call.startsWith("pnpm pack"));
-        expect(packs.map((call) => call.split(" in ")[1])).toEqual(["packages/stack"]);
+        expect(packs.map((call) => call.split(" in ")[1])).toEqual([
+          "packages/infra",
+          "packages/upgrade",
+        ]);
         const publishes = result.calls.filter((call) => call.startsWith("npm publish"));
-        expect(publishes).toHaveLength(1);
-        expect(publishes[0]).toContain("wwchen-stack-0.7.0.tgz");
+        expect(publishes).toHaveLength(2);
+        expect(publishes[0]).toContain("wwchen-stack-infra-0.7.0.tgz");
+        expect(publishes[1]).toContain("wwchen-stack-upgrade-0.7.0.tgz");
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
@@ -654,11 +692,13 @@ exit 0
     it("stops at the first publish that fails, so a dependent is never published without it", () => {
       const { dir, run } = checkout("0.7.0");
       try {
-        const result = run({ FAIL_PUBLISH: "wwchen-stack-auth-" });
+        const result = run({ FAIL_PUBLISH: "wwchen-stack-0.7.0" });
         expect(result.status).not.toBe(0);
         const publishes = result.calls.filter((call) => call.startsWith("npm publish"));
         expect(publishes).toHaveLength(2);
-        expect(publishes.join("\n")).not.toContain("wwchen-stack-0.7.0.tgz");
+        expect(publishes[1]).toContain("wwchen-stack-0.7.0.tgz");
+        expect(publishes.join("\n")).not.toContain("wwchen-stack-auth-");
+        expect(publishes.join("\n")).not.toContain("wwchen-stack-infra-");
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
