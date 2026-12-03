@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.8.0](https://github.com/wwchen/bootstrap-stack/compare/v0.7.1...v0.8.0) (2026-12-03)
+
+
+### ⚠ BREAKING CHANGES
+
+* **auth:** remove sign-in limits, the old stack paths and the provider's instance ([#43](https://github.com/wwchen/bootstrap-stack/issues/43))
+
+### Features
+
+* **auth:** remove sign-in limits, the old stack paths and the provider's instance ([#43](https://github.com/wwchen/bootstrap-stack/issues/43)) ([1b07c89](https://github.com/wwchen/bootstrap-stack/commit/1b07c89f72fadce277eca07beac1e88e5454336c))
+
 ## [0.7.1](https://github.com/wwchen/bootstrap-stack/compare/v0.7.0...v0.7.1) (2026-12-03)
 
 
