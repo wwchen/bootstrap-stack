@@ -1,5 +1,5 @@
+import { authTables } from "@wwchen/stack-auth/better-auth";
 import { pgTable, serial, text } from "drizzle-orm/pg-core";
-import { authTables } from "../../src/auth/better-auth/tables.ts";
 import { connectionTable } from "../../src/connections/table.ts";
 
 /** The package's fixture schema: the auth tables as an app re-exports them, and one app table. */

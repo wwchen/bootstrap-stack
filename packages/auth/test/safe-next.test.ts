@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { safeNext } from "../src/auth/safe-next.ts";
+import { safeNext } from "../src/safe-next.ts";
 
 describe("safeNext", () => {
   it.each(["/", "/things", "/things?x=1", "/things?x=1#top", "/a/b/c"])(

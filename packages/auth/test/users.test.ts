@@ -1,11 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import {
-  DuplicateUserError,
-  LastAdminError,
-  UserNotFoundError,
-} from "../src/auth/better-auth/index.ts";
+import { DuplicateUserError, LastAdminError, UserNotFoundError } from "../src/better-auth/index.ts";
 import {
   type AuthHarness,
   fixtureTables,

@@ -1,6 +1,5 @@
+import type { Session, StackAuth } from "@wwchen/stack-auth";
 import { z } from "zod";
-import type { StackAuth } from "../auth/index.ts";
-import type { Session } from "../auth/types.ts";
 import { hasNoBody, isJsonRequest, isMutation, isSameOrigin } from "../http/guards.ts";
 
 /**

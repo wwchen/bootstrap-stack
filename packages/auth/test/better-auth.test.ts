@@ -3,13 +3,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { countSinkLines, createMailer, waitForLink } from "@wwchen/stack-notify";
 import { count, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { authTables, betterAuthProvider } from "../src/auth/better-auth/index.ts";
-import type { AuthProvider } from "../src/auth/types.ts";
-import { startTestDatabase, type TestDatabase } from "../src/db/testing/index.ts";
-import { countSinkLines, createMailer, waitForMagicLink } from "../src/mail/index.ts";
-import * as userTableFixture from "./fixtures/user-table/schema.ts";
+import { authTables, betterAuthProvider } from "../src/better-auth/index.ts";
+import type { AuthProvider } from "../src/types.ts";
 import {
   type AuthHarness,
   BASE_URL,
@@ -20,6 +18,7 @@ import {
   signInByMagicLink,
   startAuth,
 } from "./helpers/auth.ts";
+import { startTestDatabase, type TestDatabase } from "./helpers/database.ts";
 import { freshGoogle, GOOGLE, type GoogleIdentity, idToken, stubGoogle } from "./helpers/google.ts";
 
 /**
@@ -44,7 +43,7 @@ const userCount = async () => {
 async function requestLink(email: string, next = "/"): Promise<string> {
   const before = countSinkLines(h.sink);
   expect(await h.provider.signIn.magicLink(email, next)).toEqual({ ok: true });
-  return waitForMagicLink(h.sink, before, 2_000);
+  return waitForLink(h.sink, before, 2_000);
 }
 
 function post(path: string, body: object, cookie?: string): Request {
@@ -139,7 +138,7 @@ describe("magic link", () => {
     await short.users.add("ttl@example.com");
     const before = countSinkLines(h.sink);
     expect(await short.signIn.magicLink("ttl@example.com", "/")).toEqual({ ok: true });
-    const link = await waitForMagicLink(h.sink, before, 2_000);
+    const link = await waitForLink(h.sink, before, 2_000);
 
     await new Promise((resolve) => setTimeout(resolve, 1_500));
     const response = await short.handler(new Request(link));
@@ -238,7 +237,7 @@ describe("sessions", () => {
     await secure.users.add("secure@example.com");
     const before = countSinkLines(h.sink);
     await secure.signIn.magicLink("secure@example.com", "/");
-    const link = await waitForMagicLink(h.sink, before, 2_000);
+    const link = await waitForLink(h.sink, before, 2_000);
     expect(link.startsWith(`${https}/`)).toBe(true);
 
     const response = await secure.handler(new Request(link));
@@ -494,12 +493,11 @@ describe("Better Auth endpoints the provider does not serve", () => {
 });
 
 describe("custom user table name is honoured", () => {
-  let database: TestDatabase<typeof userTableFixture>;
+  let database: TestDatabase;
   let sinkDir: string;
 
   beforeAll(async () => {
     database = await startTestDatabase({
-      schema: userTableFixture,
       migrationsFolder: fileURLToPath(new URL("./fixtures/user-table/drizzle", import.meta.url)),
     });
     sinkDir = mkdtempSync(join(tmpdir(), "stack-auth-user-"));

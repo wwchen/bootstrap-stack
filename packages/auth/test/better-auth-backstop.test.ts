@@ -1,6 +1,6 @@
 import { count } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import type { AuthProvider } from "../src/auth/types.ts";
+import type { AuthProvider } from "../src/types.ts";
 import { type AuthHarness, BASE_URL, fixtureTables, startAuth } from "./helpers/auth.ts";
 import { freshGoogle, GOOGLE, idToken, stubGoogle } from "./helpers/google.ts";
 

@@ -14,17 +14,25 @@ const templatePkg = JSON.parse(
     .replace("{{ stack_version }}", "0.0.0"),
 );
 
-/** Every package source file as [path under src/, code with comments removed]. */
+/** The source directories of the packages the standing source rules cover, with the prefix their files are named by. */
+const sourceRoots: [prefix: string, dir: string][] = [
+  ["", "packages/stack/src/"],
+  ["@auth/", "packages/auth/src/"],
+];
+
+/** Every package source file as [path under src/, code with comments removed]; the auth package's paths start with `@auth/`. */
 function sourceFiles(): [string, string][] {
-  const src = fileURLToPath(new URL("packages/stack/src/", repoRoot));
-  return readdirSync(src, { recursive: true, encoding: "utf8" })
-    .filter((f) => /\.tsx?$/.test(f))
-    .map((f) => [
-      f.split("\\").join("/"),
-      readFileSync(`${src}${f}`, "utf8")
-        .replace(/\/\*[\s\S]*?\*\//g, "")
-        .replace(/(^|[^:])\/\/.*$/gm, "$1"),
-    ]);
+  return sourceRoots.flatMap(([prefix, dir]) => {
+    const src = fileURLToPath(new URL(dir, repoRoot));
+    return readdirSync(src, { recursive: true, encoding: "utf8" })
+      .filter((f) => /\.tsx?$/.test(f))
+      .map((f): [string, string] => [
+        `${prefix}${f.split("\\").join("/")}`,
+        readFileSync(`${src}${f}`, "utf8")
+          .replace(/\/\*[\s\S]*?\*\//g, "")
+          .replace(/(^|[^:])\/\/.*$/gm, "$1"),
+      ]);
+  });
 }
 
 describe("toolchain", () => {
@@ -37,8 +45,8 @@ describe("toolchain", () => {
   it("the stack names its dependencies and peers at exact versions", () => {
     expect(Object.keys(stackPkg.dependencies).sort()).toEqual([
       "@vercel/functions",
+      "@wwchen/stack-auth",
       "@wwchen/stack-notify",
-      "better-auth",
       "pg",
       "zod",
     ]);
@@ -219,25 +227,15 @@ describe("toolchain", () => {
 
   // `next` has no exports map, so plain Node (the `stack` CLI loading an app's src/lib/auth.ts) resolves `next/headers.js` but not `next/headers`. Bundlers accept both.
   it("package source imports next subpaths by file", () => {
-    const src = fileURLToPath(new URL("packages/stack/src/", repoRoot));
-    const files = readdirSync(src, { recursive: true, encoding: "utf8" }).filter((f) =>
-      /\.tsx?$/.test(f),
-    );
-    for (const file of files) {
-      const bare = readFileSync(`${src}${file}`, "utf8").match(/from "next\/[^"]*(?<!\.js)"/g);
-      expect(bare, file).toBeNull();
+    for (const [file, code] of sourceFiles()) {
+      expect(code.match(/from "next\/[^"]*(?<!\.js)"/g), file).toBeNull();
     }
   });
 
   // The two rules above meet at `next/navigation`. Next's bundler gives server code its own `redirect`/`notFound` only for the bare specifier; `next/navigation.js` is the client module, whose router context does not exist in a route handler, so `next build` of any app whose route imports `@wwchen/stack/auth` fails. Plain Node cannot resolve the bare specifier, so it is imported on call, where only a request (never the CLI) reaches it.
   it("package source imports next/navigation only on call, by its bare name", () => {
-    const src = fileURLToPath(new URL("packages/stack/src/", repoRoot));
-    const files = readdirSync(src, { recursive: true, encoding: "utf8" }).filter((f) =>
-      /\.tsx?$/.test(f),
-    );
     let lazy = 0;
-    for (const file of files) {
-      const text = readFileSync(`${src}${file}`, "utf8");
+    for (const [file, text] of sourceFiles()) {
       expect(text, file).not.toMatch(/["']next\/navigation\.js["']/);
       expect(text, file).not.toMatch(/from ["']next\/navigation["']/);
       lazy += text.match(/\bimport\("next\/navigation"\)/g)?.length ?? 0;

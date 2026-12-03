@@ -1,9 +1,8 @@
+import { countSinkLines, waitForLink } from "@wwchen/stack-notify";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createAuth } from "../src/auth/index.ts";
-import type { AuthProvider } from "../src/auth/types.ts";
 import { resetRateLimits } from "../src/http/rate-limit.ts";
-import { countSinkLines, waitForMagicLink } from "../src/mail/index.ts";
-import { inServerAction, thrownBy } from "../src/testing/next.ts";
+import { createAuth } from "../src/index.ts";
+import type { AuthProvider } from "../src/types.ts";
 import {
   type AuthHarness,
   BASE_URL,
@@ -13,6 +12,7 @@ import {
   startAuth,
 } from "./helpers/auth.ts";
 import { GOOGLE } from "./helpers/google.ts";
+import { inServerAction, thrownBy } from "./helpers/server-action.ts";
 
 /**
  * `createAuth` over the Better Auth provider and a throwaway database, with the sign-in functions run inside a real Next server-action scope (`inServerAction`), as the app's `"use server"` wrappers run them. A recording provider checks what reaches any provider.
@@ -231,7 +231,7 @@ describe("handler", () => {
     await h.provider.users.add("route@example.com");
     const before = countSinkLines(h.sink);
     expect(await h.provider.signIn.magicLink("route@example.com", "/things")).toEqual({ ok: true });
-    const link = await waitForMagicLink(h.sink, before, 2_000);
+    const link = await waitForLink(h.sink, before, 2_000);
 
     const response = await auth().handler(new Request(link));
     expect(response.status).toBe(302);

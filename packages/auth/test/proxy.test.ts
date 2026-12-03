@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { describe, expect, it } from "vitest";
-import { proxyMatcher, sessionProxy } from "../src/auth/proxy.ts";
+import { proxyMatcher, sessionProxy } from "../src/proxy.ts";
 
 const ORIGIN = "http://localhost:3000";
 

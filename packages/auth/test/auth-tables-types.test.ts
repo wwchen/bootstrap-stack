@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { describe, expectTypeOf, it } from "vitest";
-import { authTables } from "../src/auth/better-auth/index.ts";
+import { authTables } from "../src/better-auth/index.ts";
 
 /** Checked by `tsc` (typecheck), not at run time: the user table's name must stay a literal type. */
 describe("authTables types", () => {

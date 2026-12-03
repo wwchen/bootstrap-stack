@@ -1,8 +1,8 @@
+import { createMailer } from "@wwchen/stack-notify";
 import { count } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { betterAuthProvider } from "../src/auth/better-auth/index.ts";
-import { createAuth } from "../src/auth/index.ts";
-import { createMailer } from "../src/mail/index.ts";
+import { betterAuthProvider } from "../src/better-auth/index.ts";
+import { createAuth } from "../src/index.ts";
 import {
   type AuthHarness,
   BASE_URL,
