@@ -18,6 +18,6 @@ export default defineStack({ packages: [infra() /* , the app's other packages */
 | Command | Does |
 |---|---|
 | `stack vercel-build` | Vercel's build command (`vercel.json`'s `"buildCommand": "pnpm exec stack vercel-build"`): runs every composed package's build steps in `stack.config.ts`'s order, the stack's own first, then `next build`. A step that throws fails the build with `[build] <step>: <reason>`, and `next build` never runs |
-| `stack doctor` | a read-only audit of the linked Vercel project (`vercel link`): infra checks the framework preset, then every composed package checks its own variables. Prints the findings, errors first, and exits 1 on an error |
+| `stack doctor` | a read-only audit of the linked Vercel project (`vercel link`): infra checks the framework preset, then every composed package checks its own variables. Prints the findings, errors first, and exits 1 on an error; a check that throws is named with its package (`[doctor] <package>: <check>: <message>`), counted failed, and the other checks still run |
 
 The doctor reads each variable's metadata through `vercel api` (name, type, environments, git branch, the integration's `configurationId` and comment), never a value, and hands only that to the packages' checks.
