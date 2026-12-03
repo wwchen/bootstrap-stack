@@ -119,7 +119,7 @@ export function releaseAgeEdit(text: string | undefined, names: string[]): Works
   const unreadable: WorkspaceEdit = {
     added: [],
     manual: [
-      `${WORKSPACE}'s ${RELEASE_AGE_EXCLUDE} is not a list the upgrade can read; add these to it by hand, or a release of them is held for a day:`,
+      `${WORKSPACE}'s ${RELEASE_AGE_EXCLUDE} is not a list the upgrade can read; add these to it by hand, or the app's release-age hold, where it sets one, holds back a release of them:`,
       ...names.map((name) => `  - ${quoted(name, '"')}`),
     ],
   };

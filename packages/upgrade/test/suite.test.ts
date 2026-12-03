@@ -389,7 +389,7 @@ describe("the suite move: pnpm's release-age hold", () => {
     expect(pnpm).toEqual([]);
     expect(out).toBe(
       [
-        "stack-upgrade: pnpm-workspace.yaml's minimumReleaseAgeExclude is not a list the upgrade can read; add these to it by hand, or a release of them is held for a day:",
+        "stack-upgrade: pnpm-workspace.yaml's minimumReleaseAgeExclude is not a list the upgrade can read; add these to it by hand, or the app's release-age hold, where it sets one, holds back a release of them:",
         '  - "@wwchen/stack"',
         ...exempt.map((name) => `  - "${name}"`),
       ].join("\n"),
