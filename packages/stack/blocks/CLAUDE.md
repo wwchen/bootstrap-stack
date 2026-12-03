@@ -45,7 +45,7 @@ Next.js (App Router) · TypeScript · Tailwind CSS v4 (layout only) · LDS, prod
 6. No new dependency without a reason in the commit message. Check the standard library first.
 7. Never write a CDN- or vendor-specific client-IP header name in app code; the client IP comes from the stack's one helper.
 8. Never write a `"use server"` module in shared code; the app's own `actions.ts` marks wrappers.
-9. Code, comments, docs and tests describe what is, never what was: no "no longer", "used to", "left over from", "moved from", retired names or the story of a change. History lives in git, commit messages and PRs. A rule's reason is stated as a reason, not as an anecdote.
+9. Code, comments, docs and tests describe what is, never what was: no "no longer", "used to", "left over from", "moved from", retired names or the story of a change. History lives in git, commit messages and PRs. A rule's reason is stated as a reason, not as an anecdote. Everything under `docs/superpowers/` is archival: written once, never kept up to date.
 
 ## Design system
 

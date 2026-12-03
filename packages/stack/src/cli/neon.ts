@@ -78,7 +78,7 @@ export function defaultBranch(branches: Branch[]): Branch {
 }
 
 /**
- * What `.env` used to carry for local work: `branch`'s URLs, and the host of production (the default branch; `production` when the caller already has it, else listed).
+ * The variables local work needs: `branch`'s URLs, and the host of production (the default branch; `production` when the caller already has it, else listed).
  */
 export async function branchEnv(
   cli: Cli,
