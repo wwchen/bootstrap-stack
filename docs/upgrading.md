@@ -5,7 +5,7 @@ A stack release (`vX.Y.Z`) moves four things together: the `@wwchen/stack` packa
 1. **Let `copier-update` open the PR.** Weekly (Monday 06:00 UTC), or now from the Actions tab (`workflow_dispatch`, optionally with a `version`), it moves the app to the latest release:
    - sets `@wwchen/stack` in `package.json` to the exact version, with the suite's other packages the app has (`@wwchen/stack-auth`, `@wwchen/stack-infra`, `@wwchen/stack-notify`), and the stack's peers to the exact versions that release names;
    - points `.github/workflows/ci.yml` at `app-ci.yml@vX.Y.Z`;
-   - runs `pnpm install`, then `copier update --vcs-ref vX.Y.Z`, whose tasks run, in order, `pnpm install`, the release's upgrade (`pnpm dlx @wwchen/stack-upgrade@X.Y.Z`, below), `stack db:upgrade` (below) and `stack sync-blocks`, then runs `stack sync-blocks` again;
+   - runs `pnpm install`, then `copier update --vcs-ref vX.Y.Z`, whose tasks run, in order, `pnpm install`, the release's upgrade (`pnpm dlx @wwchen/stack-upgrade@X.Y.Z`, below), `stack db:upgrade` (below) and `stack sync-blocks`; then the workflow runs `stack sync-blocks` again;
    - commits and opens `stack/vX.Y.Z`, listing in its description every line the upgrade left to change by hand (except the 0.10 PR, whose lines are on the workflow run's page: see [the lines it leaves to change by hand](#the-lines-it-leaves-to-change-by-hand)).
 2. **Review and merge it** once CI is green. Read the release notes and the lines the upgrade left for anything to do by hand. Copier changes stack-owned files; scaffold-once files (including `vercel.json`, `src/lib/*.ts`, `src/app/globals.css`, `package.json` beyond the versions above) it never does, and what a release needs changed in them is the upgrade's to edit (below). If Copier could not merge a change it leaves `.rej` files or conflict markers: the PR is opened as a **draft**, the workflow run fails and lists the files. Resolve them on the branch, then mark it ready. A later run never overwrites your commits: while the branch holds any commit it did not make, it leaves the branch alone and says so on the PR (delete the branch to have it rebuilt).
 
@@ -112,7 +112,7 @@ Copier writes the file for a new app and never overwrites it after: `copier upda
 - **The env, onto fragments:** in every file that imports `stackEnvSchema`, `stackProductionRequired`, `stackGroups` or `stackEnv` from `@wwchen/stack/env`, `defineEnv({ schema: { ...stackEnvSchema, …own }, productionRequired: [...stackProductionRequired, …], groups: { ...stackGroups, … } })` becomes `defineEnv({ fragments: [coreEnv, dbEnv, …], schema: { …own }, … })`, and a bare `stackEnv()` the same with no fields of its own. The fragments are `coreEnv` and `dbEnv` always, `connectionsEnv` when any file imports `@wwchen/stack/connections`, and `authEnv` and `notifyEnv` when the app depends on auth and notify; their imports are added.
 - **`apiHandler`, onto a gate:** `apiHandler({ auth: X, admin: Y, …rest }, fn)` becomes `apiHandler({ gate: X.gate({ admin: Y }), …rest }, fn)` in any file, and `X.gate()` without `admin`.
 - **`healthRoute`, onto checks:** `healthRoute({ db: D, migrationsFolder: M, token })` becomes `healthRoute({ token, checks: [databaseCheck(D, { migrationsFolder: M })] })`, with `databaseCheck` imported from `@wwchen/stack/db`.
-- **`vitest.config.ts`,** when the app depends on auth: `stackVitestConfig({ test: { env: { ...authTestEnv, …existing } } })`, with `authTestEnv` (auth's test-only secret) imported from `@wwchen/stack-auth/env`.
+- **`vitest.config.ts`,** when the app depends on auth: `stackVitestConfig({ test: { env: { ...authTestEnv, …existing } } })`, with `authTestEnv` (auth's test-only secret) imported from `@wwchen/stack-auth/env`. In both `vitest.config.ts` and the env's file, the template's comment on the call it rewrites takes this release's text.
 - **`safeNext` and `clientIp`:** their imports and re-exports from `@wwchen/stack-auth` move to `@wwchen/stack/http`; a declaration that names other auth exports too is split in two.
 
 It also moves any import still on a path the suite's packages took (`@wwchen/stack/auth`, `/mail`, …), then formats the files it rewrote with the app's Biome, writes them, and installs, so Copier's next tasks load the new `stack.config.ts`.
@@ -125,13 +125,14 @@ Each line reads `<file>:<line>: <what to change by hand>`. The 0.10 PR's descrip
 - `StackEnv`, which `@wwchen/stack/env` does not export: use the type of the app's env (`typeof env`);
 - `stack.config.ts: … add authCommands(…) to its packages`, when the app depends on auth but `src/lib/auth.ts` is missing or exports no `auth`: without it `stack user:create` and `stack user:role` are missing;
 - a string or mock that names one of the stack's old paths;
+- `reword this comment: …`, for a comment of the app's own wording on the `defineEnv` call or `vitest.config.ts`'s `stackVitestConfig` call that the rewrite makes false (the template's own text of either the upgrade rewrites to this release's);
 - `Biome could not format …; run pnpm lint:fix`, with what Biome said.
 
 **`<file>:<line>: NAME is also defined by <fragment>; keep one`** needs doing before the app runs again. The app's own `schema` defines a variable a fragment defines too, and `defineEnv` throws `NAME is defined twice: by <fragment> and the app's schema` wherever the env loads, so the app fails at startup, and its build and tests fail, until one of the two is removed. Delete the app's field and keep the fragment's, unless the app's rule differs on purpose; then compare the two before choosing.
 
 ### Order on the hand path
 
-Without the `copier-update` workflow, follow the hand path above (`copier update`, or its tasks one at a time in the order it gives). Out of that order, `stack sync-blocks` before the upgrade, the blocks come out short: `stack sync-blocks` writes the blocks of the packages `stack.config.ts` composes, and until the upgrade writes that file the app composes none, so sign-in's and mail's blocks are missing from `AGENTS.md`, `CLAUDE.md`, `.gitignore` and `.env.example`. Run `stack sync-blocks` again after the upgrade and they are written.
+Without the `copier-update` workflow, follow the hand path above (`copier update`, or its tasks one at a time in the order it gives). Run `stack sync-blocks` before the upgrade and the blocks come out short: `stack sync-blocks` writes the blocks of the packages `stack.config.ts` composes, and until the upgrade writes that file the app composes none, so sign-in's and mail's blocks are missing from `AGENTS.md`, `CLAUDE.md`, `.gitignore` and `.env.example`. Run `stack sync-blocks` again after the upgrade and they are written.
 
 ### pnpm's release-age hold
 
