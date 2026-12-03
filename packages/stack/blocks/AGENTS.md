@@ -16,9 +16,6 @@
 | Storybook | `pnpm storybook` (http://localhost:6006) · every story built, as CI does: `pnpm storybook:build` |
 | Migrate | `pnpm db:migrate` (your dev branch) |
 | Rebuild the `seed` branch (fake data; every dev and preview branch is cut from it) | `pnpm exec stack neon seed` |
-| Add a user | `stack user:create <email> [--admin]` (on your dev branch; production: the runbook's "First admin") |
-| Sign in on a preview | `stack user:create <your email> --admin --preview` (your own email only; `stack neon reset-preview` drops it) |
-| Change a user's role | `stack user:role <email> <admin\|user>` |
 | Check the Vercel project's setup | `stack doctor` (read-only; exits 1 on an error) |
 | Refresh the stack blocks in this file | `stack sync-blocks` (`--check` in CI) |
 
@@ -32,7 +29,6 @@
 4. Server components by default. `"use client"` only for state, effects or event handlers, on the smallest leaf, never on a layout.
 5. Validate at the edge: parse every route handler's input with zod before any logic.
 6. Authorization is server-side on every request. Another user's row answers 404, never 403.
-7. Everyone signs in by email; sign-in never creates a user.
 
 ## Next.js notes
 
@@ -54,16 +50,13 @@ The design system is LDS (Lew Design System), product theme: `@lew-ds/lds`, `@le
 - Postgres on Neon, with Drizzle. Local dev runs on your own Neon branch cut from `seed`, never from production; previews get their own branch, also from `seed`. Other people's data stays out of dev and previews.
 - Local tooling refuses the production database unless you opt in deliberately.
 - Tests run on PGlite (one connection only) and, in CI, a real Postgres.
-- Every user has an email: required, unique, lower-cased and trimmed.
 - Schema changes go through `pnpm db:generate <name>` and a reviewed migration, never through the Neon console or a database MCP server.
 
 ## Security
 
 1. `CRON_SECRET` can only trigger scheduled jobs; admin and data access never accept it.
 2. Never render free text from a URL; redirects carry short codes.
-3. Sign-in links are single-use and expire. OAuth `state` is signed and bound to the browser that started the flow.
-4. Sessions are HttpOnly, Secure (when https), SameSite=Lax. Mutations require JSON and a same-origin request.
-5. Magic links are anti-enumeration, with hashed tokens.
-6. Connected-account tokens are encrypted at rest; Better Auth never stores third-party API tokens.
-7. Previews get their own secrets and no production third-party keys.
-8. Never write a deployment's domain in the repo. Name variables (`APP_URL`, `EMAIL_FROM`), never a host.
+3. Mutations require JSON and a same-origin request.
+4. Connected-account tokens are encrypted at rest.
+5. Previews get their own secrets and no production third-party keys.
+6. Never write a deployment's domain in the repo. Name variables (`APP_URL`, `NEON_PROJECT_ID`), never a host.

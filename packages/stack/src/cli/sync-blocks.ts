@@ -1,22 +1,38 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { Command, StackPackage } from "../stack/contracts.ts";
 import { CliError } from "./context.ts";
 
-type Style = { begin: string; end: string };
-const MARKDOWN: Style = { begin: "<!-- BEGIN:stack -->", end: "<!-- END:stack -->" };
-const HASH: Style = { begin: "# BEGIN:stack", end: "# END:stack" };
+type Target = NonNullable<StackPackage["blocks"]>[number]["file"];
+type Style = { begin(name: string): string; end(name: string): string; marker: RegExp };
 
-/** Each target file, the block file it takes its contents from, and its marker style. */
-const TARGETS: { file: string; block: string; style: Style }[] = [
-  { file: "AGENTS.md", block: "AGENTS.md", style: MARKDOWN },
-  { file: "CLAUDE.md", block: "CLAUDE.md", style: MARKDOWN },
-  { file: ".gitignore", block: "gitignore", style: HASH },
-  { file: ".env.example", block: "env.example", style: HASH },
+const MARKDOWN: Style = {
+  begin: (name) => `<!-- BEGIN:${name} -->`,
+  end: (name) => `<!-- END:${name} -->`,
+  marker: /^<!-- (BEGIN|END):(\S+) -->$/,
+};
+const HASH: Style = {
+  begin: (name) => `# BEGIN:${name}`,
+  end: (name) => `# END:${name}`,
+  marker: /^# (BEGIN|END):(\S+)$/,
+};
+
+/** The files `sync-blocks` manages, in the order it reports them, and each one's marker style. */
+const TARGETS: { file: Target; style: Style }[] = [
+  { file: "AGENTS.md", style: MARKDOWN },
+  { file: "CLAUDE.md", style: MARKDOWN },
+  { file: ".gitignore", style: HASH },
+  { file: ".env.example", style: HASH },
 ];
 
-/** `blocks/` sits beside `src/` and `dist/`, so one relative path serves both and an installed package. */
-const BLOCKS_DIR = fileURLToPath(new URL("../../blocks/", import.meta.url));
+/** The built-in package's name. */
+const BUILTIN = "stack";
+
+/**
+ * Whether a marker name is a package's: the built-in one, or a scoped npm name. Every package that writes blocks has one of these names, so a block left by a package the app no longer composes is still recognised, while another tool's marked block (Next's `nextjs-agent-rules`) is never the stack's to touch.
+ */
+const isPackageName = (name: string) => name === BUILTIN || /^@[^/\s]+\/[^/\s]+$/.test(name);
 
 type Line = { start: number; end: number; text: string };
 
@@ -33,82 +49,186 @@ function linesOf(source: string): Line[] {
   return lines;
 }
 
+/** A package's marked block in a file: the line indexes of its markers. */
+type Found = { name: string; begin: number; end: number };
+
 /**
- * Replaces the text between the markers, or appends a marked block when there are none. Anything ambiguous (a marker without its partner, reversed or repeated markers) throws: guessing which text the stack owns could delete the app's own.
+ * Every package block in the file, in file order. Anything ambiguous (a marker with stray whitespace, a marker without its partner, reversed, repeated or overlapping blocks) throws: guessing which text a package owns could delete the app's own.
  */
-function apply(file: string, source: string, body: string[], style: Style): string {
-  const eol = source.includes("\r\n") ? "\r\n" : "\n";
-  const block = body.map((line) => line + eol).join("");
-  const lines = linesOf(source);
-  const near = lines.find(
-    (l) =>
-      (l.text.trim() === style.begin && l.text !== style.begin) ||
-      (l.text.trim() === style.end && l.text !== style.end),
-  );
-  if (near) {
-    throw new CliError(
-      `${file}: marker "${near.text.trim()}" has leading or trailing whitespace. Fix the markers by hand; nothing was changed.`,
-    );
-  }
-  const begins = lines.filter((l) => l.text === style.begin);
-  const ends = lines.filter((l) => l.text === style.end);
+function findBlocks(file: string, lines: Line[], style: Style): Found[] {
+  const fix = "Fix the markers by hand; nothing was changed.";
+  const marks: { kind: string; name: string; index: number }[] = [];
+  lines.forEach((line, index) => {
+    const exact = style.marker.exec(line.text);
+    const match = exact ?? style.marker.exec(line.text.trim());
+    if (!match?.[1] || !match[2] || !isPackageName(match[2])) return;
+    if (!exact) {
+      throw new CliError(
+        `${file}: marker "${line.text.trim()}" has leading or trailing whitespace. ${fix}`,
+      );
+    }
+    marks.push({ kind: match[1], name: match[2], index });
+  });
 
-  if (begins.length === 0 && ends.length === 0) {
-    const lead = source === "" ? "" : source.endsWith("\n") ? eol : eol + eol;
-    return `${source}${lead}${style.begin}${eol}${block}${style.end}${eol}`;
+  const blocks: Found[] = [];
+  for (const name of new Set(marks.map((m) => m.name))) {
+    const begins = marks.filter((m) => m.name === name && m.kind === "BEGIN");
+    const ends = marks.filter((m) => m.name === name && m.kind === "END");
+    const [begin] = begins;
+    const [end] = ends;
+    if (begins.length !== 1 || ends.length !== 1 || !begin || !end) {
+      throw new CliError(
+        `${file}: expected exactly one "${style.begin(name)}" and one "${style.end(name)}", found ${begins.length} and ${ends.length}. ${fix}`,
+      );
+    }
+    if (end.index < begin.index) {
+      throw new CliError(
+        `${file}: "${style.end(name)}" comes before "${style.begin(name)}". ${fix}`,
+      );
+    }
+    blocks.push({ name, begin: begin.index, end: end.index });
   }
-  const [begin] = begins;
-  const [end] = ends;
-  if (begins.length !== 1 || ends.length !== 1 || !begin || !end) {
-    throw new CliError(
-      `${file}: expected exactly one "${style.begin}" and one "${style.end}", found ${begins.length} and ${ends.length}. Fix the markers by hand; nothing was changed.`,
-    );
-  }
-  if (end.start < begin.start) {
-    throw new CliError(
-      `${file}: "${style.end}" comes before "${style.begin}". Fix the markers by hand; nothing was changed.`,
-    );
-  }
-  return source.slice(0, begin.end) + block + source.slice(end.start);
-}
-
-/** The block's inner lines, without trailing blank lines. */
-function readBody(name: string): string[] {
-  return readFileSync(join(BLOCKS_DIR, name), "utf8").replace(/\s+$/, "").split(/\r?\n/);
+  blocks.sort((a, b) => a.begin - b.begin);
+  blocks.forEach((block, i) => {
+    const previous = blocks[i - 1];
+    if (previous && block.begin < previous.end) {
+      throw new CliError(
+        `${file}: the blocks of ${previous.name} and ${block.name} overlap. ${fix}`,
+      );
+    }
+  });
+  return blocks;
 }
 
 /**
- * Brings the stack-owned blocks in AGENTS.md, CLAUDE.md, .gitignore and .env.example up to date and returns the files that were (or, with `check`, would be) changed. Every file is checked before any is written, so a malformed one leaves all of them untouched.
+ * Brings `source`'s package blocks in line with `wanted` (each package's name and block lines, in config order): a present block's text is replaced, a block for a package not in `wanted` is removed with the blank line before it, and a missing one is appended after the last block (or at the end of the file), so text outside every block is kept byte for byte.
+ */
+function apply(
+  file: string,
+  source: string,
+  wanted: { name: string; body: string[] }[],
+  style: Style,
+): string {
+  const eol = source.includes("\r\n") ? "\r\n" : "\n";
+  const lines = linesOf(source);
+  const found = findBlocks(file, lines, style);
+  const bodies = new Map(wanted.map(({ name, body }) => [name, body]));
+  const marked = (name: string, body: string[]) =>
+    [style.begin(name), ...body, style.end(name)].map((line) => line + eol).join("");
+
+  // Each edit replaces `source.slice(start, end)` with `text`; none overlap.
+  const edits: { start: number; end: number; text: string }[] = [];
+  let last: Line | undefined;
+  for (const block of found) {
+    const begin = lines[block.begin] as Line;
+    const end = lines[block.end] as Line;
+    const body = bodies.get(block.name);
+    if (body) {
+      edits.push({ start: begin.end, end: end.start, text: body.map((l) => l + eol).join("") });
+      last = end;
+    } else {
+      const before = lines[block.begin - 1];
+      const blank = before !== undefined && before.text === "";
+      edits.push({ start: blank ? before.start : begin.start, end: end.end, text: "" });
+    }
+  }
+
+  const present = new Set(found.map((b) => b.name));
+  const added = wanted
+    .filter(({ name }) => !present.has(name))
+    .map(({ name, body }) => marked(name, body))
+    .join(eol);
+  if (added && last) {
+    const lead = source.slice(last.start, last.end).endsWith("\n") ? "" : eol;
+    edits.push({ start: last.end, end: last.end, text: `${lead}${eol}${added}` });
+  }
+
+  // Forward, with an insertion before a removal that starts where it does.
+  edits.sort((a, b) => a.start - b.start || a.end - b.end);
+  let out = "";
+  let cursor = 0;
+  for (const edit of edits) {
+    out += source.slice(cursor, edit.start) + edit.text;
+    cursor = edit.end;
+  }
+  out += source.slice(cursor);
+  if (!added || last) return out;
+  const lead = out === "" ? "" : out.endsWith("\n") ? eol : eol + eol;
+  return `${out}${lead}${added}`;
+}
+
+/** A block's lines, without trailing blank lines. */
+function readBody(pkg: string, source: URL): string[] {
+  let text: string;
+  try {
+    text = readFileSync(fileURLToPath(source), "utf8");
+  } catch (error) {
+    throw new CliError(
+      `${pkg}: its block ${source.href} cannot be read (${error instanceof Error ? error.message : String(error)}). Reinstall the package; nothing was changed.`,
+    );
+  }
+  return text.replace(/\s+$/, "").split(/\r?\n/);
+}
+
+/** Each managed file's blocks, package by package in config order. */
+function wantedBlocks(packages: readonly StackPackage[]) {
+  const wanted = new Map<Target, { name: string; body: string[] }[]>(
+    TARGETS.map(({ file }) => [file, []]),
+  );
+  for (const pkg of packages) {
+    if (!pkg.blocks?.length) continue;
+    if (!isPackageName(pkg.name)) {
+      throw new CliError(
+        `${pkg.name}: a package that writes blocks needs a scoped name (@scope/name), so its block can be found once the app stops composing it. Nothing was changed.`,
+      );
+    }
+    for (const { file, source } of pkg.blocks) {
+      const list = wanted.get(file);
+      if (!list) {
+        throw new CliError(
+          `${pkg.name}: sync-blocks writes no block into ${file}; it manages ${TARGETS.map((t) => t.file).join(", ")}. Nothing was changed.`,
+        );
+      }
+      if (list.some((b) => b.name === pkg.name)) {
+        throw new CliError(`${pkg.name}: gives two blocks for ${file}. Nothing was changed.`);
+      }
+      list.push({ name: pkg.name, body: readBody(pkg.name, source) });
+    }
+  }
+  return wanted;
+}
+
+/**
+ * Brings every composed package's marked blocks in AGENTS.md, CLAUDE.md, .gitignore and .env.example up to date, removes the blocks of packages the app no longer composes, and returns the files that were (or, with `check`, would be) changed. Every file is checked before any is written, so a malformed one leaves all of them untouched.
  */
 export async function syncBlocks(
   cwd: string,
+  packages: readonly StackPackage[],
   opts: { check?: boolean } = {},
 ): Promise<{ changed: string[] }> {
+  const wanted = wantedBlocks(packages);
   const writes: { path: string; file: string; text: string }[] = [];
-  for (const { file, block, style } of TARGETS) {
+  for (const { file, style } of TARGETS) {
     const path = join(cwd, file);
     const before = existsSync(path) ? readFileSync(path, "utf8") : "";
-    const after = apply(file, before, readBody(block), style);
+    const after = apply(file, before, wanted.get(file) ?? [], style);
     if (after !== before) writes.push({ path, file, text: after });
   }
   if (!opts.check) for (const w of writes) writeFileSync(w.path, w.text);
   return { changed: writes.map((w) => w.file) };
 }
 
-/** `stack sync-blocks [--check]`: exits 1 when `--check` finds a stale file. */
-export async function syncBlocksCommand(
-  cli: { cwd: string; log(m: string): void; error(m: string): void },
-  args: string[],
-): Promise<number> {
+/** `stack sync-blocks [--check]`: writes each composed package's blocks; exits 1 when `--check` finds a stale file. */
+export const syncBlocksCommand: Command = async (ctx, args) => {
   const unknown = args.filter((a) => a !== "--check");
   if (unknown.length > 0) throw new CliError(`sync-blocks: unknown argument ${unknown[0]}`);
   const check = args.includes("--check");
-  const { changed } = await syncBlocks(cli.cwd, { check });
+  const { changed } = await syncBlocks(ctx.cwd, ctx.packages, { check });
   if (check && changed.length > 0) {
-    cli.error(`stale stack blocks: ${changed.join(", ")}. Run \`stack sync-blocks\`.`);
+    ctx.error(`stale stack blocks: ${changed.join(", ")}. Run \`stack sync-blocks\`.`);
     return 1;
   }
-  for (const file of changed) cli.log(`updated ${file}`);
-  if (changed.length === 0) cli.log("stack blocks are up to date");
+  for (const file of changed) ctx.log(`updated ${file}`);
+  if (changed.length === 0) ctx.log("stack blocks are up to date");
   return 0;
-}
+};

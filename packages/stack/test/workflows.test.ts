@@ -153,6 +153,37 @@ describe("workflows", () => {
     expect(gate).toMatch(/needs:\s*\[[^\]]*\bpostgres\b[^\]]*\]/);
   });
 
+  // The example's stack.config.ts imports the workspace's packages: its blocks can be written only once they are built and the example is linked.
+  it("this repository's CI and `pnpm example` build, render, install, then write the example's blocks", () => {
+    const order = [
+      'pnpm --filter "./packages/**" build',
+      "node scripts/render-example.mjs",
+      "pnpm install",
+      "pnpm --dir examples/basic exec stack sync-blocks",
+    ];
+    const example = JSON.parse(read("package.json")).scripts.example as string;
+    expect(example.split(" && ")).toEqual(order);
+
+    const text = read(".github/workflows/ci.yml");
+    const jobs = {
+      check: text.slice(text.indexOf("\n  check:"), text.indexOf("\n  postgres:")),
+      postgres: text.slice(text.indexOf("\n  postgres:"), text.indexOf("\n  actionlint:")),
+    };
+    for (const [name, job] of Object.entries(jobs)) {
+      const runs = [...job.matchAll(/^ {6}- run: (.+)$/gm)].map((m) => m[1]);
+      const at = runs.indexOf(order[0]);
+      expect(runs.slice(at, at + 4), name).toEqual([
+        order[0],
+        order[1],
+        "pnpm install --frozen-lockfile",
+        order[3],
+      ]);
+      const next = name === "check" ? "pnpm lint" : "pnpm test";
+      expect(runs.indexOf(next), name).toBeGreaterThan(at + 3);
+    }
+    expect(text).not.toContain("--no-blocks");
+  });
+
   it("the template's renovate.json leaves the stack, its peers and stack-owned workflows alone", () => {
     const renovate = JSON.parse(read("template/renovate.json"));
     expect(renovate.customManagers ?? []).toEqual([]);

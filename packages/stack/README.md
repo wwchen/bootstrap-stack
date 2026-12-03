@@ -60,7 +60,7 @@ The callback lands on `next` with `?connection=<provider>&result=<code>`, where 
 | `stack doctor` | read-only audit of the linked Vercel project (framework, Neon integration, shared secrets, database variables); exits 1 on an error |
 | `stack user:create <email> [--admin] [--preview]` | adds a user through the app's `src/lib/auth.ts`; `--preview` adds your own email to the shared `preview` branch so you can sign in on a preview (`docs/runbook.md`, "Signing in on a preview") |
 | `stack user:role <email> <admin\|user> [--preview]` | changes a user's role through the app's `src/lib/auth.ts`; never leaves the app without an admin |
-| `stack sync-blocks [--check]` | refreshes the stack blocks in `AGENTS.md`, `CLAUDE.md`, `.gitignore`, `.env.example` |
+| `stack sync-blocks [--check]` | writes each composed package's marked block (`stack` first, then `stack.config.ts`'s order) in `AGENTS.md`, `CLAUDE.md`, `.gitignore`, `.env.example`, and removes the block of a package the app no longer composes; `--check` exits 1 when any block is missing, stale or orphaned |
 | `stack migrate-suite [--expect <version>]` | moves the app onto `@wwchen/stack-auth` and `@wwchen/stack-notify`: adds them to `package.json` and the suite's packages to `pnpm-workspace.yaml`'s `minimumReleaseAgeExclude` (where the app has that list, or sets `minimumReleaseAge`), rewrites import and export specifiers of the old paths (and `vi.mock`-style module names), sorts the imports it touched with the app's Biome; changes nothing on an app already moved. `--expect` refuses unless the installed stack is that version |
 
 `NEON_PROJECT_ID` comes from the environment; nothing in the package names a project or domain.

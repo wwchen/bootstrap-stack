@@ -93,7 +93,7 @@ const copier = ((): [string, string[]] | undefined => {
   return undefined;
 })();
 
-describe("copier update and the app's drizzle/", () => {
+describe("copier update and the app's own drizzle/ and stack.config.ts", () => {
   const dirs: string[] = [];
   afterEach(() => {
     for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
@@ -127,8 +127,8 @@ describe("copier update and the app's drizzle/", () => {
       .sort()
       .map((path) => [relative(dir, path), readFileSync(path, "utf8")]);
 
-  // `drizzle/` is the app's own migration history: a new template migration written into it would be an orphan beside the app's own, and `stack db:upgrade` generates a stack table's change there instead.
-  it.skipIf(!copier)("never writes into it on update; a new app gets the template's", () => {
+  // `drizzle/` is the app's own migration history: a new template migration written into it would be an orphan beside the app's own, and `stack db:upgrade` generates a stack table's change there instead. `stack.config.ts` is the app's own composition of packages.
+  it.skipIf(!copier)("never writes into them on update; a new app gets the template's", () => {
     const template = mkdtempSync(join(tmpdir(), "copier-template-"));
     const apps = mkdtempSync(join(tmpdir(), "copier-apps-"));
     dirs.push(template, apps);
@@ -142,6 +142,9 @@ describe("copier update and the app's drizzle/", () => {
     runCopier(apps, ["copy", "--vcs-ref", "v0.0.1", ...data, template, app]);
     const before = files(join(app, "drizzle"));
     expect(before.map(([file]) => file)).toContain("meta/_journal.json");
+    expect(readFileSync(join(app, "stack.config.ts"), "utf8")).toContain("defineStack(");
+    const composition = "// this app's own composition\n";
+    writeFileSync(join(app, "stack.config.ts"), composition);
     sh(app, "git", ["init", "-q", "-b", "main"]);
     commit(app);
 
@@ -151,14 +154,19 @@ describe("copier update and the app's drizzle/", () => {
     writeFileSync(join(next, "drizzle/meta/9999_snapshot.json"), "{}\n");
     writeFileSync(join(next, "drizzle/meta/_journal.json"), "{}\n");
     writeFileSync(join(next, "src/added.ts"), "export {};\n");
+    writeFileSync(join(next, "stack.config.ts"), "// the template's next composition\n");
     commit(template, "v0.0.2");
 
     runCopier(app, ["update", "--vcs-ref", "v0.0.2"]);
     expect(existsSync(join(app, "src/added.ts"))).toBe(true);
     expect(files(join(app, "drizzle"))).toEqual(before);
+    expect(readFileSync(join(app, "stack.config.ts"), "utf8")).toBe(composition);
 
     const fresh = join(apps, "fresh");
     runCopier(apps, ["copy", "--vcs-ref", "v0.0.2", ...data, template, fresh]);
     expect(existsSync(join(fresh, "drizzle/9999_next.sql"))).toBe(true);
+    expect(readFileSync(join(fresh, "stack.config.ts"), "utf8")).toBe(
+      "// the template's next composition\n",
+    );
   });
 });

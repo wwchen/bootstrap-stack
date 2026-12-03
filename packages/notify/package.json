@@ -13,12 +13,17 @@
     "node": "24.x"
   },
   "files": [
-    "dist"
+    "dist",
+    "blocks"
   ],
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./stack": {
+      "types": "./dist/stack.d.ts",
+      "default": "./dist/stack.js"
     }
   },
   "scripts": {

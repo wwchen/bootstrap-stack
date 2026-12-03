@@ -35,10 +35,11 @@ jobs:
       # uv runs Copier: to render the example, and for the tests that render the template.
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
-      # The example is the template rendered now, never a committed copy. The second frozen install links it, and fails when the template's package.json and the lockfile disagree.
-      - run: pnpm --filter @wwchen/stack... build
+      # The example is the template rendered now, never a committed copy. The second frozen install links it, and fails when the template's package.json and the lockfile disagree. Its stack.config.ts imports the packages, so sync-blocks runs once they are built and linked.
+      - run: pnpm --filter "./packages/**" build
       - run: node scripts/render-example.mjs
       - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir examples/basic exec stack sync-blocks
 
       - run: pnpm lint
 
@@ -82,10 +83,11 @@ jobs:
 
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
-      # The example's tests run the built package and its CLI.
-      - run: pnpm --filter @wwchen/stack... build
+      # The example's tests run the built packages and the CLI.
+      - run: pnpm --filter "./packages/**" build
       - run: node scripts/render-example.mjs
       - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir examples/basic exec stack sync-blocks
 
       - run: pnpm test
 
@@ -102,7 +104,7 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
       # The template's workflows are Jinja: they are linted as rendered.
-      - run: node scripts/render-example.mjs --no-blocks
+      - run: node scripts/render-example.mjs
       - run: ./actionlint -color .github/workflows/*.yml examples/basic/.github/workflows/*.yml
 
   ci-passed:

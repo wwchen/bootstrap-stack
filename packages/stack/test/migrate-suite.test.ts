@@ -645,6 +645,8 @@ describe("stack migrate-suite: a new app", () => {
       recursive: true,
       filter: (path) => !/(^|\/)(node_modules|\.next)$/.test(relative(example, path)),
     });
+    // The host loads the example's stack.config.ts, which imports the packages it composes.
+    symlinkSync(join(example, "node_modules"), join(root, "node_modules"));
     execFileSync("git", ["init", "-q"], { cwd: root });
     execFileSync("git", ["add", "-A"], { cwd: root });
     const before = snapshot(root);

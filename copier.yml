@@ -4,11 +4,11 @@
 #
 # Every templated file is in exactly one of three classes:
 # - stack-owned: rewritten on update; apps do not edit them (everything not listed below);
-# - marked blocks: AGENTS.md, CLAUDE.md, .gitignore, .env.example are scaffolded once and only the block between the `stack` markers is refreshed, by `stack sync-blocks` (a task below);
+# - marked blocks: AGENTS.md, CLAUDE.md, .gitignore, .env.example are scaffolded once and only the marked blocks, one per composed package, are refreshed, by `stack sync-blocks` (a task below);
 # - scaffold once: written for a new app and never touched again (`_skip_if_exists`).
 
 _min_copier_version: "9.19.1"
-# Copier's own excludes, plus on update: the example component and its story, which are for a new app (an existing app may not have Storybook's packages yet); and `drizzle/`, the app's own migration history, which an update never writes into (`stack db:upgrade` generates a stack table's change there instead).
+# Copier's own excludes, plus on update: the example component and its story, which are for a new app (an existing app may not have Storybook's packages yet); `stack.config.ts`, the app's own composition of packages; and `drizzle/`, the app's own migration history, which an update never writes into (`stack db:upgrade` generates a stack table's change there instead).
 _exclude:
   - copier.yaml
   - copier.yml
@@ -20,6 +20,7 @@ _exclude:
   - .svn
   - "{% if _copier_operation == 'update' %}src/components/welcome.tsx{% endif %}"
   - "{% if _copier_operation == 'update' %}src/components/welcome.stories.tsx{% endif %}"
+  - "{% if _copier_operation == 'update' %}stack.config.ts{% endif %}"
   - "{% if _copier_operation == 'update' %}drizzle{% endif %}"
   - "{% if _copier_operation == 'update' %}drizzle/**{% endif %}"
 _subdirectory: template
@@ -41,6 +42,8 @@ _skip_if_exists:
   - drizzle.config.ts
   - postcss.config.mjs
   - next.config.app.ts
+  # The app's packages, one line each: an app composes its own.
+  - stack.config.ts
   # The app's: its crons are the app's own schedules (src/jobs.ts). Keep the stack's installCommand and buildCommand (`pnpm exec stack vercel-build`, which migrates before building) as scaffolded.
   - vercel.json
   - .claude/launch.json

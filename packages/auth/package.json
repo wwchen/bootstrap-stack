@@ -13,7 +13,8 @@
     "node": "24.x"
   },
   "files": [
-    "dist"
+    "dist",
+    "blocks"
   ],
   "exports": {
     ".": {
@@ -31,6 +32,10 @@
     "./proxy": {
       "types": "./dist/proxy.d.ts",
       "default": "./dist/proxy.js"
+    },
+    "./stack": {
+      "types": "./dist/stack.d.ts",
+      "default": "./dist/stack.js"
     }
   },
   "scripts": {

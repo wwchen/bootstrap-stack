@@ -21,8 +21,8 @@ function packedPaths(packageDir: string): string[] {
 // Each published package carries the same guarantees.
 const packages = [
   { dir: "packages/stack", extra: ["configs/", "blocks/"], bin: true },
-  { dir: "packages/notify", extra: [], bin: false },
-  { dir: "packages/auth", extra: [], bin: false },
+  { dir: "packages/notify", extra: ["blocks/"], bin: false },
+  { dir: "packages/auth", extra: ["blocks/"], bin: false },
 ];
 
 describe.each(packages)("published tarball: $dir", ({ dir, extra, bin }) => {
