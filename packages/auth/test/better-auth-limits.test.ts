@@ -119,6 +119,29 @@ describe("databaseRateLimitStore", () => {
     await store.hit(freshBucket(), 5, HOUR);
     expect(await exists("expired-second")).toBe(true);
   });
+
+  it("answers a counted hit even when the sweep fails, and logs the sweep", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const db = h.database.db;
+      // The upsert reaches the database; the sweep's DELETE fails as a dropped connection would.
+      const failingSweep = new Proxy(db, {
+        get: (target, prop, receiver) =>
+          prop === "delete"
+            ? () => ({ where: () => Promise.reject(new Error("Connection terminated")) })
+            : Reflect.get(target, prop, receiver),
+      });
+      const store = databaseRateLimitStore(failingSweep, rateLimit, SECRET);
+      const bucket = freshBucket();
+
+      expect(await store.hit(bucket, 5, HOUR)).toEqual({ allowed: true, retryAfterSeconds: 0 });
+      expect(await countOf(bucket)).toBe(1);
+      expect(error).toHaveBeenCalledTimes(1);
+      expect(String(error.mock.calls[0]?.[0])).toContain("rate_limit sweep failed");
+    } finally {
+      error.mockRestore();
+    }
+  });
 });
 
 describe("betterAuthProvider's limiter", () => {
