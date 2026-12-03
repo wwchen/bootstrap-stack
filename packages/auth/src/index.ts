@@ -1,5 +1,6 @@
 import { headers as requestHeaders } from "next/headers.js";
-import { rateLimit } from "./http/rate-limit.ts";
+import { clientIp } from "./http/client-ip.ts";
+import { memoryRateLimitStore, rateLimitedResponse } from "./limits.ts";
 import { safeNext } from "./safe-next.ts";
 import type { AuthProvider, AuthResult, Session } from "./types.ts";
 
@@ -51,6 +52,9 @@ const SIGN_IN_PATH = "/sign-in";
  */
 const navigation = () => import("next/navigation");
 
+/** The window of every sign-in budget. */
+const HOUR_MS = 60 * 60 * 1000;
+
 /**
  * The bucket the sign-in functions spend, under the path of the route that does the same thing, so a raw POST to that route and the server action share one budget: neither is a way around the other.
  */
@@ -67,15 +71,22 @@ const NOT_SERVED: ReadonlySet<string> = new Set([
 
 export function createAuth(opts: CreateAuthOptions): StackAuth {
   const { provider } = opts;
-  const budget = {
-    limit: opts.rateLimitPerHour ?? 10,
-    trustedProxyHops: opts.trustedProxyHops ?? 0,
-  };
+  const limit = opts.rateLimitPerHour ?? 10;
+  const trustedProxyHops = opts.trustedProxyHops ?? 0;
+  const limiter = provider.limiter ?? memoryRateLimitStore();
+
+  /** One request against `path`'s budget for this caller: a 429 when none is left, else null. */
+  async function spendBudget(path: string, headers: Headers): Promise<Response | null> {
+    if (!Number.isFinite(limit)) return null;
+    const caller = clientIp(headers, trustedProxyHops) ?? "unknown";
+    const { allowed, retryAfterSeconds } = await limiter.hit(`${caller}:${path}`, limit, HOUR_MS);
+    return allowed ? null : rateLimitedResponse(retryAfterSeconds);
+  }
 
   /** Spends one sign-in request from this caller's budget; true when there was none left. */
   async function budgetSpent(): Promise<boolean> {
     const headers = await requestHeaders();
-    return rateLimit({ path: SIGN_IN_BUDGET_PATH, headers, ...budget }) !== null;
+    return (await spendBudget(SIGN_IN_BUDGET_PATH, headers)) !== null;
   }
 
   async function getSession(headers?: Headers): Promise<Session | null> {
@@ -134,7 +145,7 @@ export function createAuth(opts: CreateAuthOptions): StackAuth {
         );
       }
       // Every route, per path: asking for links is limited apart from following them.
-      return rateLimit({ path, headers: req.headers, ...budget }) ?? provider.handler(req);
+      return (await spendBudget(path, req.headers)) ?? provider.handler(req);
     },
 
     users: provider.users,
@@ -160,6 +171,7 @@ function routePath(req: Request): string {
 
 export { clientIp } from "./http/client-ip.ts";
 export { type RateLimitInput, rateLimit } from "./http/rate-limit.ts";
+export { memoryRateLimitStore, type RateLimitStore, rateLimitedResponse } from "./limits.ts";
 export { safeNext } from "./safe-next.ts";
 export type {
   AppUser,

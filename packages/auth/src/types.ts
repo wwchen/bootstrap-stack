@@ -1,3 +1,4 @@
+import type { RateLimitStore } from "./limits.ts";
 /**
  * The provider-agnostic auth types. An app only ever sees these: whichever provider runs sign-in, a session's user is an `app_user` row, and a sign-in answers with a short, normalised code.
  */
@@ -20,6 +21,8 @@ export type AuthErrorCode = "invalid_email" | "rate_limited" | "unavailable";
 export type AuthResult = { ok: true; redirect?: string } | { ok: false; code: AuthErrorCode };
 
 export interface AuthProvider {
+  /** Where sign-in budgets are counted; `createAuth` falls back to an in-process store when unset. */
+  limiter?: RateLimitStore;
   /** Serves the provider's routes: `app/api/auth/[...all]/route.ts`. */
   handler(req: Request): Promise<Response>;
   /** The session the request's cookies carry, or null. `Session.user` is an `app_user` row. */

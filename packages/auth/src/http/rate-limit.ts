@@ -1,3 +1,10 @@
+import {
+  type Bucket,
+  RATE_LIMIT_SWEEP_AT,
+  RATE_LIMIT_SWEEP_INTERVAL_MS,
+  rateLimitedResponse,
+  spend,
+} from "../limits.ts";
 import { clientIp } from "./client-ip.ts";
 
 /**
@@ -8,8 +15,6 @@ import { clientIp } from "./client-ip.ts";
 
 const WINDOW_MS = 60 * 60 * 1000;
 
-type Bucket = { count: number; resetAt: number };
-
 /**
  * Created lazily, so a process that never limits never allocates it.
  *
@@ -17,15 +22,7 @@ type Bucket = { count: number; resetAt: number };
  */
 let buckets: Map<string, Bucket> | null = null;
 
-/**
- * Past this many buckets, a new one first sweeps out every expired bucket. A caller can invent paths (every `/api/auth/<anything>` is counted), so the store must not only grow; a live bucket is never swept, so sweeping cannot hand anyone a fresh budget.
- */
-export const RATE_LIMIT_SWEEP_AT = 10_000;
-
-/**
- * A sweep walks the whole store, and past the cap with every bucket live it frees nothing, so the next request would walk it again: at most one sweep per interval keeps that off every request.
- */
-export const RATE_LIMIT_SWEEP_INTERVAL_MS = 60 * 1000;
+export { RATE_LIMIT_SWEEP_AT, RATE_LIMIT_SWEEP_INTERVAL_MS };
 
 let lastSweep = Number.NEGATIVE_INFINITY;
 
@@ -69,27 +66,12 @@ export function rateLimit(input: RateLimitInput): Response | null {
   const now = input.now ?? Date.now();
 
   buckets ??= new Map<string, Bucket>();
+  const store = buckets;
 
   /**
    * **One bucket per caller PER PATH, not per caller for the whole auth surface.** Following a magic link is a GET under the same prefix as asking for one; a shared bucket would let requesting ten links and clicking them lock the caller out for an hour.
    */
   const key = `${caller}:${input.path}`;
-  const bucket = buckets.get(key);
-
-  if (bucket === undefined || now >= bucket.resetAt) {
-    if (bucket === undefined && buckets.size >= RATE_LIMIT_SWEEP_AT) sweepExpired(buckets, now);
-    buckets.set(key, { count: 1, resetAt: now + WINDOW_MS });
-    return null;
-  }
-
-  if (bucket.count < input.limit) {
-    bucket.count += 1;
-    return null;
-  }
-
-  const retryAfterSeconds = Math.max(Math.ceil((bucket.resetAt - now) / 1000), 1);
-  return Response.json(
-    { error: { code: "rate_limited", message: "Too many sign-in attempts. Try again later." } },
-    { status: 429, headers: { "retry-after": String(retryAfterSeconds) } },
-  );
+  const result = spend(store, key, input.limit, WINDOW_MS, now, (at) => sweepExpired(store, at));
+  return result.allowed ? null : rateLimitedResponse(result.retryAfterSeconds);
 }
