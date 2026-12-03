@@ -10,7 +10,7 @@ A shared stack for small apps: Next.js 16, Neon Postgres, Better Auth (magic lin
 ## Principles
 
 1. **One way to do each thing.** The stack picks GitHub, Vercel, Next.js, Neon, Better Auth, Resend and LDS, and gives each concern one answer. Options are added only where an app genuinely differs (Google sign-in, a cron route).
-2. **The template is the reference app.** `examples/basic` is the template rendered and tested; CI fails when it drifts from what `copier copy` produces.
+2. **The template is the reference app.** `examples/basic` is the template rendered and tested; CI fails when it drifts from what the template renders.
 3. **Apps stay current by default.** One version covers package, template and shared CI. Each app gets one upgrade PR a week; an app that falls behind still upgrades in one step.
 4. **Safe by default, not by discipline.** Local tooling and preview builds refuse the production database; dev and preview data come from a fake `seed` branch; sign-in never creates a user; authorization is checked on every request.
 5. **Agents are first-class contributors.** The rules an agent needs live in the repository, in `CLAUDE.md` and `AGENTS.md` blocks the stack owns and `stack sync-blocks` keeps current. Agents open pull requests and get them green; the owner merges.
