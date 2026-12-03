@@ -1,6 +1,6 @@
 # Auth and notify as their own packages
 
-Date: 2026-12-03 · Status: proposed
+Date: 2026-12-03 · Status: approved
 
 ## Why
 

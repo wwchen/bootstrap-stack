@@ -1,6 +1,6 @@
 # The stack as a suite of packages
 
-Date: 2026-12-03 · Status: proposed
+Date: 2026-12-03 · Status: approved
 
 A new app takes the required packages and picks the rest. Every package is `@wwchen/stack-<name>` and shares one version. An optional package defines an interface with providers behind it where a second provider is plausible (auth, email); the core and infra are Vercel and Next.js only and do not pretend otherwise.
 

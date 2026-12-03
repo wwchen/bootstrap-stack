@@ -1,6 +1,6 @@
 # Schema changes across the stack and apps
 
-Date: 2026-12-03 · Status: proposed · Owner: the db package (`stack-db`; until it is split, the stack's `db` module and the CLI's database commands)
+Date: 2026-12-03 · Status: approved · Owner: the db package (`stack-db`; until it is split, the stack's `db` module and the CLI's database commands)
 
 How a change to a table a package defines reaches every app's database. Built first for auth's `rate_limit` table (`2026-12-03-auth-notify-packages-design.md`); every package with tables follows it.
 
