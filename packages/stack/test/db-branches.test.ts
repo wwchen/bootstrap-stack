@@ -1,6 +1,8 @@
-import { userInfo } from "node:os";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir, userInfo } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { databaseEnv } from "../src/db/branches.ts";
+import { databaseEnv, loadAppEnv } from "../src/db/branches.ts";
 import { fakeCli, hostOf, neonCalls } from "./helpers/fake-cli.ts";
 
 /** A command's context over the fake Neon CLI. */
@@ -46,5 +48,41 @@ describe("databaseEnv", () => {
   it("refuses a preview branch that is production's database", async () => {
     const t = context({ branches: ["production", "preview"], asProduction: ["preview"] });
     await expect(databaseEnv(t.ctx, { preview: true })).rejects.toThrow("production's database");
+  });
+});
+
+// A package's command that runs the app's code loads its env the way the core's commands do: ENV_FILE, the deliberate production opt-in, names the file in place of `.env`.
+describe("loadAppEnv", () => {
+  const app = () => {
+    const cwd = mkdtempSync(join(tmpdir(), "load-app-env-"));
+    writeFileSync(join(cwd, ".env"), "FROM=dotenv\nKEPT=dotenv\n");
+    writeFileSync(join(cwd, "production.env"), "FROM=production\n");
+    return cwd;
+  };
+
+  it("fills in what is unset from the app's .env, never over a real variable", () => {
+    const cwd = app();
+    try {
+      const env: Record<string, string | undefined> = { KEPT: "real" };
+      loadAppEnv({ cwd, env });
+      expect(env).toEqual({ FROM: "dotenv", KEPT: "real" });
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  it("reads the file ENV_FILE names in place of .env, and refuses one that is missing", () => {
+    const cwd = app();
+    try {
+      const env: Record<string, string | undefined> = { ENV_FILE: join(cwd, "production.env") };
+      loadAppEnv({ cwd, env });
+      expect(env.FROM).toBe("production");
+      expect(env.KEPT).toBeUndefined();
+      expect(() => loadAppEnv({ cwd, env: { ENV_FILE: join(cwd, "none.env") } })).toThrow(
+        /no such file/,
+      );
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
   });
 });

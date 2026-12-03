@@ -5,10 +5,8 @@
 // Where: like `stack with-neon`, your Neon dev branch unless DATABASE_URL or ENV_FILE says otherwise. Production is a deliberate `ENV_FILE=<production env file>` (docs/runbook.md). `--preview` is the shared `preview` branch, where a developer adds only their own email so they can sign in on a preview deployment; `stack neon reset-preview` drops it.
 //
 // The `stack` CLI loads this module only when one of these commands runs, so it may load the core's database helpers.
-import { join } from "node:path";
 import type { CommandContext } from "@wwchen/stack";
-import { databaseEnv } from "@wwchen/stack/db/branches";
-import { loadEnvFile } from "@wwchen/stack/env";
+import { databaseEnv, loadAppEnv } from "@wwchen/stack/db/branches";
 import type { StackAuth } from "../index.ts";
 import type { AppUser, Role } from "../types.ts";
 
@@ -29,7 +27,7 @@ async function appUsers(
   load: AuthLoader,
 ): Promise<Partial<StackAuth["users"]>> {
   Object.assign(ctx.env, await databaseEnv(ctx, { preview }));
-  loadEnvFile(ctx.env.ENV_FILE?.trim() ? undefined : join(ctx.cwd, ".env"), ctx.env);
+  loadAppEnv(ctx);
   const auth = (await load()) as Partial<AuthUsers> | undefined;
   if (!auth?.users) throw new Error(NOT_AUTH);
   return auth.users;

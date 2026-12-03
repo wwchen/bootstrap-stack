@@ -64,8 +64,8 @@ export function resolveDeps(deps: CliDeps): Cli {
   };
 }
 
-/** Loads the app's `.env` (or the file `ENV_FILE` names) into `env`; real variables always win. */
-export function loadAppEnv(cli: Cli): void {
+/** Loads the app's `.env` (or the file `ENV_FILE` names, the deliberate production opt-in) into `env`; real variables always win. */
+export function loadAppEnv(cli: Pick<Cli, "cwd" | "env">): void {
   loadEnvFile(cli.env.ENV_FILE?.trim() ? undefined : join(cli.cwd, ".env"), cli.env);
 }
 
