@@ -208,7 +208,7 @@ function reportTodos(todos: string[], deps: UpgradeDeps): void {
     try {
       appendFileSync(summary, todoSummary(todos));
     } catch (error) {
-      // The lines are in the log above, and in the annotations on Actions.
+      // Every line is in the log above; on Actions the first ones are also annotations.
       deps.error(
         `stack-upgrade: could not add the lines to do by hand to the step summary (${summary}): ${error instanceof Error ? error.message : String(error)}`,
       );

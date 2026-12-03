@@ -59,6 +59,7 @@ export type DoctorCheck = (facts: DoctorFacts) => Promise<Finding[]>;
 
 /** What a package's `/stack` entry gives the app's `stack.config.ts`. */
 export type StackPackage = {
+  /** A composed package's npm name (`@scope/name`; the built-in package is `stack`): its blocks' markers, and how the host tells an installed package from a composed one. */
   name: string;
   /** Each command's loader, called only when that command runs. */
   commands?: Record<string, () => Promise<Command>>;
