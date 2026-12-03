@@ -442,6 +442,63 @@ export const groups = stackEnv.stackGroups;
     );
   });
 
+  describe("a comment the rewrite would leave false", () => {
+    const vitest = (
+      comment: string,
+    ) => `import { stackVitestConfig } from "@wwchen/stack/configs/vitest";
+import { defineConfig } from "vitest/config";
+
+${comment}
+export default defineConfig(stackVitestConfig({ test: { setupFiles: ["tests/setup.ts"] } }));
+`;
+    const env = (comment: string) => `import { defineEnv, stackEnvSchema } from "@wwchen/stack/env";
+
+${comment}
+export const env = defineEnv({ schema: { ...stackEnvSchema } });
+`;
+
+    it("prints a line for the app's own wording of one, and leaves the comment", async () => {
+      const root = app("already-upgraded", {
+        extra: {
+          "vitest.config.ts": vitest("// Our preset, with its test-only secrets, and our setup."),
+          "src/lib/env.ts": env("// The stack's variables plus ours, outside the stack block."),
+        },
+      });
+      const { code: exit, out } = await upgrade(root);
+      expect(exit).toBe(0);
+      expect(read(root, "vitest.config.ts")).toContain(
+        "// Our preset, with its test-only secrets, and our setup.\nexport default",
+      );
+      expect(read(root, "vitest.config.ts")).toContain("env: authTestEnv");
+      expect(read(root, "src/lib/env.ts")).toContain("fragments: [coreEnv,");
+      const lines = out.split("\n").filter((line) => line.includes("reword this comment"));
+      expect(lines).toEqual([
+        "stack-upgrade: src/lib/env.ts:7: reword this comment: each package gives its own variables (a fragment) and its own `.env.example` block",
+        "stack-upgrade: vitest.config.ts:5: reword this comment: the preset supplies no secret; `authTestEnv` is auth's test-only secret",
+      ]);
+    });
+
+    it("leaves a comment that says nothing the rewrite makes false, and says nothing of it", async () => {
+      const root = app("already-upgraded", {
+        extra: { "vitest.config.ts": vitest("// The app's tests.") },
+      });
+      const { out } = await upgrade(root);
+      expect(read(root, "vitest.config.ts")).toContain("// The app's tests.\nexport default");
+      expect(out).not.toContain("reword this comment");
+    });
+
+    it("says nothing of one on a file it does not rewrite", async () => {
+      const config = `${read(join(fixtures, "already-upgraded"), "vitest.config.ts").replace(
+        "export default",
+        "// The preset, with its test-only secrets.\nexport default",
+      )}`;
+      const root = app("already-upgraded", { extra: { "vitest.config.ts": config } });
+      const { out } = await upgrade(root);
+      expect(read(root, "vitest.config.ts")).toBe(config);
+      expect(out).toBe("stack-upgrade: nothing to change");
+    });
+  });
+
   it("names the files Biome could not format, with the first lines of what it said", async () => {
     const root = app("custom-shaped", {
       untracked: { "node_modules/@biomejs/biome/package.json": "{}\n" },

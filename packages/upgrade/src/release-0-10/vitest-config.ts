@@ -14,6 +14,7 @@ import {
   rewriteElements,
   type Ts,
 } from "../syntax.ts";
+import { templateCommentEdits, VITEST_COMMENT } from "./comments.ts";
 
 export const VITEST_CONFIG = "vitest.config.ts";
 const PRESET = `${STACK}/configs/vitest`;
@@ -49,7 +50,9 @@ export function vitestConfigEdit(ts: Ts, sf: TS.SourceFile, path: string): FileC
     end: preset.end,
     text: `\nimport { ${SECRET} } from ${quote}${AUTH_ENV}${quote};`,
   });
-  return { edits, todos: [] };
+  // The template's comment on the call says the preset gives test-only secrets; the secret is auth's.
+  const comment = templateCommentEdits(ts, sf, path, call, VITEST_COMMENT);
+  return { edits: [...edits, ...comment.edits], todos: comment.todos };
 }
 
 /** The edits that put the secret first in the preset's `test.env`, or why the call is left for a person. */
