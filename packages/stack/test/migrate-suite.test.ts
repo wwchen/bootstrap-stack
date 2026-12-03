@@ -107,8 +107,6 @@ function snapshot(root: string): Record<string, string> {
 
 const read = (root: string, path: string) => readFileSync(join(root, path), "utf8");
 const fixtureFile = (fixture: string, path: string) => read(join(fixtures, fixture), path);
-/** Every file of a fixture that holds only the files it changes, to lay over another. */
-const overlay = (fixture: string) => snapshot(join(fixtures, fixture));
 
 /** The template's `pnpm-workspace.yaml`, as a new app gets it. */
 const templateWorkspace = read(
@@ -163,7 +161,7 @@ const templateImports: [path: string, from: string, to: string][] = [
 ];
 
 describe("stack migrate-suite: an app with the template's shape", () => {
-  it("adds the packages, moves every import and adds rateLimit to the schema and auth", async () => {
+  it("adds the packages and moves every import", async () => {
     const root = appFrom("template-shaped");
     const before = snapshot(root);
     const { code, out, err, pnpm } = await migrate(root);
@@ -197,8 +195,6 @@ describe("stack migrate-suite: an app with the template's shape", () => {
       `package.json: added @wwchen/stack-auth ${stackVersion}, @wwchen/stack-notify ${stackVersion}`,
     );
     expect(out).toContain("imports moved to the suite's packages in 7 files");
-    expect(out).toContain("src/db/schema.ts: exports rateLimit");
-    expect(out).toContain("src/lib/auth.ts: passes rateLimit to betterAuthProvider");
     expect(out).not.toContain("by hand");
   });
 
@@ -314,7 +310,7 @@ describe("stack migrate-suite: an app with the template's shape", () => {
 });
 
 describe("stack migrate-suite: an app with its own shape", () => {
-  it("leaves the schema and auth as they are, moving only their imports, and prints the lines to add", async () => {
+  it("moves only the imports of the schema and auth, and prints nothing to add by hand", async () => {
     const root = appFrom("custom-shaped");
     const before = snapshot(root);
     const { code, out } = await migrate(root);
@@ -331,22 +327,7 @@ describe("stack migrate-suite: an app with its own shape", () => {
         .replace('"@wwchen/stack/auth"', '"@wwchen/stack-auth"')
         .replace('"@wwchen/stack/auth/better-auth"', '"@wwchen/stack-auth/better-auth"'),
     );
-    expect(read(root, "src/db/schema.ts")).not.toContain("rateLimit");
-    expect(read(root, "src/lib/auth.ts")).not.toContain("rateLimit");
-
-    expect(out).toContain(
-      [
-        "src/db/schema.ts does not have the template's shape, so rateLimit is not added to it (only its imports were moved). Export the rate_limit table by hand, so this line reads:",
-        '  export const { appUser: user, session, account, verification, rateLimit } = authTables({ userTable: "user" });',
-      ].join("\n"),
-    );
-    expect(out).toContain(
-      [
-        "src/lib/auth.ts does not have the template's shape, so rateLimit is not added to it (only its imports were moved). Pass the rate_limit table to betterAuthProvider by hand, so these lines read:",
-        '  import { account, rateLimit, session, user, verification } from "../db/schema.ts";',
-        "  tables: { appUser: user, session, account, verification, rateLimit },",
-      ].join("\n"),
-    );
+    expect(out).not.toContain("by hand");
   });
 
   it("moves type-only, re-exported and dynamic imports, and splits waitForMagicLink out of mail", async () => {
@@ -399,163 +380,8 @@ describe("stack migrate-suite: an app with its own shape", () => {
     const second = await migrate(root);
     expect(snapshot(root)).toEqual(once);
     expect(second.pnpm).toEqual([]);
-    // Nothing moved this time, so the note says only what was held back.
-    expect(second.out).toContain(
-      "src/db/schema.ts does not have the template's shape, so rateLimit is not added to it. Export",
-    );
     expect(second.out).not.toContain("imports moved");
     expect(first.out).toContain("imports moved");
-  });
-
-  it("leaves auth alone while the schema does not export rateLimit", async () => {
-    const root = appFrom("template-shaped", {
-      extra: {
-        "src/db/schema.ts": [
-          'import { authTables } from "@wwchen/stack/auth/better-auth";',
-          "",
-          "const tables = authTables();",
-          "export const { appUser, session, account, verification } = tables;",
-          "",
-        ].join("\n"),
-      },
-    });
-    const { code, out } = await migrate(root);
-    expect(code).toBe(0);
-    expect(read(root, "src/db/schema.ts")).not.toContain("rateLimit");
-    expect(read(root, "src/lib/auth.ts")).not.toContain("rateLimit,");
-    expect(read(root, "src/lib/auth.ts")).toContain('from "@wwchen/stack-auth/better-auth"');
-    expect(out).toContain(
-      [
-        "src/db/schema.ts does not have the template's shape, so rateLimit is not added to it (only its imports were moved). Export the rate_limit table by hand, adding this line:",
-        "  export const { rateLimit } = authTables();",
-      ].join("\n"),
-    );
-    expect(out).toContain(
-      "src/lib/auth.ts gets no rateLimit until src/db/schema.ts exports it (only its imports were moved). Then make these lines read:",
-    );
-    expect(out).toContain(
-      '  import { account, appUser, rateLimit, session, verification } from "../db/schema.ts";',
-    );
-  });
-});
-
-describe("stack migrate-suite: a provider given rate_limit the schema does not export", () => {
-  const SCHEMA = "src/db/schema.ts";
-  const AUTH = "src/lib/auth.ts";
-  const install = (root: string) => ["--dir", root, "install", "--no-frozen-lockfile"];
-  const movedImports = (text: string) =>
-    text
-      .replace('"@wwchen/stack/auth"', '"@wwchen/stack-auth"')
-      .replace('"@wwchen/stack/auth/better-auth"', '"@wwchen/stack-auth/better-auth"');
-
-  /** Runs the migration that refuses, checks it finished everything else, then makes the schema as printed and runs again. */
-  async function refusesUntilExported(
-    root: string,
-    printed: string[],
-    exportTable: (schema: string) => string,
-  ) {
-    const before = snapshot(root);
-    const { code, out, err, pnpm } = await migrate(root);
-    expect(code).toBe(1);
-    expect(out).toContain(printed.join("\n"));
-    expect(err).toContain(
-      "src/lib/auth.ts gives betterAuthProvider the rate_limit table from authTables(), and src/db/schema.ts does not export it: every sign-in would answer `unavailable` until the table is exported and migrated.",
-    );
-    expect(err).toContain("run this command again, then `pnpm exec stack db:upgrade`");
-    // Copier runs its tasks before it puts back the app's own changes, so the tree this leaves must never be committed.
-    expect(err).toContain("commit nothing from this run");
-    expect(err).toContain("run `copier update` again with `--skip-tasks`");
-    // Nothing half-done: rateLimit is added nowhere, every other change is complete and installed.
-    expect(read(root, SCHEMA)).toBe(movedImports(before[SCHEMA] as string));
-    expect(read(root, AUTH)).toBe(movedImports(before[AUTH] as string));
-    expect(JSON.parse(read(root, "package.json")).dependencies["@wwchen/stack-auth"]).toBe(
-      stackVersion,
-    );
-    expect(pnpm).toEqual([install(root)]);
-
-    // Run again as it was: the same refusal, and nothing written or installed.
-    const refused = snapshot(root);
-    const again = await migrate(root);
-    expect(again.code).toBe(1);
-    expect(again.err).toContain("`unavailable`");
-    expect(snapshot(root)).toEqual(refused);
-    expect(again.pnpm).toEqual([]);
-
-    // Once the schema exports the table, a run exits 0 and changes nothing.
-    writeFileSync(join(root, SCHEMA), exportTable(read(root, SCHEMA)));
-    const exported = snapshot(root);
-    const fixed = await migrate(root);
-    expect(fixed.err).toBe("");
-    expect(fixed.code).toBe(0);
-    expect(fixed.out).toBe("migrate-suite: nothing to change");
-    expect(snapshot(root)).toEqual(exported);
-    expect(fixed.pnpm).toEqual([]);
-  }
-
-  it("refuses when auth passes authTables() whole, until the schema exports rateLimit", async () => {
-    const line = "export const { rateLimit } = authTables();";
-    await refusesUntilExported(
-      appFrom("template-shaped", { extra: overlay("whole-tables") }),
-      [
-        "src/db/schema.ts does not have the template's shape, so rateLimit is not added to it (only its imports were moved). Export the rate_limit table by hand, adding this line:",
-        `  ${line}`,
-      ],
-      (schema) => `${schema}${line}\n`,
-    );
-  });
-
-  const spreads: [name: string, auth: (text: string) => string][] = [
-    ["a spread of a const bound to authTables()", (text) => text],
-    [
-      "a spread of an authTables() call",
-      (text) =>
-        text
-          .replace('const tables = authTables({ userTable: "user" });\n\n', "")
-          .replace("tables: { ...tables },", 'tables: { ...authTables({ userTable: "user" }) },'),
-    ],
-    [
-      "a const bound to authTables(), passed whole",
-      (text) => text.replace("tables: { ...tables },", "tables,"),
-    ],
-  ];
-  it.each(spreads)("refuses on %s, until the schema exports rateLimit", async (_name, auth) => {
-    const files = overlay("spread-tables");
-    const authText = auth(files[AUTH] as string);
-    expect(authText).toContain("authTables(");
-    const original =
-      'export const { appUser: user, session, account, verification } = authTables({ userTable: "user" });';
-    const line =
-      'export const { appUser: user, session, account, verification, rateLimit } = authTables({ userTable: "user" });';
-    await refusesUntilExported(
-      appFrom("template-shaped", { extra: { ...files, [AUTH]: authText } }),
-      [
-        "src/db/schema.ts does not have the template's shape, so rateLimit is not added to it (only its imports were moved). Export the rate_limit table by hand, so this line reads:",
-        `  ${line}`,
-      ],
-      (schema) => schema.replace(original, line),
-    );
-  });
-
-  it("exports rateLimit from a schema with the template's shape, leaving auth's authTables() as it is", async () => {
-    const auth = overlay("whole-tables")[AUTH] as string;
-    const root = appFrom("template-shaped", { extra: { [AUTH]: auth } });
-    const { code, out, err } = await migrate(root);
-    expect(err).toBe("");
-    expect(code).toBe(0);
-    expect(read(root, SCHEMA)).toBe(fixtureFile("already-migrated", SCHEMA));
-    expect(read(root, AUTH)).toBe(movedImports(auth));
-    expect(out).toContain("src/db/schema.ts: exports rateLimit");
-    expect(out).not.toContain("by hand");
-  });
-
-  it("passes when the schema already exports rateLimit", async () => {
-    const root = appFrom("already-migrated", {
-      extra: { [AUTH]: movedImports(overlay("whole-tables")[AUTH] as string) },
-    });
-    const { code, out, err } = await migrate(root);
-    expect(err).toBe("");
-    expect(code).toBe(0);
-    expect(out).toBe("migrate-suite: nothing to change");
   });
 });
 

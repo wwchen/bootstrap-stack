@@ -1,4 +1,3 @@
-import type { RateLimitStore } from "./limits.ts";
 /**
  * The provider-agnostic auth types. An app only ever sees these: whichever provider runs sign-in, a session's user is an `app_user` row, and a sign-in answers with a short, normalised code.
  */
@@ -14,10 +13,11 @@ export type AppUser = {
   createdAt: Date;
 };
 
-export type Session = { user: AppUser; expiresAt: Date };
+/** `createdAt`: when this session signed in, by any method; a password reset without the current one is allowed only shortly after it. */
+export type Session = { user: AppUser; createdAt: Date; expiresAt: Date };
 
 /** `refused`: a password sign-in that did not match, whether the email is unknown, has no password, or the password is wrong. */
-export type AuthErrorCode = "invalid_email" | "rate_limited" | "refused" | "unavailable";
+export type AuthErrorCode = "invalid_email" | "refused" | "unavailable";
 
 export type AuthResult = { ok: true; redirect?: string } | { ok: false; code: AuthErrorCode };
 
@@ -33,13 +33,10 @@ export type PasswordSetResult =
         | "wrong_password"
         | "invalid_password"
         | "unauthenticated"
-        | "rate_limited"
         | "unavailable";
     };
 
 export interface AuthProvider {
-  /** Where sign-in budgets are counted; `createAuth` falls back to an in-process store when unset. */
-  limiter?: RateLimitStore;
   /** Serves the provider's routes: `app/api/auth/[...all]/route.ts`. */
   handler(req: Request): Promise<Response>;
   /** The session the request's cookies carry, or null. `Session.user` is an `app_user` row. */
@@ -51,7 +48,7 @@ export interface AuthProvider {
     oauth(providerId: string, next: string): Promise<AuthResult>;
   };
   signOut(headers: Headers): Promise<void>;
-  /** Passwords, when the provider keeps them; absent, `StackAuth` answers `unavailable`. In-process only: no budget of its own, `StackAuth` spends them. */
+  /** Passwords, when the provider keeps them; absent, `StackAuth` answers `unavailable`. In-process only, through `StackAuth`. */
   password?: {
     /** Signs in and sets the session cookie (in a server action). `refused` alike for an unknown email, no password or a wrong one. */
     signIn(email: string, password: string, headers: Headers): Promise<"signed_in" | "refused">;

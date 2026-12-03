@@ -1,6 +1,5 @@
 import { countSinkLines, waitForLink } from "@wwchen/stack-notify";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetRateLimits } from "../src/http/rate-limit.ts";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createAuth } from "../src/index.ts";
 import type { AuthProvider } from "../src/types.ts";
 import {
@@ -28,12 +27,8 @@ afterAll(async () => {
   await h.stop();
 });
 
-beforeEach(() => {
-  resetRateLimits();
-});
-
 let ipCounter = 0;
-/** A caller address no other test uses, so budgets never leak between tests. */
+/** A caller address no other test uses. */
 const freshIp = () => `203.0.113.${++ipCounter}`;
 
 function recordingProvider(): AuthProvider {
@@ -94,74 +89,27 @@ describe("sign-in functions pass only a safe next to the provider", () => {
   });
 });
 
-describe("sign-in budget", () => {
-  it("refuses requestMagicLink with rate_limited once the hourly budget is spent", async () => {
-    const auth = createAuth({ provider: h.provider, rateLimitPerHour: 2 });
+describe("no sign-in limit", () => {
+  it("lets one caller ask for links and start Google sign-in again and again, and the route answers every POST", async () => {
+    const provider = recordingProvider();
+    const auth = createAuth({ provider });
     const caller = { "x-forwarded-for": freshIp() };
-    const request = () =>
-      asAction(() => auth.requestMagicLink({ email: "nobody@example.com" }), caller);
-
-    expect(await request()).toEqual({ ok: true });
-    expect(await request()).toEqual({ ok: true });
-    expect(await request()).toEqual({ ok: false, code: "rate_limited" });
-
-    // Another caller has a budget of its own.
-    expect(await asAction(() => auth.requestMagicLink({ email: "nobody@example.com" }))).toEqual({
-      ok: true,
-    });
-  });
-
-  it("counts the client address the trusted proxies report, not the spoofable first entry", async () => {
-    const auth = createAuth({ provider: h.provider, rateLimitPerHour: 1, trustedProxyHops: 1 });
-    const client = freshIp();
-    const request = (spoofed: string) =>
-      asAction(() => auth.requestMagicLink({ email: "nobody@example.com" }), {
-        "x-forwarded-for": `${spoofed}, ${client}, 10.0.0.1`,
-      });
-
-    expect(await request(freshIp())).toEqual({ ok: true });
-    expect(await request(freshIp())).toEqual({ ok: false, code: "rate_limited" });
-  });
-
-  it("is shared with the /api/auth route, so a raw POST cannot go around it", async () => {
-    const auth = createAuth({ provider: h.provider, rateLimitPerHour: 2 });
-    const ip = freshIp();
-    const routePost = () =>
-      auth.handler(
+    for (let i = 0; i < 20; i++) {
+      expect(
+        await asAction(() => auth.requestMagicLink({ email: "pat@example.com" }), caller),
+      ).toEqual({ ok: true });
+      expect((await asAction(() => auth.startGoogleSignIn("/"), caller)).ok).toBe(true);
+      const post = await auth.handler(
         new Request(`${BASE_URL}/api/auth/sign-in/magic-link`, {
           method: "POST",
-          headers: { "content-type": "application/json", origin: BASE_URL, "x-forwarded-for": ip },
-          body: JSON.stringify({ email: "nobody@example.com", callbackURL: "/" }),
+          headers: caller,
+          body: "{}",
         }),
       );
-
-    expect((await routePost()).status).toBe(200);
-    expect(
-      await asAction(() => auth.requestMagicLink({ email: "nobody@example.com" }), {
-        "x-forwarded-for": ip,
-      }),
-    ).toEqual({ ok: true });
-
-    const refused = await routePost();
-    expect(refused.status).toBe(429);
-    expect(refused.headers.get("retry-after")).not.toBeNull();
-  });
-
-  it("is spent by starting a Google sign-in too", async () => {
-    const provider = recordingProvider();
-    const auth = createAuth({ provider, rateLimitPerHour: 1 });
-    const caller = { "x-forwarded-for": freshIp() };
-
-    expect((await asAction(() => auth.startGoogleSignIn("/"), caller)).ok).toBe(true);
-    expect(
-      await asAction(() => auth.requestMagicLink({ email: "pat@example.com" }), caller),
-    ).toEqual({ ok: false, code: "rate_limited" });
-    expect(await asAction(() => auth.startGoogleSignIn("/"), caller)).toEqual({
-      ok: false,
-      code: "rate_limited",
-    });
-    expect(provider.signIn.oauth).toHaveBeenCalledTimes(1);
-    expect(provider.signIn.magicLink).not.toHaveBeenCalled();
+      expect(await post.text()).toBe("from provider");
+    }
+    expect(provider.signIn.magicLink).toHaveBeenCalledTimes(20);
+    expect(provider.handler).toHaveBeenCalledTimes(20);
   });
 });
 

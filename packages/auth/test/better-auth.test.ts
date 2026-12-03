@@ -7,6 +7,7 @@ import { countSinkLines, createMailer, waitForLink } from "@wwchen/stack-notify"
 import { count, eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { authTables, betterAuthProvider } from "../src/better-auth/index.ts";
+import { betterAuthInstance } from "../src/better-auth/instance.ts";
 import type { AuthProvider } from "../src/types.ts";
 import {
   type AuthHarness,
@@ -57,6 +58,13 @@ function post(path: string, body: object, cookie?: string): Request {
     body: JSON.stringify(body),
   });
 }
+
+describe("no sign-in limit", () => {
+  // Asserted on the option, not the context: left unset, Better Auth enables it in production only, so a test run would pass either way.
+  it("turns Better Auth's own limiter off, which it would otherwise turn on in production", () => {
+    expect(betterAuthInstance(h.provider).options.rateLimit).toEqual({ enabled: false });
+  });
+});
 
 describe("magic link", () => {
   it("sends an added user a link that signs them in once", async () => {
@@ -168,6 +176,7 @@ describe("magic link", () => {
 describe("sessions", () => {
   it("reads the signed-in user, with their role, as an AppUser", async () => {
     const admin = await h.provider.users.add("boss@example.com", "admin");
+    const before = Date.now();
     const cookie = await signInByMagicLink(h.provider, h.sink, "boss@example.com");
 
     const current = await h.provider.getSession(headersWith(cookie));
@@ -180,6 +189,9 @@ describe("sessions", () => {
       createdAt: admin.createdAt,
     });
     expect(current?.expiresAt.getTime()).toBeGreaterThan(Date.now() + 29 * 24 * 3600 * 1000);
+    // When this session signed in: the reset window counts from it.
+    expect(current?.createdAt.getTime()).toBeGreaterThanOrEqual(before - 1000);
+    expect(current?.createdAt.getTime()).toBeLessThanOrEqual(Date.now());
   });
 
   it("answers null with no cookie", async () => {
@@ -517,7 +529,6 @@ describe("custom user table name is honoured", () => {
       baseURL: BASE_URL,
       secret: SECRET,
       mailer: createMailer({ mode: "sink", sinkPath: sink }),
-      rateLimit: false,
     });
 
     const added = await provider.users.add("kept@example.com", "admin");

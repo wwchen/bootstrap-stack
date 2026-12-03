@@ -2,6 +2,7 @@ import { createMailer } from "@wwchen/stack-notify";
 import { count } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { betterAuthProvider } from "../src/better-auth/index.ts";
+import { betterAuthInstance } from "../src/better-auth/instance.ts";
 import { createAuth } from "../src/index.ts";
 import {
   type AuthHarness,
@@ -14,7 +15,7 @@ import {
 } from "./helpers/auth.ts";
 
 /**
- * The opt-in password: an app that keeps passwords turns on `emailAndPassword` and calls Better Auth in-process through `provider.instance`, from a server action with its own budget. Sign-up stays off and the HTTP sign-in route stays unserved.
+ * The opt-in password: an app that keeps passwords turns on `emailAndPassword` and reaches Better Auth only in-process, through `StackAuth`; these tests call the instance behind the provider directly. Sign-up stays off and the HTTP sign-in route stays unserved.
  */
 
 let h: AuthHarness;
@@ -38,16 +39,15 @@ function providerOptions() {
     baseURL: BASE_URL,
     secret: SECRET,
     mailer: createMailer({ mode: "sink", sinkPath: h.sink }),
-    rateLimit: false,
   };
 }
 
-/** An added user, signed in by magic link, who then sets a password through the instance. */
+/** An added user, signed in by magic link, who then sets a password through the instance behind the provider. */
 async function userWithPassword(email: string) {
   const provider = withPasswords();
   await provider.users.add(email);
   const cookie = await signInByMagicLink(provider, h.sink, email);
-  await provider.instance.api.setPassword({
+  await betterAuthInstance(provider).api.setPassword({
     body: { newPassword: PASSWORD },
     headers: headersWith(cookie),
   });
@@ -62,7 +62,7 @@ const userCount = async () => {
 describe("emailAndPassword (opt-in)", () => {
   it("lets an added user with a password sign in through instance.api.signInEmail", async () => {
     const provider = await userWithPassword("pat@example.com");
-    const result = await provider.instance.api.signInEmail({
+    const result = await betterAuthInstance(provider).api.signInEmail({
       body: { email: "pat@example.com", password: PASSWORD },
     });
     expect(result.user.email).toBe("pat@example.com");
@@ -73,7 +73,7 @@ describe("emailAndPassword (opt-in)", () => {
     const provider = withPasswords();
     const users = await userCount();
     await expect(
-      provider.instance.api.signInEmail({
+      betterAuthInstance(provider).api.signInEmail({
         body: { email: "nobody@example.com", password: PASSWORD },
       }),
     ).rejects.toThrow();
@@ -84,7 +84,7 @@ describe("emailAndPassword (opt-in)", () => {
     const provider = withPasswords();
     const users = await userCount();
     await expect(
-      provider.instance.api.signUpEmail({
+      betterAuthInstance(provider).api.signUpEmail({
         body: { email: "signup@example.com", password: PASSWORD, name: "Nobody" },
       }),
     ).rejects.toThrow();
@@ -96,7 +96,7 @@ describe("emailAndPassword (opt-in)", () => {
     await provider.users.add("short@example.com");
     const cookie = await signInByMagicLink(provider, h.sink, "short@example.com");
     await expect(
-      provider.instance.api.setPassword({
+      betterAuthInstance(provider).api.setPassword({
         body: { newPassword: "too-short" },
         headers: headersWith(cookie),
       }),
@@ -105,7 +105,7 @@ describe("emailAndPassword (opt-in)", () => {
 
   it("keeps the HTTP sign-in route unserved", async () => {
     await userWithPassword("route-pw@example.com");
-    const auth = createAuth({ provider: withPasswords(), rateLimitPerHour: Infinity });
+    const auth = createAuth({ provider: withPasswords() });
     const response = await auth.handler(
       new Request(`${BASE_URL}/api/auth/sign-in/email`, {
         method: "POST",
@@ -116,7 +116,7 @@ describe("emailAndPassword (opt-in)", () => {
     expect(response.status).toBe(404);
   });
 
-  // Each would be a second password door over HTTP, outside the app's own budget.
+  // Each would be a second password door over HTTP.
   it.each([
     ["/api/auth/change-password", { currentPassword: PASSWORD, newPassword: `${PASSWORD}!` }],
     ["/api/auth/verify-password", { password: PASSWORD }],
@@ -124,7 +124,7 @@ describe("emailAndPassword (opt-in)", () => {
     const email = `served-${path.split("/").at(-1)}@example.com`;
     const provider = await userWithPassword(email);
     const cookie = await signInByMagicLink(provider, h.sink, email);
-    const auth = createAuth({ provider, rateLimitPerHour: Infinity });
+    const auth = createAuth({ provider });
     const response = await auth.handler(
       new Request(`${BASE_URL}${path}`, {
         method: "POST",
@@ -135,7 +135,7 @@ describe("emailAndPassword (opt-in)", () => {
     expect(response.status).toBe(404);
     // Still there in-process, for the app's own server action.
     await expect(
-      provider.instance.api.verifyPassword({
+      betterAuthInstance(provider).api.verifyPassword({
         body: { password: PASSWORD },
         headers: headersWith(cookie),
       }),
@@ -148,7 +148,7 @@ describe("without emailAndPassword", () => {
     await userWithPassword("legacy@example.com");
     const provider = betterAuthProvider(providerOptions());
     await expect(
-      provider.instance.api.signInEmail({
+      betterAuthInstance(provider).api.signInEmail({
         body: { email: "legacy@example.com", password: PASSWORD },
       }),
     ).rejects.toThrow();

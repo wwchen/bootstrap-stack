@@ -2,4 +2,4 @@
 import { authTables } from "@wwchen/stack-auth/better-auth";
 
 /** Sign-in's tables (users, sessions, linked accounts, link tokens). App tables reference `appUser.id`. */
-export const { appUser, session, account, verification, rateLimit } = authTables();
+export const { appUser, session, account, verification } = authTables();

@@ -79,7 +79,7 @@ The design system is LDS (Lew Design System), product theme: `@lew-ds/lds`, `@le
 2. No free text from URLs is ever rendered; redirects carry short codes.
 3. Sign-in links are single-use and expire; OAuth `state` is signed and bound to the browser that started the flow.
 4. Sessions: HttpOnly, Secure (when https), SameSite=Lax; mutations require JSON and same-origin.
-5. Anti-enumeration on magic links; hashed tokens; sign-in rate limits.
+5. Anti-enumeration on magic links; hashed tokens.
 6. Local tooling refuses the production database unless explicitly opted in.
 7. Connected-account tokens are encrypted at rest (AES-256-GCM); Better Auth never stores third-party API tokens.
 8. Other people's data stays out of dev and previews.

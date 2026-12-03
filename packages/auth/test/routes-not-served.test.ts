@@ -1,6 +1,7 @@
 import { createMailer } from "@wwchen/stack-notify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { betterAuthProvider } from "../src/better-auth/index.ts";
+import { betterAuthInstance } from "../src/better-auth/instance.ts";
 import { createAuth } from "../src/index.ts";
 import { PASSWORD_ROUTES } from "../src/password-routes.ts";
 import {
@@ -14,7 +15,7 @@ import {
 import { inServerAction } from "./helpers/server-action.ts";
 
 /**
- * Better Auth's password routes are never served over HTTP, with passwords on or off: the app reaches them in-process through `StackAuth`, behind its budgets.
+ * Better Auth's password routes are never served over HTTP, with passwords on or off: the app reaches them in-process through `StackAuth`.
  */
 
 let h: AuthHarness;
@@ -34,7 +35,6 @@ const withPasswords = () =>
     baseURL: BASE_URL,
     secret: SECRET,
     mailer: createMailer({ mode: "sink", sinkPath: h.sink }),
-    rateLimit: false,
     emailAndPassword: { minPasswordLength: 12 },
   });
 
@@ -76,7 +76,7 @@ describe.each([
 
 describe("endpoint coverage", () => {
   it("lists every Better Auth endpoint that handles a password, sign-up or email verification", () => {
-    const { instance } = withPasswords();
+    const instance = betterAuthInstance(withPasswords());
     const paths = Object.values(instance.api as Record<string, { path?: string }>)
       .map((endpoint) => endpoint.path)
       .filter((path): path is string => typeof path === "string");
@@ -94,7 +94,7 @@ describe("in-process calls", () => {
     const provider = withPasswords();
     await provider.users.add("routes@example.com");
     const cookie = await signInByMagicLink(provider, h.sink, "routes@example.com");
-    await provider.instance.api.setPassword({
+    await betterAuthInstance(provider).api.setPassword({
       body: { newPassword: "correct horse battery staple" },
       headers: new Headers({ cookie }),
     });

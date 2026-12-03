@@ -10,7 +10,7 @@ A shared stack for small apps: Next.js 16, Neon Postgres, Better Auth (magic lin
   | `@wwchen/stack-auth` | sessions and invite-only sign-in: `createAuth`, the Better Auth provider and its tables, the `proxy.ts` helpers |
   | `@wwchen/stack-notify` | sending mail: Resend in production, a sink file everywhere else |
 
-  `@wwchen/stack/auth`, `/auth/better-auth`, `/auth/proxy` and `/mail` still re-export the last two, deprecated in documentation only (an `export *` re-export does not carry `@deprecated` to the names in an editor); `stack migrate-suite` moves an app off them, and a later release removes them (`docs/upgrading.md`).
+  The old paths `@wwchen/stack/auth`, `/auth/better-auth`, `/auth/proxy` and `/mail` are gone; `stack migrate-suite` moves an app off them (`docs/upgrading.md`).
 - **A Copier template** (`template/`, with `copier.yml` at the repository root): a new app, ready to deploy, with a Storybook (built in CI, and deployable as a second Vercel project), plus the CI, Renovate and `copier update` workflows that keep it current.
 
 `examples/basic` is the template rendered once. This repository's CI regenerates it and fails if it differs, so the template cannot drift from a working app.

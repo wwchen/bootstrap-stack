@@ -10,16 +10,16 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 import { PASSWORD_ROUTES } from "../password-routes.ts";
 import type { AuthProvider, AuthResult } from "../types.ts";
-import { databaseRateLimitStore } from "./limits.ts";
+import { rememberInstance } from "./instance.ts";
 import { betterAuthPasswords } from "./password.ts";
 import type { AuthTables } from "./tables.ts";
 import { createUsers, normaliseEmail } from "./users.ts";
 
 /**
- * The self-hosted provider: Better Auth running in the app, over the app's own database. Users, sessions, linked accounts and magic-link tokens live in the tables of `./tables.ts`, and so do sign-in budgets (`rate_limit`, through `./limits.ts`); who may sign in is managed by `./users.ts`. This module only configures Better Auth and adapts it to `AuthProvider`.
+ * The self-hosted provider: Better Auth running in the app, over the app's own database. Users, sessions, linked accounts and magic-link tokens live in the tables of `./tables.ts`, and who may sign in is managed by `./users.ts`. This module only configures Better Auth and adapts it to `AuthProvider`.
  *
  * Invite-only throughout: no sign-in path creates a user. Off unless the app opts in —
- * - `emailAndPassword`: passwords, for an app that keeps them. Sign-up is forced off, and the HTTP password routes stay unserved (`PASSWORD_ROUTES`, refused by `disabledPaths` and again by `createAuth`'s handler): the app reaches them through `StackAuth.signInWithPassword` and `StackAuth.password` (`./password.ts`), which spend their budgets first.
+ * - `emailAndPassword`: passwords, for an app that keeps them. Sign-up is forced off, and the HTTP password routes stay unserved (`PASSWORD_ROUTES`, refused by `disabledPaths` and again by `createAuth`'s handler): the app reaches them through `StackAuth.signInWithPassword` and `StackAuth.password` (`./password.ts`).
  * Deliberately absent —
  * - the generic OAuth plugin: it registers its providers as first-class social sign-in providers, reachable through /sign-in/social and /sign-in/oauth2, outside the Google settings below;
  * - Better Auth's `admin()` plugin: it serves /api/auth/admin/* (impersonate a user, set a role, remove or create a user) that would bypass the last-admin rule. `users.ts` is the admin API;
@@ -29,7 +29,7 @@ import { createUsers, normaliseEmail } from "./users.ts";
 export type BetterAuthProviderOptions = {
   // biome-ignore lint/suspicious/noExplicitAny: the app's schema type is the app's; these tables are ours.
   db: NodePgDatabase<any>;
-  /** `authTables()`. Without `rateLimit`, sign-in budgets fall back to one count per instance. */
+  /** `authTables()`, without the unused `rateLimit`. */
   tables: AuthTables;
   /** The app's public origin, e.g. `https://app.example.com`. Cookies are `Secure` when https. */
   baseURL: string;
@@ -38,8 +38,6 @@ export type BetterAuthProviderOptions = {
   mailer: Mailer;
   /** Sign in with Google, for users already added. Omit to offer magic links only. */
   google?: { clientId: string; clientSecret: string };
-  /** Better Auth's per-caller limits on /api/auth/*. On unless turned off. */
-  rateLimit?: boolean;
   /** How long a sign-in link works. Defaults to 15 minutes. */
   magicLinkTtlSeconds?: number;
   /**
@@ -48,101 +46,85 @@ export type BetterAuthProviderOptions = {
   emailAndPassword?: { minPasswordLength?: number; maxPasswordLength?: number };
 };
 
-/** The Better Auth instance behind the provider, for in-process calls (`instance.api.*`). */
+/** The Better Auth instance behind the provider, for in-process calls (`instance.api.*`). Never exported: an app goes through `StackAuth`. */
 export type BetterAuthInstance = ReturnType<typeof createInstance>;
-
-/**
- * The provider, plus the Better Auth instance behind it. `instance` is not part of `AuthProvider` and is deprecated: a password sign-in goes through `StackAuth.signInWithPassword`, which spends the durable sign-in budgets first.
- */
-export type BetterAuthProvider = AuthProvider & {
-  /** @deprecated Use `StackAuth.signInWithPassword` and `StackAuth.password`, which spend their budgets first. */
-  readonly instance: BetterAuthInstance;
-};
 
 const DAY = 60 * 60 * 24;
 
 /** Where a refused link or Google sign-in lands, keeping where the person was going. */
 const signInErrorURL = (next: string) => `/sign-in?next=${encodeURIComponent(next)}`;
 
-/** Logged once per process: every provider built without the table says the same thing. */
-let warnedNoRateLimitTable = false;
-
-export function betterAuthProvider(opts: BetterAuthProviderOptions): BetterAuthProvider {
+export function betterAuthProvider(opts: BetterAuthProviderOptions): AuthProvider {
   const auth = createInstance(opts);
-  const { rateLimit } = opts.tables;
-  if (!rateLimit && !warnedNoRateLimitTable) {
-    warnedNoRateLimitTable = true;
-    console.warn("[auth] tables.rateLimit missing: sign-in limits are per instance");
-  }
 
-  return {
-    instance: auth,
+  return rememberInstance(
+    {
+      ...(opts.emailAndPassword ? { password: betterAuthPasswords(auth) } : {}),
 
-    ...(rateLimit ? { limiter: databaseRateLimitStore(opts.db, rateLimit, opts.secret) } : {}),
+      handler: (req) => auth.handler(req),
 
-    ...(opts.emailAndPassword ? { password: betterAuthPasswords(auth) } : {}),
+      async getSession(headers) {
+        const current = await auth.api.getSession({ headers });
+        if (!current) return null;
+        const { user } = current;
+        return {
+          user: {
+            id: user.id,
+            email: user.email,
+            name: user.name ?? null,
+            // Being admin is granted, never assumed.
+            role: user.role === "admin" ? "admin" : "user",
+            createdAt: user.createdAt,
+          },
+          createdAt: current.session.createdAt,
+          expiresAt: current.session.expiresAt,
+        };
+      },
 
-    handler: (req) => auth.handler(req),
-
-    async getSession(headers) {
-      const current = await auth.api.getSession({ headers });
-      if (!current) return null;
-      const { user } = current;
-      return {
-        user: {
-          id: user.id,
-          email: user.email,
-          name: user.name ?? null,
-          // Being admin is granted, never assumed.
-          role: user.role === "admin" ? "admin" : "user",
-          createdAt: user.createdAt,
+      signIn: {
+        async magicLink(rawEmail, next) {
+          const email = normaliseEmail(rawEmail);
+          if (!z.email().safeParse(email).success) return { ok: false, code: "invalid_email" };
+          return attempt("magic-link request", () =>
+            auth.api.signInMagicLink({
+              body: {
+                email,
+                callbackURL: next,
+                // A second open of a consumed link lands here, with `?error=`.
+                errorCallbackURL: signInErrorURL(next),
+              },
+              headers: new Headers(),
+            }),
+          );
         },
-        expiresAt: current.session.expiresAt,
-      };
-    },
 
-    signIn: {
-      async magicLink(rawEmail, next) {
-        const email = normaliseEmail(rawEmail);
-        if (!z.email().safeParse(email).success) return { ok: false, code: "invalid_email" };
-        return attempt("magic-link request", () =>
-          auth.api.signInMagicLink({
-            body: {
-              email,
-              callbackURL: next,
-              // A second open of a consumed link lands here, with `?error=`.
-              errorCallbackURL: signInErrorURL(next),
-            },
-            headers: new Headers(),
-          }),
-        );
+        async oauth(providerId, next) {
+          if (providerId !== "google" || !opts.google) return { ok: false, code: "unavailable" };
+          let url: string | undefined;
+          const result = await attempt("google sign-in", async () => {
+            // Sets the signed state cookie that binds the flow to this browser (via nextCookies).
+            ({ url } = await auth.api.signInSocial({
+              body: {
+                provider: "google",
+                callbackURL: next,
+                errorCallbackURL: signInErrorURL(next),
+                disableRedirect: true,
+              },
+            }));
+          });
+          if (!result.ok) return result;
+          return url ? { ok: true, redirect: url } : { ok: false, code: "unavailable" };
+        },
       },
 
-      async oauth(providerId, next) {
-        if (providerId !== "google" || !opts.google) return { ok: false, code: "unavailable" };
-        let url: string | undefined;
-        const result = await attempt("google sign-in", async () => {
-          // Sets the signed state cookie that binds the flow to this browser (via nextCookies).
-          ({ url } = await auth.api.signInSocial({
-            body: {
-              provider: "google",
-              callbackURL: next,
-              errorCallbackURL: signInErrorURL(next),
-              disableRedirect: true,
-            },
-          }));
-        });
-        if (!result.ok) return result;
-        return url ? { ok: true, redirect: url } : { ok: false, code: "unavailable" };
+      async signOut(headers) {
+        await auth.api.signOut({ headers });
       },
-    },
 
-    async signOut(headers) {
-      await auth.api.signOut({ headers });
+      users: createUsers(opts.db, opts.tables),
     },
-
-    users: createUsers(opts.db, opts.tables),
-  };
+    auth,
+  );
 }
 
 function createInstance(opts: BetterAuthProviderOptions) {
@@ -156,7 +138,7 @@ function createInstance(opts: BetterAuthProviderOptions) {
     secret: opts.secret,
     database: drizzleAdapter(db, {
       provider: "pg",
-      // Better Auth owns exactly these four (`rate_limit` is createAuth's). No app column is ever added to them.
+      // Better Auth owns exactly these four (`rate_limit` is the stack's, unused). No app column is ever added to them.
       schema: {
         [userModel]: tables.appUser,
         session: tables.session,
@@ -233,7 +215,8 @@ function createInstance(opts: BetterAuthProviderOptions) {
         secure: opts.baseURL.startsWith("https://"),
       },
     },
-    rateLimit: { enabled: opts.rateLimit ?? true },
+    // Sign-in is invite-only and links are single-use; no route counts its callers.
+    rateLimit: { enabled: false },
     // Only password sign-in logs the refusals it filters; without passwords Better Auth logs as it does by default.
     ...(opts.emailAndPassword ? { logger: { log: logWithoutSignInDetail } } : {}),
     plugins: [
@@ -312,6 +295,5 @@ async function attempt(what: string, call: () => Promise<unknown>): Promise<Auth
   }
 }
 
-export { databaseRateLimitStore } from "./limits.ts";
-export { type AuthTables, authTables, type RateLimitTable } from "./tables.ts";
+export { type AuthTables, authTables } from "./tables.ts";
 export { DuplicateUserError, LastAdminError, normaliseEmail, UserNotFoundError } from "./users.ts";
