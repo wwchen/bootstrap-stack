@@ -396,8 +396,10 @@ describe("stack migrate-suite: an app with its own shape", () => {
 describe("stack migrate-suite: pnpm's release-age hold", () => {
   const WS = "pnpm-workspace.yaml";
   const install = (root: string) => ["--dir", root, "install", "--no-frozen-lockfile"];
+  /** The template's file without infra, which is not one of the packages migrate-suite adds. */
+  const migrated = templateWorkspace.replace('  - "@wwchen/stack-infra"\n', "");
   /** The file an app made before the suite had more than one package. */
-  const beforeSuite = templateWorkspace.replace(
+  const beforeSuite = migrated.replace(
     '  - "@wwchen/stack-auth"\n  - "@wwchen/stack-notify"\n',
     "",
   );
@@ -405,11 +407,12 @@ describe("stack migrate-suite: pnpm's release-age hold", () => {
     "migrate-suite: pnpm-workspace.yaml: minimumReleaseAgeExclude now lists @wwchen/stack-auth, @wwchen/stack-notify";
 
   it("adds the packages it adds to package.json to the list, beside @wwchen/stack", async () => {
-    expect(beforeSuite).not.toBe(templateWorkspace);
+    expect(migrated).not.toBe(templateWorkspace);
+    expect(beforeSuite).not.toBe(migrated);
     const root = appFrom("template-shaped", { extra: { [WS]: beforeSuite } });
     const { code, out, pnpm } = await migrate(root);
     expect(code).toBe(0);
-    expect(read(root, WS)).toBe(templateWorkspace);
+    expect(read(root, WS)).toBe(migrated);
     expect(out).toContain(added);
     expect(pnpm).toEqual([install(root)]);
   });
@@ -419,7 +422,7 @@ describe("stack migrate-suite: pnpm's release-age hold", () => {
     const pkg = read(root, "package.json");
     const { code, out, pnpm } = await migrate(root);
     expect(code).toBe(0);
-    expect(read(root, WS)).toBe(templateWorkspace);
+    expect(read(root, WS)).toBe(migrated);
     expect(read(root, "package.json")).toBe(pkg);
     expect(out).toBe(added);
     expect(pnpm).toEqual([install(root)]);

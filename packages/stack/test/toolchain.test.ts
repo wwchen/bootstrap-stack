@@ -23,9 +23,10 @@ const suitePackages = readdirSync(fileURLToPath(new URL("packages/", repoRoot)))
 const sourceRoots: [prefix: string, dir: string][] = [
   ["", "packages/stack/src/"],
   ["@auth/", "packages/auth/src/"],
+  ["@infra/", "packages/infra/src/"],
 ];
 
-/** Every package source file as [path under src/, code with comments removed]; the auth package's paths start with `@auth/`. */
+/** Every package source file as [path under src/, code with comments removed]; the auth and infra packages' paths start with `@auth/` and `@infra/`. */
 function sourceFiles(): [string, string][] {
   return sourceRoots.flatMap(([prefix, dir]) => {
     const src = fileURLToPath(new URL(dir, repoRoot));
@@ -123,9 +124,13 @@ describe("toolchain", () => {
     );
   });
 
-  // The app imports auth and notify itself, so it depends on them at the stack's version; pnpm's one-day hold would stop the copier-update PR installing a release on the day it ships.
+  // The app imports auth, infra and notify itself, so it depends on them at the stack's version; pnpm's one-day hold would stop the copier-update PR installing a release on the day it ships.
   it("the template depends on the suite's packages at the stack's version, exempt from pnpm's release-age hold", () => {
-    expect(suitePackages).toEqual(["@wwchen/stack-auth", "@wwchen/stack-notify"]);
+    expect(suitePackages).toEqual([
+      "@wwchen/stack-auth",
+      "@wwchen/stack-infra",
+      "@wwchen/stack-notify",
+    ]);
     for (const name of suitePackages) {
       expect(templatePkg.dependencies[name], name).toBe(templatePkg.dependencies["@wwchen/stack"]);
     }

@@ -11,5 +11,6 @@ allowBuilds:
 minimumReleaseAgeExclude:
   - "@wwchen/stack"
   - "@wwchen/stack-auth"
+  - "@wwchen/stack-infra"
   - "@wwchen/stack-notify"
   - "@lew-ds/*"

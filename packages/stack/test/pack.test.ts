@@ -23,6 +23,7 @@ const packages = [
   { dir: "packages/stack", extra: ["configs/", "blocks/"], bin: true },
   { dir: "packages/notify", extra: ["blocks/"], bin: false },
   { dir: "packages/auth", extra: ["blocks/"], bin: false },
+  { dir: "packages/infra", extra: ["blocks/"], bin: false },
 ];
 
 describe.each(packages)("published tarball: $dir", ({ dir, extra, bin }) => {

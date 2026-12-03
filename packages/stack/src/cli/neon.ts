@@ -5,7 +5,7 @@
 // The branch tree: production -> `seed` (the app's migrations and seed rows, no production data) -> `dev/<user>` for each developer and one shared `preview`. Nothing local or preview is ever cut from production, so production's data never leaves it. Production is the project's default branch, whatever it is named (Neon calls a new project's `main`): `defaultBranch`.
 import { endpointOf } from "../db/index.ts";
 import { type Cli, CliError, type Env, importApp, loadAppEnv } from "./context.ts";
-import { readHosting } from "./doctor.ts";
+import { linkedProjectVariables } from "./vercel-env.ts";
 
 export const SEED = "seed";
 export const PREVIEW = "preview";
@@ -124,7 +124,7 @@ async function recreate(cli: Cli, name: string, parent: string) {
 }
 
 /** The migrations, run against whatever database `env` names, through the direct endpoint. */
-export async function migrate(cli: Cli, env: Env): Promise<number> {
+export async function migrate(cli: Pick<Cli, "exec">, env: Env): Promise<number> {
   return (await cli.exec("pnpm", ["exec", "drizzle-kit", "migrate"], { env, inherit: true })).code;
 }
 
@@ -373,10 +373,10 @@ async function deleteOrWarn(cli: Cli, branch: Branch): Promise<void> {
 }
 
 /**
- * Refuses `--set-vercel` when a variable it would replace is one Vercel variable for Preview and another environment. Reads metadata only (`stack doctor`'s reader), never a value.
+ * Refuses `--set-vercel` when a variable it would replace is one Vercel variable for Preview and another environment. Reads metadata only, never a value.
  */
 async function refuseSharedPreviewVariables(cli: Cli): Promise<void> {
-  const { envs } = await readHosting(cli);
+  const envs = await linkedProjectVariables(cli);
   for (const { name } of PREVIEW_VARIABLES) {
     for (const v of envs) {
       if (v.key !== name || !v.target.includes("preview")) continue;

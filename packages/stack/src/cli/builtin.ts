@@ -8,7 +8,7 @@ type Builtin = (cli: Cli, args: string[]) => Promise<number>;
 const block = (name: string) => new URL(`../../blocks/${name}`, import.meta.url);
 
 /**
- * The core's own commands and blocks, as the package the host always runs first. Each loader imports its command's module when that command runs. A command that needs the full `Cli` closes over it (its `sql`, `startLocalDatabase` and `username` are the built-in commands' own, not the context's); `sync-blocks` takes the context, whose `packages` it writes the blocks of.
+ * The core's own commands, build step, doctor checks and blocks, as the package the host always runs first. Each loader imports its command's module when that command runs. A command that needs the full `Cli` closes over it (its `sql`, `startLocalDatabase` and `username` are the built-in commands' own, not the context's); `sync-blocks` takes the context, whose `packages` it writes the blocks of.
  */
 export function builtinPackage(cli: Cli): StackPackage {
   const command = (load: () => Promise<Builtin>) => async (): Promise<Command> => {
@@ -31,14 +31,20 @@ export function builtinPackage(cli: Cli): StackPackage {
           return 2;
         };
       }),
-      "vercel-build": command(async () => (await import("./vercel-build.ts")).vercelBuild),
-      doctor: command(async () => (await import("./doctor.ts")).doctor),
       "sync-blocks": async () => (await import("./sync-blocks.ts")).syncBlocksCommand,
       "db:check": command(async () => (await import("./db.ts")).dbCheck),
       "db:generate": command(async () => (await import("./db.ts")).dbGenerate),
       "db:upgrade": command(async () => (await import("./db.ts")).dbUpgrade),
       "migrate-suite": command(async () => (await import("./migrate-suite.ts")).migrateSuite),
     },
+    // A composed hosting package's `stack vercel-build` and `stack doctor` run these; each loads the database's module only when it runs.
+    buildSteps: [
+      {
+        name: "migrate",
+        run: async (ctx) => (await import("../db/doctor.ts")).migrateStep.run(ctx),
+      },
+    ],
+    doctorChecks: [async (facts) => (await import("../db/doctor.ts")).databaseChecks(facts)],
     blocks: [
       { file: "AGENTS.md", source: block("AGENTS.md") },
       { file: "CLAUDE.md", source: block("CLAUDE.md") },

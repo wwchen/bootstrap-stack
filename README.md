@@ -9,6 +9,7 @@ A shared stack for small apps: Next.js 16, Neon Postgres, Better Auth (magic lin
   | `@wwchen/stack` | env validation, the database client and migrations check, test databases (PGlite, or Postgres through `TEST_DATABASE_URL`), the Next.js integration, connected accounts, the lew-ds wiring, shared tool configs, and the `stack` CLI |
   | `@wwchen/stack-auth` | sessions and invite-only sign-in: `createAuth`, the Better Auth provider and its tables, the `proxy.ts` helpers |
   | `@wwchen/stack-notify` | sending mail: Resend in production, a sink file everywhere else |
+  | `@wwchen/stack-infra` | hosting on Vercel: `stack vercel-build` (each composed package's build steps, then `next build`) and `stack doctor` (a read-only audit of the Vercel project, with each composed package's checks) |
 
   The old paths `@wwchen/stack/auth`, `/auth/better-auth`, `/auth/proxy` and `/mail` are gone; `stack migrate-suite` moves an app off them (`docs/upgrading.md`).
 - **A Copier template** (`template/`, with `copier.yml` at the repository root): a new app, ready to deploy, with a Storybook (built in CI, and deployable as a second Vercel project), plus the CI, Renovate and `copier update` workflows that keep it current.
@@ -25,7 +26,7 @@ A shared stack for small apps: Next.js 16, Neon Postgres, Better Auth (magic lin
 6. **Reproducible.** Node, pnpm and every dependency the stack names are pinned exactly.
 7. **Opinions are written down where they can be checked.** Where a rule can be enforced by a tool, it is; the table below says which rules are only conventions.
 
-Where it is going: a suite of `@wwchen/stack-*` packages, with a required core and Vercel infra and optional packages for the database, auth, email, frontend and connected accounts (`docs/superpowers/specs/2026-12-03-suite-roadmap.md`). Today it is three: the stack, auth and notify.
+Where it is going: a suite of `@wwchen/stack-*` packages, with a required core and Vercel infra and optional packages for the database, auth, email, frontend and connected accounts (`docs/superpowers/specs/2026-12-03-suite-roadmap.md`). Today it is four: the stack, auth, notify and infra.
 
 ## Design choices
 
@@ -93,7 +94,7 @@ To move a pinned version (a dependency or peer of the stack: `next`, `react`, th
 
 | Path | What it is |
 |---|---|
-| `packages/stack`, `packages/auth`, `packages/notify` | `@wwchen/stack`, `@wwchen/stack-auth`, `@wwchen/stack-notify`, each built with `tsc` |
+| `packages/stack`, `packages/auth`, `packages/notify`, `packages/infra` | `@wwchen/stack`, `@wwchen/stack-auth`, `@wwchen/stack-notify`, `@wwchen/stack-infra`, each built with `tsc` |
 | `template/`, `copier.yml` | the Copier template |
 | `examples/basic` | the template rendered by `pnpm example` (git-ignored) |
 | `.github/workflows/app-ci.yml` | the CI apps call (`ci-passed` is the one required check) |

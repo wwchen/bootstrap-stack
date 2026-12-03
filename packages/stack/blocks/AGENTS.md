@@ -16,7 +16,6 @@
 | Storybook | `pnpm storybook` (http://localhost:6006) · every story built, as CI does: `pnpm storybook:build` |
 | Migrate | `pnpm db:migrate` (your dev branch) |
 | Rebuild the `seed` branch (fake data; every dev and preview branch is cut from it) | `pnpm exec stack neon seed` |
-| Check the Vercel project's setup | `stack doctor` (read-only; exits 1 on an error) |
 | Refresh the stack blocks in this file | `stack sync-blocks` (`--check` in CI) |
 
 **Gate:** `pnpm typecheck && pnpm lint && pnpm test` must pass before any task is marked done.

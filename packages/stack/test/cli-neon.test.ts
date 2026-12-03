@@ -526,6 +526,35 @@ describe("stack neon reset-preview", () => {
       expect(t.calls.some((c) => c.command === "vercel" && c.args[0] === "env")).toBe(false);
     });
 
+    it("asks for `vercel link`, changing nothing, when the directory is not linked", async () => {
+      rmSync(join(dir, ".vercel"), { recursive: true });
+      const t = linked(fakeCli({ branches: ["production", "seed", "preview"] }));
+      expect(await runCli(["neon", "reset-preview", "--set-vercel"], t.deps)).toBe(1);
+      expect(t.err.join("\n")).toContain(
+        "this directory is not linked to a Vercel project: run `vercel link`.",
+      );
+      expect(t.calls).toEqual([]);
+    });
+
+    it("reads the variables' metadata in the team's scope, and reports a failed read by endpoint and exit code", async () => {
+      const t = linked(fakeCli({ branches: ["production", "seed", "preview"] }));
+      const fallback = t.deps.exec;
+      t.deps.exec = async (command, args, options) => {
+        if (command === "vercel" && args[0] === "api") {
+          t.calls.push({ command, args, options });
+          return { stdout: "FAKE-VALUE-NEVER-PRINTED", code: 1 };
+        }
+        return fallback(command, args, options);
+      };
+      expect(await runCli(["neon", "reset-preview", "--set-vercel"], t.deps)).toBe(1);
+      expect(t.calls.map((c) => c.args)).toEqual([
+        ["api", "/v10/projects/prj_fake/env?teamId=team_fake", "--raw"],
+      ]);
+      const printed = [...t.out, ...t.err].join("\n");
+      expect(printed).toContain("vercel api /v10/projects/prj_fake/env failed (exit 1)");
+      expect(printed).not.toContain("FAKE-VALUE-NEVER-PRINTED");
+    });
+
     it("replaces a Preview-only variable, and ignores other environments' own ones", async () => {
       const t = linked(
         fakeCli({

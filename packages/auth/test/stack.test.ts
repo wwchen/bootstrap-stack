@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { DoctorFacts } from "@wwchen/stack";
 import { describe, expect, it } from "vitest";
 import { authEnv } from "../src/env.ts";
 import { authCommands } from "../src/stack.ts";
@@ -45,6 +46,39 @@ describe("authCommands()", () => {
       .split("\n")
       .filter((l) => /^[A-Z_]+=/.test(l));
     expect(names).toEqual(Object.keys(authEnv.schema).map((n) => `${n}=`));
+  });
+
+  // `stack doctor` (infra's command) runs these on the linked Vercel project's variable metadata: sign-in's secrets must each have Preview's own value.
+  describe("its doctor check", () => {
+    const facts = (...envs: { key: string; target: string[] }[]): DoctorFacts => ({
+      project: "app",
+      framework: "nextjs",
+      envs: envs.map((v, i) => ({ id: `env_${i}`, type: "encrypted", ...v })),
+    });
+    const check = async (h: DoctorFacts) =>
+      (await Promise.all(composed.doctorChecks.map((c) => c(h)))).flat();
+
+    it.each(["BETTER_AUTH_SECRET", "GOOGLE_CLIENT_SECRET"])(
+      "warns when one %s variable targets Production and Preview",
+      async (key) => {
+        expect(await check(facts({ key, target: ["production", "preview"] }))).toEqual([
+          {
+            severity: "warning",
+            message: `${key} is one variable for Production and Preview: give Preview its own value, so a preview can never use production's.`,
+          },
+        ]);
+      },
+    );
+
+    it("does not warn about separate variables, or another package's secret", async () => {
+      const h = facts(
+        { key: "BETTER_AUTH_SECRET", target: ["production"] },
+        { key: "BETTER_AUTH_SECRET", target: ["preview"] },
+        { key: "GOOGLE_CLIENT_ID", target: ["production", "preview"] },
+        { key: "CRON_SECRET", target: ["production", "preview"] },
+      );
+      expect(await check(h)).toEqual([]);
+    });
   });
 
   // Every `stack` command imports this module through the app's stack.config.ts, so what it loads is what the built file and its static imports and re-exports load. The user commands' module (Better Auth, Next and the package's index behind it) is a dynamic import, made only when a command runs.

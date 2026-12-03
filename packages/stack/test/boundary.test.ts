@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -49,6 +49,23 @@ describe("the core's boundary", () => {
       specifiers(readFileSync(file, "utf8"))
         .filter((s) => forbidden.test(s))
         .map((s) => `${relative(root, file)}: ${s}`),
+    );
+    expect(hits).toEqual([]);
+  });
+
+  // Auth's and mail's variables are named by their packages; the core's sources, agent blocks and shared configs name none of them.
+  it("names no other package's variables in src/, blocks/ or configs/", () => {
+    const names =
+      /BETTER_AUTH_SECRET|GOOGLE_CLIENT_|RESEND_API_KEY|EMAIL_FROM|MAGIC_LINK_SINK_PATH/g;
+    const hits = ["src", "blocks", "configs"].flatMap((dir) =>
+      readdirSync(join(root, dir), { recursive: true, encoding: "utf8" })
+        .map((f) => join(root, dir, f))
+        .filter((file) => statSync(file).isFile())
+        .flatMap((file) =>
+          [...readFileSync(file, "utf8").matchAll(names)].map(
+            ([name]) => `${relative(root, file)}: ${name}`,
+          ),
+        ),
     );
     expect(hits).toEqual([]);
   });

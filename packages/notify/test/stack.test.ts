@@ -47,6 +47,38 @@ describe("notify()", () => {
     );
   });
 
+  // `stack doctor` (infra's command) runs this on the linked Vercel project's variable metadata. The facts are written out here: this package imports no stack package, not even its types.
+  describe("its doctor check", () => {
+    const facts = (...envs: { key: string; target: string[] }[]) => ({
+      project: "app",
+      framework: "nextjs",
+      envs: envs.map((v, i) => ({ id: `env_${i}`, type: "encrypted", ...v })),
+    });
+    const check = async (h: ReturnType<typeof facts>) =>
+      (await Promise.all(composed.doctorChecks.map((c) => c(h)))).flat();
+
+    it("warns when one RESEND_API_KEY variable targets Production and Preview", async () => {
+      expect(
+        await check(facts({ key: "RESEND_API_KEY", target: ["production", "preview"] })),
+      ).toEqual([
+        {
+          severity: "warning",
+          message:
+            "RESEND_API_KEY is one variable for Production and Preview: give Preview its own value, so a preview can never use production's.",
+        },
+      ]);
+    });
+
+    it("does not warn about separate variables, or a shared non-secret", async () => {
+      const h = facts(
+        { key: "RESEND_API_KEY", target: ["production"] },
+        { key: "RESEND_API_KEY", target: ["preview"] },
+        { key: "EMAIL_FROM", target: ["production", "preview"] },
+      );
+      expect(await check(h)).toEqual([]);
+    });
+  });
+
   // Every `stack` command imports this module through the app's stack.config.ts.
   it("imports nothing at load", () => {
     const text = readFileSync(new URL("../src/stack.ts", import.meta.url), "utf8");
