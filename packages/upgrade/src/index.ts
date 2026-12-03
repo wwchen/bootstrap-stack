@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// `stack-upgrade`: moves the app in the working directory onto this release of `@wwchen/stack`. Run as `pnpm dlx @wwchen/stack-upgrade@<version>` (Copier's task on `copier update`, or by hand), never installed in the app. It refuses unless the app has that version of the stack installed, then runs the suite move and this release's edits. Every edit is worked out before any file is written, each is a no-op on an app already moved, and whatever it cannot rewrite is printed as `<file>:<line>: <what to do>`, with exit 0.
+// `stack-upgrade`: moves the app in the working directory onto this release of `@wwchen/stack`. Run as `pnpm dlx @wwchen/stack-upgrade@<version>` (Copier's task on `copier update`, or by hand), never installed in the app. It refuses unless the app has that version of the stack installed, then runs the suite move and this release's edits. Every edit is worked out, and every file it rewrites formatted, before any file is written; each edit is a no-op on an app already moved, and whatever it cannot rewrite is printed as `<file>:<line>: <what to do>`, with exit 0.
 import { spawn } from "node:child_process";
 import { realpathSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { installedStackVersion, sourceFiles, tidy } from "./app.ts";
+import { format, hasBiome, installedStackVersion, sourceFiles } from "./app.ts";
 import {
   AppFiles,
   type ExecOptions,
@@ -12,6 +12,7 @@ import {
   type UpgradeDeps,
   UpgradeError,
 } from "./context.ts";
+import { CONNECTIONS, STACK, UPGRADE } from "./modules.ts";
 import {
   ADDED,
   type AppFacts,
@@ -32,7 +33,9 @@ import {
   WORKSPACE,
 } from "./suite.ts";
 import {
+  anchorAt,
   applyEdits,
+  findAnchor,
   hasConflictMarkers,
   lineOf,
   mapPos,
@@ -44,9 +47,9 @@ import {
 
 export type { UpgradeDeps };
 
-const UPGRADE = "@wwchen/stack-upgrade";
 /** Where the lines to do by hand are also written, when set: the copier-update workflow lists them in the upgrade PR. */
 export const TODO_FILE_VARIABLE = "STACK_UPGRADE_TODO_FILE";
+const SOURCE = /\.(ts|tsx|mts)$/;
 
 /** The testable entry: every outside effect arrives through `deps`; the exit code comes back. */
 export async function runUpgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
@@ -59,9 +62,10 @@ export async function runUpgrade(argv: string[], deps: UpgradeDeps): Promise<num
 }
 
 async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
-  if (argv.length > 0)
+  if (argv.length > 0) {
     throw new UpgradeError("usage: stack-upgrade (in the app's root, with no arguments)");
-  const version = deps.version ?? OWN_VERSION;
+  }
+  const version = OWN_VERSION;
   const files = new AppFiles(deps.cwd);
   const pkgText = files.read("package.json");
   if (pkgText === undefined)
@@ -73,14 +77,13 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
   if (installed !== version) {
     throw new UpgradeError(
       installed === undefined
-        ? `Upgrade @wwchen/stack to ${version} first: it is not installed (run pnpm install).`
-        : `Upgrade @wwchen/stack to ${version} first: ${installed} is installed.`,
+        ? `Upgrade ${STACK} to ${version} first: it is not installed (run pnpm install).`
+        : `Upgrade ${STACK} to ${version} first: ${installed} is installed.`,
     );
   }
   const ts = (await import("typescript")).default;
 
   const lines: string[] = [];
-  const todos: string[] = [];
   const packages = addPackages(pkgText, [...SUITE, ...ADDED], version);
   files.write("package.json", packages.text);
   if (packages.added.length > 0) {
@@ -90,27 +93,28 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
   }
 
   const texts = new Map<string, string>();
+  /** The lines to do by hand, in file order; a file's are worded once its text is final. */
+  const todoLines: (() => string[])[] = [];
   for (const path of await sourceFiles(deps)) {
     const text = files.read(path) as string;
-    if (hasConflictMarkers(text))
-      todos.push(`${path}: resolve the merge conflict, then run the upgrade again`);
-    else texts.set(path, text);
+    if (hasConflictMarkers(text)) {
+      todoLines.push(() => [`${path}: resolve the merge conflict, then run the upgrade again`]);
+    } else texts.set(path, text);
   }
   const facts: AppFacts = {
     dependsOn: (name) => dependsOn(packages.text, name),
     importsConnections: [...texts].some(
-      ([path, text]) =>
-        text.includes("@wwchen/stack/connections") && importsConnections(ts, parse(ts, path, text)),
+      ([path, text]) => text.includes(CONNECTIONS) && importsConnections(ts, parse(ts, path, text)),
     ),
   };
   const moved: string[] = [];
   const rewritten: string[] = [];
   for (const [path, text] of texts) {
-    const edited = editFile(ts, path, text, [moveImports], fileEdits(facts, path));
-    files.write(path, edited.text);
-    if (edited.suite) moved.push(path);
-    if (edited.release) rewritten.push(path);
-    todos.push(...edited.todos);
+    const file = editFile(ts, path, text, [moveImports], fileEdits(facts, path));
+    files.write(path, file.text);
+    if (file.suite) moved.push(path);
+    if (file.release) rewritten.push(path);
+    if (file.todos.length > 0) todoLines.push(() => sayTodos(ts, path, file, files.read(path)));
   }
   if (moved.length > 0) lines.push(listed(moved, "imports moved to the suite's packages in"));
 
@@ -121,9 +125,21 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
       `${STACK_CONFIG}: written, composing ${config.composed.map((name) => `${name}()`).join(", ")}`,
     );
   }
-  todos.push(...config.todos);
-  if (rewritten.length > 0)
-    lines.push(listed(rewritten, `rewritten for @wwchen/stack ${version} in`));
+  if (rewritten.length > 0) lines.push(listed(rewritten, `rewritten for ${STACK} ${version} in`));
+
+  // Formatted in memory, so the lines to do by hand are counted in the text as written.
+  const unformatted: string[] = [];
+  if (hasBiome(deps.cwd)) {
+    for (const path of files.paths().filter((path) => SOURCE.test(path))) {
+      const formatted = await format(deps, path, files.read(path) as string);
+      if (formatted === undefined) unformatted.push(path);
+      else files.write(path, formatted);
+    }
+  }
+  const todos = [...todoLines.flatMap((say) => say()), ...config.todos];
+  if (unformatted.length > 0) {
+    todos.push(`Biome could not format ${unformatted.join(", ")}; run \`pnpm lint:fix\`.`);
+  }
 
   const workspace = files.read(WORKSPACE);
   if (workspace !== undefined && hasConflictMarkers(workspace)) {
@@ -141,14 +157,6 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
 
   const written = files.paths();
   files.commit();
-  if (
-    !(await tidy(
-      deps,
-      written.filter((path) => /\.(ts|tsx|mts)$/.test(path)),
-    ))
-  ) {
-    todos.push("Biome could not format the files above; run `pnpm lint:fix`.");
-  }
   lines.push(...todos);
   if (lines.length === 0) {
     deps.log("stack-upgrade: nothing to change");
@@ -161,7 +169,7 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
   if (todoFile && todos.length > 0) writeFileSync(todoFile, `${todos.join("\n")}\n`);
 
   // stack.config.ts imports @wwchen/stack-infra, and every `stack` command loads that config: Copier's next tasks (`stack db:upgrade`, `stack sync-blocks`) fail unless the packages just added are installed. So the install runs here, before the upgrade exits, never after. A new exemption from the release-age hold takes an install too, to settle the lockfile.
-  if (!files.changed("package.json") && !written.includes(WORKSPACE)) return 0;
+  if (!written.includes("package.json") && !written.includes(WORKSPACE)) return 0;
   // In CI pnpm defaults to a frozen lockfile, which the packages just added would fail.
   const { code } = await deps.exec("pnpm", ["--dir", deps.cwd, "install", "--no-frozen-lockfile"], {
     inherit: true,
@@ -176,16 +184,19 @@ const listed = (paths: string[], what: string) =>
     ...[...paths].sort().map((path) => `  ${path}`),
   ].join("\n");
 
+/** One file as the edits leave it, before formatting: its text, which groups changed it, and what is left to do by hand, at positions in that text. */
+export type EditedFile = { text: string; suite: boolean; release: boolean; todos: Todo[] };
+
 /**
- * One file through the suite move's edit and then this release's, each on the text the one before left. Every line to do by hand is counted in the text as finally rewritten. A file that does not parse is left as it is and named, when any edit would touch it.
+ * One file through the suite move's edits and then this release's, each on the text the one before left. A file that does not parse is left as it is and named when any edit would touch it; a rewrite that does not parse is dropped, the file left as it was and named. A `whileChanging` line is kept only when the file changes.
  */
-function editFile(
+export function editFile(
   ts: Ts,
   path: string,
   original: string,
   suite: FileEdit[],
   release: FileEdit[],
-): { text: string; suite: boolean; release: boolean; todos: string[] } {
+): EditedFile {
   let text = original;
   let pending: Todo[] = [];
   const changed = { suite: false, release: false };
@@ -204,27 +215,52 @@ function editFile(
       text = next;
     }
   }
-  if (text !== original || pending.length > 0) {
+  const touched = text !== original;
+  pending = pending.filter((todo) => touched || !todo.whileChanging);
+  const left = (todo: Todo): EditedFile => ({
+    text: original,
+    suite: false,
+    release: false,
+    todos: [todo],
+  });
+  if (touched || pending.length > 0) {
     const broken = syntaxError(ts, parse(ts, path, original));
     if (broken) {
-      return {
-        text: original,
-        suite: false,
-        release: false,
-        todos: [
-          `${path}:${lineOf(original, broken.pos)}: does not parse (${broken.message}); fix it, then run the upgrade again`,
-        ],
-      };
+      return left({
+        pos: broken.pos,
+        say: (line) =>
+          `${path}:${line}: does not parse (${broken.message}); fix it, then run the upgrade again`,
+      });
     }
   }
-  const todos = pending
-    .sort((a, b) => a.pos - b.pos)
-    .map((todo) => todo.say(lineOf(text, todo.pos)));
-  return { text, ...changed, todos };
+  const rewriteBroken = touched ? syntaxError(ts, parse(ts, path, text)) : undefined;
+  if (rewriteBroken) {
+    return left({
+      pos: 0,
+      say: () =>
+        `${path}: the upgrade's rewrite of it does not parse (${rewriteBroken.message}), so it is left as it was; make this release's changes to it by hand`,
+    });
+  }
+  return { text, ...changed, todos: pending.sort((a, b) => a.pos - b.pos) };
+}
+
+/** A file's lines to do by hand, each counted where its node sits in `final`, the text as written (formatting may have moved it); at its line before formatting when the node cannot be found. */
+function sayTodos(ts: Ts, path: string, file: EditedFile, final = file.text): string[] {
+  if (final === file.text) return file.todos.map((todo) => todo.say(lineOf(final, todo.pos)));
+  const before = parse(ts, path, file.text);
+  const after = parse(ts, path, final);
+  return file.todos
+    .map((todo) => {
+      const anchor = anchorAt(ts, before, todo.pos);
+      const pos = anchor && findAnchor(ts, after, anchor);
+      return { todo, line: pos === undefined ? lineOf(file.text, todo.pos) : lineOf(final, pos) };
+    })
+    .sort((a, b) => a.line - b.line)
+    .map(({ todo, line }) => todo.say(line));
 }
 
 /**
- * Runs a program with an argument array (never a shell), forwarding signals to an inherited child.
+ * Runs a program with an argument array (never a shell), forwarding signals to an inherited child and writing `input` to its stdin.
  */
 export function exec(
   command: string,
@@ -232,9 +268,13 @@ export function exec(
   options: ExecOptions = {},
 ): Promise<ExecResult> {
   return new Promise((resolve, reject) => {
+    const piped = options.input !== undefined;
     const child = spawn(command, args, {
-      stdio: options.inherit ? "inherit" : ["ignore", "pipe", "inherit"],
+      stdio: options.inherit
+        ? "inherit"
+        : [piped ? "pipe" : "ignore", "pipe", piped ? "ignore" : "inherit"],
     });
+    child.stdin?.end(options.input);
     let stdout = "";
     child.stdout?.on("data", (chunk) => {
       stdout += chunk;

@@ -40,23 +40,31 @@ export function installedStackVersion(root: string): string | undefined {
   return (JSON.parse(readFileSync(path, "utf8")) as { version?: string }).version;
 }
 
+/** Whether the app has Biome installed. */
+export const hasBiome = (root: string) =>
+  existsSync(join(root, "node_modules", "@biomejs", "biome", "package.json"));
+
 /**
- * Formats the files just written with the app's own Biome, its linter off: a moved specifier can sort differently (`@wwchen/stack/http` before `@wwchen/stack/ui`), an edited call can outgrow its line, and the app's lint checks both. Skipped when the app has no Biome; false when Biome failed.
+ * One file's text as the app's own Biome formats it, its linter off: a moved specifier can sort differently (`@wwchen/stack/http` before `@wwchen/stack/ui`), an edited call can outgrow its line, and the app's lint checks both. The text goes through stdin, so nothing is written before every file is worked out. Undefined when Biome fails on it.
  */
-export async function tidy(deps: UpgradeDeps, paths: string[]): Promise<boolean> {
-  if (paths.length === 0) return true;
-  if (!existsSync(join(deps.cwd, "node_modules", "@biomejs", "biome", "package.json"))) return true;
-  const { code } = await deps.exec("pnpm", [
-    "--dir",
-    deps.cwd,
-    "exec",
-    "biome",
-    "check",
-    "--write",
-    "--linter-enabled=false",
-    "--no-errors-on-unmatched",
-    "--files-ignore-unknown=true",
-    ...[...paths].sort().map((path) => join(deps.cwd, path)),
-  ]);
-  return code === 0;
+export async function format(
+  deps: UpgradeDeps,
+  path: string,
+  text: string,
+): Promise<string | undefined> {
+  const { stdout, code } = await deps.exec(
+    "pnpm",
+    [
+      "--dir",
+      deps.cwd,
+      "exec",
+      "biome",
+      "check",
+      "--write",
+      "--linter-enabled=false",
+      `--stdin-file-path=${path}`,
+    ],
+    { input: text },
+  );
+  return code === 0 && (stdout !== "" || text === "") ? stdout : undefined;
 }

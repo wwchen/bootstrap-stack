@@ -1,4 +1,4 @@
-// The syntax-tree helpers every edit shares. A change is a text splice at a node's position, so the file's formatting outside the edited node stays as it is.
+// The syntax-tree helpers every edit shares. A change is a text splice at a node's position; the upgrade then formats each file it wrote with the app's Biome, when the app has one.
 import type * as TS from "typescript";
 
 export type Ts = typeof TS;
@@ -6,8 +6,10 @@ export type Ts = typeof TS;
 /** Text `[start, end)` becomes `text`. */
 export type Edit = { start: number; end: number; text: string };
 
-/** Something to do by hand, found at `pos` in a file's text: `say` words it once the line is known, counted in the file as the upgrade leaves it. */
-export type Todo = { pos: number; say(line: number): string };
+/**
+ * Something to do by hand, found at `pos` in a file's text: `say` words it once the line is known, counted in the file as the upgrade leaves it. A `whileChanging` one is said only on a run that changes the file: it marks something an app already moved may keep on purpose, so a settled app hears nothing.
+ */
+export type Todo = { pos: number; say(line: number): string; whileChanging?: boolean };
 
 /** What one edit makes of a file: the splices, and what it leaves to do by hand. */
 export type FileChange = { edits: Edit[]; todos: Todo[] };
@@ -59,6 +61,64 @@ export function hasIdentifier(ts: Ts, sf: TS.SourceFile, names: ReadonlySet<stri
   const visit = (node: TS.Node): boolean =>
     (ts.isIdentifier(node) && names.has(node.text)) || (ts.forEachChild(node, visit) ?? false);
   return visit(sf);
+}
+
+/** Vitest's calls whose first argument is a module specifier: a mock left on an old path stops applying once the code imports the new one. */
+export const VI_MODULE_CALLS = new Set([
+  "mock",
+  "doMock",
+  "unmock",
+  "doUnmock",
+  "importActual",
+  "importMock",
+]);
+
+/** A string in a file that names a module. `declaration` is the import or export declaration it is the specifier of; any other reference (`import x = require`, `import()`, `import("m").T`, `vi.mock`) brings the module in whole. */
+export type ModuleReference = {
+  literal: TS.StringLiteralLike;
+  declaration?: TS.ImportDeclaration | TS.ExportDeclaration;
+};
+
+/** Every reference to a module in a file, in the order they are written. */
+export function moduleReferences(ts: Ts, sf: TS.SourceFile): ModuleReference[] {
+  const found: ModuleReference[] = [];
+  const visit = (node: TS.Node): void => {
+    if (
+      (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
+      node.moduleSpecifier &&
+      ts.isStringLiteral(node.moduleSpecifier)
+    ) {
+      found.push({ literal: node.moduleSpecifier, declaration: node });
+    } else if (
+      ts.isImportEqualsDeclaration(node) &&
+      ts.isExternalModuleReference(node.moduleReference) &&
+      ts.isStringLiteralLike(node.moduleReference.expression)
+    ) {
+      found.push({ literal: node.moduleReference.expression });
+    } else if (
+      ts.isImportTypeNode(node) &&
+      ts.isLiteralTypeNode(node.argument) &&
+      ts.isStringLiteral(node.argument.literal)
+    ) {
+      found.push({ literal: node.argument.literal });
+    } else if (
+      ts.isCallExpression(node) &&
+      node.arguments[0] &&
+      ts.isStringLiteralLike(node.arguments[0])
+    ) {
+      const callee = node.expression;
+      const dynamic = callee.kind === ts.SyntaxKind.ImportKeyword;
+      const mock =
+        ts.isPropertyAccessExpression(callee) &&
+        ts.isIdentifier(callee.expression) &&
+        callee.expression.text === "vi" &&
+        VI_MODULE_CALLS.has(callee.name.text);
+      if (dynamic || mock) found.push({ literal: node.arguments[0] });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return found;
 }
 
 /** The static import declarations of `module`. */
@@ -134,6 +194,84 @@ export function propertyValue(
   let value = prop.initializer;
   while (ts.isAsExpression(value) || ts.isSatisfiesExpression(value)) value = value.expression;
   return value;
+}
+
+/** An expression without the `as`, `satisfies` and parentheses around it. */
+function unwrap(ts: Ts, expr: TS.Expression): TS.Expression {
+  let at = expr;
+  while (
+    ts.isAsExpression(at) ||
+    ts.isSatisfiesExpression(at) ||
+    ts.isParenthesizedExpression(at)
+  ) {
+    at = at.expression;
+  }
+  return at;
+}
+
+/** A call's options as an object literal: written in place, or a name the file binds once, with `const`, to one. Undefined for anything else (an import, a call, a `let`). */
+export function objectArgument(
+  ts: Ts,
+  sf: TS.SourceFile,
+  arg: TS.Expression | undefined,
+): TS.ObjectLiteralExpression | undefined {
+  if (!arg) return undefined;
+  const value = unwrap(ts, arg);
+  if (ts.isObjectLiteralExpression(value)) return value;
+  if (!ts.isIdentifier(value)) return undefined;
+  const declarations: TS.VariableDeclaration[] = [];
+  const visit = (node: TS.Node): void => {
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.name.text === value.text
+    ) {
+      declarations.push(node);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  const [only] = declarations;
+  if (declarations.length !== 1 || !only?.initializer) return undefined;
+  if (!(only.parent.flags & ts.NodeFlags.Const)) return undefined;
+  const init = unwrap(ts, only.initializer);
+  return ts.isObjectLiteralExpression(init) ? init : undefined;
+}
+
+/** A node to find again once the file is formatted: its kind, its text without what formatting may change, and how many such nodes come before it. */
+export type Anchor = { kind: TS.SyntaxKind; text: string; ordinal: number };
+
+const formatFree = (text: string) => text.replace(/[\s,;()'"`]/g, "");
+
+/** Every node of a kind whose format-free text is `text`, in the order they are written. */
+function nodesLike(ts: Ts, sf: TS.SourceFile, kind: TS.SyntaxKind, text: string): TS.Node[] {
+  const found: TS.Node[] = [];
+  const visit = (node: TS.Node): void => {
+    if (node.kind === kind && formatFree(node.getText(sf)) === text) found.push(node);
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return found;
+}
+
+/** The anchor of the outermost node that starts at `pos`; undefined where none does. */
+export function anchorAt(ts: Ts, sf: TS.SourceFile, pos: number): Anchor | undefined {
+  let found: TS.Node | undefined;
+  const visit = (node: TS.Node): void => {
+    if (found || pos < node.pos || pos >= node.end) return;
+    if (node.getStart(sf) === pos) found = node;
+    else ts.forEachChild(node, visit);
+  };
+  ts.forEachChild(sf, visit);
+  if (!found) return undefined;
+  const node = found;
+  const text = formatFree(node.getText(sf));
+  return { kind: node.kind, text, ordinal: nodesLike(ts, sf, node.kind, text).indexOf(node) };
+}
+
+/** Where an anchored node starts in another text of the same file; undefined when it is not there. */
+export function findAnchor(ts: Ts, sf: TS.SourceFile, anchor: Anchor): number | undefined {
+  return nodesLike(ts, sf, anchor.kind, anchor.text)[anchor.ordinal]?.getStart(sf);
 }
 
 /** The expression's text, parenthesized when a member access on it would bind wrong (`a ?? b` becomes `(a ?? b)`). */

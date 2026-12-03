@@ -1,5 +1,6 @@
 // `stack.config.ts`, written when the app has none: the packages it composes, as the template writes them. Copier never writes it on an update (it is the app's own), so the upgrade does.
 import type * as TS from "typescript";
+import { AUTH, INFRA, NOTIFY, STACK, stackEntry } from "../modules.ts";
 import { parse, type Ts } from "../syntax.ts";
 
 export const STACK_CONFIG = "stack.config.ts";
@@ -9,10 +10,10 @@ const HEADER =
   "// The packages this app composes, for the `stack` CLI: their commands, build steps and doctor checks, and the marked blocks `stack sync-blocks` writes into AGENTS.md, CLAUDE.md, .gitignore and .env.example. Scaffolded once; the app's own from then on.";
 /** Each package the config may compose: its import and its entry in `packages`, in the template's order. */
 const PACKAGES = {
-  infra: { from: "@wwchen/stack-infra/stack", name: "infra", entry: "infra()" },
-  notify: { from: "@wwchen/stack-notify/stack", name: "notify", entry: "notify()" },
+  infra: { from: stackEntry(INFRA), name: "infra", entry: "infra()" },
+  notify: { from: stackEntry(NOTIFY), name: "notify", entry: "notify()" },
   auth: {
-    from: "@wwchen/stack-auth/stack",
+    from: stackEntry(AUTH),
     name: "authCommands",
     entry: `authCommands({ auth: () => import("./${AUTH_FILE}").then((m) => m.auth) })`,
   },
@@ -27,13 +28,13 @@ export function stackConfig(
   if (read(STACK_CONFIG) !== undefined) return { composed: [], todos: [] };
   const todos: string[] = [];
   const composed = [PACKAGES.infra];
-  if (dependsOn("@wwchen/stack-notify")) composed.push(PACKAGES.notify);
-  if (dependsOn("@wwchen/stack-auth")) {
+  if (dependsOn(NOTIFY)) composed.push(PACKAGES.notify);
+  if (dependsOn(AUTH)) {
     const auth = read(AUTH_FILE);
     const loader = `authCommands({ auth: () => import("<the file>").then((m) => m.<its auth object>) })`;
     if (auth === undefined) {
       todos.push(
-        `${STACK_CONFIG}: the app depends on @wwchen/stack-auth and has no ${AUTH_FILE}; add ${loader} to its packages, or stack user:create and user:role are missing`,
+        `${STACK_CONFIG}: the app depends on ${AUTH} and has no ${AUTH_FILE}; add ${loader} to its packages, or stack user:create and user:role are missing`,
       );
     } else if (!exportsAuth(ts, parse(ts, AUTH_FILE, auth))) {
       todos.push(
@@ -45,7 +46,7 @@ export function stackConfig(
   }
 
   const imports = [
-    { from: "@wwchen/stack", name: "defineStack" },
+    { from: STACK, name: "defineStack" },
     ...composed.map(({ from, name }) => ({ from, name })),
   ].sort((a, b) => (a.from < b.from ? -1 : 1));
   const entries = composed.map((p) => p.entry);

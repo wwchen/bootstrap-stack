@@ -1,5 +1,6 @@
 // `healthRoute({ db: D, migrationsFolder: M, token })` becomes `healthRoute({ token, checks: [databaseCheck(D, { migrationsFolder: M })] })`, with `databaseCheck` imported from `@wwchen/stack/db`.
 import type * as TS from "typescript";
+import { NEXT, STACK } from "../modules.ts";
 import {
   bindingsOf,
   calls,
@@ -8,14 +9,14 @@ import {
   findProperty,
   importsOf,
   NO_CHANGE,
+  objectArgument,
   rewriteElements,
   type Todo,
   type Ts,
   valueText,
 } from "../syntax.ts";
 
-const NEXT = "@wwchen/stack/next";
-const DB = "@wwchen/stack/db";
+const DB = `${STACK}/db`;
 const BY_HAND =
   "pass checks: [databaseCheck(db, { migrationsFolder })] in place of db and migrationsFolder";
 
@@ -29,15 +30,18 @@ export function healthRouteEdit(ts: Ts, sf: TS.SourceFile, path: string): FileCh
   const check = bindingsOf(ts, sf, DB, "databaseCheck");
   let local = [...check.locals][0];
 
+  const seen = new Set<TS.ObjectLiteralExpression>();
   const visit = (node: TS.Node): void => {
     if (ts.isCallExpression(node) && calls(ts, node, "healthRoute", bindings)) {
-      const options = node.arguments[0];
-      if (!options || !ts.isObjectLiteralExpression(options)) {
+      const options = objectArgument(ts, sf, node.arguments[0]);
+      if (!options) {
         todo(
           node,
           `healthRoute's options are not an object literal the upgrade can read; ${BY_HAND}`,
         );
-      } else {
+      } else if (!seen.has(options)) {
+        // A `const` of options several calls share is rewritten once.
+        seen.add(options);
         const db = findProperty(ts, options, "db");
         const folder = findProperty(ts, options, "migrationsFolder");
         if (!db) {

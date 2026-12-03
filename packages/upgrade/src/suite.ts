@@ -2,36 +2,26 @@
 //
 // Imports are found with the TypeScript compiler API, never by searching text: a comment or a string that names an old path stays as it is.
 import type * as TS from "typescript";
+import { AUTH, NOTIFY, STACK } from "./modules.ts";
 import {
   type Edit,
   type FileChange,
   hasIdentifier,
+  moduleReferences,
   splitDeclaration,
   type Todo,
   type Ts,
 } from "./syntax.ts";
 
-export const STACK = "@wwchen/stack";
-export const AUTH = "@wwchen/stack-auth";
-export const NOTIFY = "@wwchen/stack-notify";
 /** The packages the suite move adds to the app, at the stack's version. */
 export const SUITE = [AUTH, NOTIFY];
-const MAIL = "@wwchen/stack/mail";
+const MAIL = `${STACK}/mail`;
 /** Each old path and the specifier that replaces it. A Map, so no string matches an inherited property name. */
 const MOVED = new Map<string, string>([
-  ["@wwchen/stack/auth", AUTH],
-  ["@wwchen/stack/auth/better-auth", `${AUTH}/better-auth`],
-  ["@wwchen/stack/auth/proxy", `${AUTH}/proxy`],
+  [`${STACK}/auth`, AUTH],
+  [`${STACK}/auth/better-auth`, `${AUTH}/better-auth`],
+  [`${STACK}/auth/proxy`, `${AUTH}/proxy`],
   [MAIL, NOTIFY],
-]);
-/** Vitest's calls whose first argument is a module specifier: a mock left on an old path stops applying once the code imports the new one. */
-export const VI_MODULE_CALLS = new Set([
-  "mock",
-  "doMock",
-  "unmock",
-  "doUnmock",
-  "importActual",
-  "importMock",
 ]);
 /** The one name `@wwchen/stack/mail` exports that lives in auth, not notify. */
 const MAGIC = "waitForMagicLink";
@@ -202,11 +192,10 @@ export function releaseAgeEdit(text: string | undefined, names: string[]): Works
   return { text: lines.join("\n"), added: missing, manual: [] };
 }
 
-/** Moves every import and export specifier (static, dynamic, `import type`, `import x = require`) off the old paths. Comments and other strings are never changed; a string that is exactly an old path is pointed out. */
+/** Moves every import and export specifier (static, dynamic, `import type`, `import x = require`, `vi.mock`) off the old paths. Comments and other strings are never changed; a string that is exactly an old path is pointed out on a run that changes the file. */
 export function moveImports(ts: Ts, sf: TS.SourceFile, path: string): FileChange {
   const edits: Edit[] = [];
   const todos: Todo[] = [];
-  const specifiers = new Set<TS.Node>();
   let usesMagic: boolean | undefined;
   const mentionsMagic = () => {
     usesMagic ??= hasIdentifier(ts, sf, new Set([MAGIC]));
@@ -214,7 +203,7 @@ export function moveImports(ts: Ts, sf: TS.SourceFile, path: string): FileChange
   };
   const replace = (literal: TS.StringLiteralLike, to: string) =>
     edits.push({ start: literal.getStart(sf) + 1, end: literal.end - 1, text: to });
-  /** A specifier that brings in the module whole (namespace, dynamic, `require`, type query). */
+  /** A specifier that brings in the module whole (namespace, dynamic, `require`, type query, mock). */
   const whole = (literal: TS.StringLiteralLike) => {
     const to = MOVED.get(literal.text);
     if (!to) return;
@@ -229,59 +218,27 @@ export function moveImports(ts: Ts, sf: TS.SourceFile, path: string): FileChange
     replace(literal, to);
   };
 
+  const references = moduleReferences(ts, sf);
+  for (const { literal, declaration } of references) {
+    if (!declaration) whole(literal);
+    else if (literal.text !== MAIL) {
+      const to = MOVED.get(literal.text);
+      if (to) replace(literal, to);
+    } else {
+      const split = splitDeclaration(ts, sf, declaration, new Set([MAGIC]), AUTH, NOTIFY);
+      if (split === "whole") whole(literal);
+      else edits.push(split);
+    }
+  }
+
+  // A string that is exactly an old path may name the module (a path built for `import()`, a mock's name); an app already moved may keep one on purpose, so it is pointed out only while the file still changes.
+  const specifiers = new Set<TS.Node>(references.map((r) => r.literal));
   const visit = (node: TS.Node): void => {
-    if (
-      (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
-      node.moduleSpecifier &&
-      ts.isStringLiteral(node.moduleSpecifier)
-    ) {
-      specifiers.add(node.moduleSpecifier);
-      const literal = node.moduleSpecifier;
-      if (literal.text !== MAIL) {
-        const to = MOVED.get(literal.text);
-        if (to) replace(literal, to);
-      } else {
-        const split = splitDeclaration(ts, sf, node, new Set([MAGIC]), AUTH, NOTIFY);
-        if (split === "whole") whole(literal);
-        else edits.push(split);
-      }
-    } else if (
-      ts.isImportEqualsDeclaration(node) &&
-      ts.isExternalModuleReference(node.moduleReference) &&
-      ts.isStringLiteralLike(node.moduleReference.expression)
-    ) {
-      specifiers.add(node.moduleReference.expression);
-      whole(node.moduleReference.expression);
-    } else if (
-      ts.isCallExpression(node) &&
-      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
-      node.arguments[0] &&
-      ts.isStringLiteralLike(node.arguments[0])
-    ) {
-      specifiers.add(node.arguments[0]);
-      whole(node.arguments[0]);
-    } else if (
-      ts.isImportTypeNode(node) &&
-      ts.isLiteralTypeNode(node.argument) &&
-      ts.isStringLiteral(node.argument.literal)
-    ) {
-      specifiers.add(node.argument.literal);
-      whole(node.argument.literal);
-    } else if (
-      ts.isCallExpression(node) &&
-      ts.isPropertyAccessExpression(node.expression) &&
-      ts.isIdentifier(node.expression.expression) &&
-      node.expression.expression.text === "vi" &&
-      VI_MODULE_CALLS.has(node.expression.name.text) &&
-      node.arguments[0] &&
-      ts.isStringLiteralLike(node.arguments[0])
-    ) {
-      specifiers.add(node.arguments[0]);
-      whole(node.arguments[0]);
-    } else if (ts.isStringLiteralLike(node) && !specifiers.has(node) && MOVED.has(node.text)) {
+    if (ts.isStringLiteralLike(node) && !specifiers.has(node) && MOVED.has(node.text)) {
       const { text: name } = node;
       todos.push({
         pos: node.getStart(sf),
+        whileChanging: true,
         say: (line) =>
           `${path}:${line}: a string names "${name}" outside an import; if it names the module, change it to "${MOVED.get(name)}"`,
       });

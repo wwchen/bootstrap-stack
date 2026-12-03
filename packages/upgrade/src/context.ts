@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-export type ExecOptions = { inherit?: boolean };
+/** `inherit`: the child shares this process's terminal. `input`: written to the child's stdin, its stderr discarded. */
+export type ExecOptions = { inherit?: boolean; input?: string };
 export type ExecResult = { stdout: string; code: number };
 
 /**
@@ -14,8 +15,6 @@ export type UpgradeDeps = {
   log(message: string): void;
   error(message: string): void;
   env: Record<string, string | undefined>;
-  /** The release this upgrade moves the app onto: this package's own version unless given. */
-  version?: string;
 };
 
 /** This package's own version. Its package.json sits one level above both `src/` and `dist/`. */

@@ -1,5 +1,6 @@
 // `vitest.config.ts` passes auth's test-only secret: `stackVitestConfig({ test: { env: { ...authTestEnv, …existing } } })`, with `authTestEnv` imported from `@wwchen/stack-auth/env`.
 import type * as TS from "typescript";
+import { AUTH_ENV, STACK } from "../modules.ts";
 import {
   bindingsOf,
   calls,
@@ -15,14 +16,13 @@ import {
 } from "../syntax.ts";
 
 export const VITEST_CONFIG = "vitest.config.ts";
-const PRESET = "@wwchen/stack/configs/vitest";
+const PRESET = `${STACK}/configs/vitest`;
 const SECRET = "authTestEnv";
-const BY_HAND = `add ...${SECRET} (from "@wwchen/stack-auth/env") to stackVitestConfig's test.env`;
+const BY_HAND = `add ...${SECRET} (from "${AUTH_ENV}") to stackVitestConfig's test.env`;
 
 export function vitestConfigEdit(ts: Ts, sf: TS.SourceFile, path: string): FileChange {
-  const bindings = bindingsOf(ts, sf, PRESET, "stackVitestConfig");
-  if (bindings.locals.size + bindings.namespaces.size === 0) return NO_CHANGE;
   if (hasIdentifier(ts, sf, new Set([SECRET]))) return NO_CHANGE;
+  const bindings = bindingsOf(ts, sf, PRESET, "stackVitestConfig");
   const found: TS.CallExpression[] = [];
   const visit = (node: TS.Node): void => {
     if (ts.isCallExpression(node) && calls(ts, node, "stackVitestConfig", bindings))
@@ -35,7 +35,9 @@ export function vitestConfigEdit(ts: Ts, sf: TS.SourceFile, path: string): FileC
     todos: [{ pos: node.getStart(sf), say: (line) => `${path}:${line}: ${what}; ${BY_HAND}` }],
   });
   const [call] = found;
-  if (!call) return NO_CHANGE;
+  // A config built without the stack's preset still needs the secret, or auth's tests fail to start.
+  if (!call)
+    return todo(sf.statements[0] ?? sf, `it does not call stackVitestConfig from "${PRESET}"`);
   if (found.length > 1) return todo(call, "stackVitestConfig is called more than once");
 
   const edits = envEdits(ts, sf, call);
@@ -45,7 +47,7 @@ export function vitestConfigEdit(ts: Ts, sf: TS.SourceFile, path: string): FileC
   edits.push({
     start: preset.end,
     end: preset.end,
-    text: `\nimport { ${SECRET} } from ${quote}@wwchen/stack-auth/env${quote};`,
+    text: `\nimport { ${SECRET} } from ${quote}${AUTH_ENV}${quote};`,
   });
   return { edits, todos: [] };
 }

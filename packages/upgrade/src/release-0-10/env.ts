@@ -1,5 +1,6 @@
 // Moves the app's env onto fragments: `defineEnv({ schema: { ...stackEnvSchema, …own }, productionRequired: [...stackProductionRequired, …], groups: { ...stackGroups, … } })` becomes `defineEnv({ fragments: [coreEnv, dbEnv, …], schema: { …own }, … })`, and a bare `stackEnv()` the same with no own fields.
 import type * as TS from "typescript";
+import { AUTH_ENV, CONNECTIONS, ENV, NOTIFY, STACK } from "../modules.ts";
 import {
   applyEdits,
   bindingsOf,
@@ -9,6 +10,7 @@ import {
   findProperty,
   hasIdentifier,
   importsOf,
+  moduleReferences,
   NO_CHANGE,
   propertyName,
   propertyValue,
@@ -16,8 +18,6 @@ import {
   type Todo,
   type Ts,
 } from "../syntax.ts";
-
-const ENV = "@wwchen/stack/env";
 
 export type Fragment = { name: string; from: string; vars: readonly string[] };
 
@@ -30,22 +30,22 @@ export const FRAGMENTS = {
   },
   db: {
     name: "dbEnv",
-    from: "@wwchen/stack/db/env",
+    from: `${STACK}/db/env`,
     vars: ["DATABASE_URL", "DATABASE_URL_UNPOOLED", "PRODUCTION_DATABASE_HOST"],
   },
   connections: {
     name: "connectionsEnv",
-    from: "@wwchen/stack/connections/env",
+    from: `${CONNECTIONS}/env`,
     vars: ["TOKEN_ENCRYPTION_KEY"],
   },
   auth: {
     name: "authEnv",
-    from: "@wwchen/stack-auth/env",
+    from: AUTH_ENV,
     vars: ["BETTER_AUTH_SECRET", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"],
   },
   notify: {
     name: "notifyEnv",
-    from: "@wwchen/stack-notify",
+    from: NOTIFY,
     vars: ["RESEND_API_KEY", "EMAIL_FROM", "MAGIC_LINK_SINK_PATH"],
   },
 } as const satisfies Record<string, Fragment>;
@@ -66,6 +66,7 @@ const sortKey = (specifier: string) => specifier.replaceAll("/", "\u0000");
 export function envEdit(fragments: Fragment[]) {
   const list = `fragments: [${fragments.map((f) => f.name).join(", ")}]`;
   return (ts: Ts, sf: TS.SourceFile, path: string): FileChange => {
+    if (!sf.text.includes(ENV)) return NO_CHANGE;
     const decls = importsOf(ts, sf, ENV);
     /** Each local name bound to a split name, to that name. */
     const split = new Map<string, string>();
@@ -78,12 +79,19 @@ export function envEdit(fragments: Fragment[]) {
         }
       }
     }
-    if (split.size === 0) return NO_CHANGE;
     const todo = (node: TS.Node, say: (line: number) => string): Todo => ({
       pos: node.getStart(sf),
       say,
     });
     const byHand = `move it onto defineEnv({ ${list}, schema: { …the app's own } }) by hand`;
+    const elsewhere = elsewhereUses(ts, sf, decls).map(([node, names]) =>
+      todo(
+        node,
+        (line) =>
+          `${path}:${line}: ${names.join(", ")} ${names.length === 1 ? "is" : "are"} not exported by ${ENV} in this release; ${byHand}`,
+      ),
+    );
+    if (split.size === 0) return { edits: [], todos: elsewhere };
     const defineEnv = bindingsOf(ts, sf, ENV, "defineEnv");
 
     // Every use of a split name must sit where the rewrite knows it: spread into (or the whole of) its property of defineEnv's options, or `stackEnv(source?)` called.
@@ -148,7 +156,13 @@ export function envEdit(fragments: Fragment[]) {
       return { call, prop, element };
     }
     visit(sf);
-    if (others.length > 0) return { edits: [], todos: others };
+    if (others.length + elsewhere.length > 0) {
+      return { edits: [], todos: [...elsewhere, ...others] };
+    }
+    // Imported and never used: only the import goes, and no fragment comes in for it.
+    if (uses.size === 0 && stackEnvCalls.length === 0) {
+      return { edits: decls.flatMap((decl) => withoutSplit(ts, sf, decl, split) ?? []), todos: [] };
+    }
 
     const edits: Edit[] = [];
     const todos: Todo[] = [];
@@ -305,23 +319,18 @@ function importEdits(
   for (const decl of decls) {
     const bindings = decl.importClause?.namedBindings;
     if (!bindings || !ts.isNamedImports(bindings)) continue;
+    if (decl !== first) {
+      const edit = withoutSplit(ts, sf, decl, split);
+      if (edit) edits.push(edit);
+      continue;
+    }
     const kept = bindings.elements
       .filter((el) => !split.has(el.name.text))
       .map((el) => el.getText(sf));
-    if (decl === first) {
-      for (const f of added.filter((f) => f.from === ENV)) kept.push(f.name);
-      if (needsDefine) kept.push("defineEnv");
-      kept.sort((a, b) => (a < b ? -1 : 1));
-    } else if (kept.length === bindings.elements.length) continue;
+    for (const f of added.filter((f) => f.from === ENV)) kept.push(f.name);
+    if (needsDefine) kept.push("defineEnv");
+    kept.sort((a, b) => (a < b ? -1 : 1));
     const start = decl.getStart(sf);
-    if (decl !== first) {
-      edits.push(
-        kept.length > 0
-          ? { start: bindings.getStart(sf), end: bindings.end, text: `{ ${kept.join(", ")} }` }
-          : { start, end: decl.end + 1, text: "" },
-      );
-      continue;
-    }
     lines.push([
       ENV,
       `import ${decl.importClause?.name ? `${decl.importClause.name.text}, ` : ""}{ ${kept.join(", ")} } from ${quote}${ENV}${quote};`,
@@ -333,4 +342,64 @@ function importEdits(
     edits.push({ start, end: decl.end, text: lines.map(([, text]) => text).join("\n") });
   }
   return { edits };
+}
+
+/** An import of `@wwchen/stack/env` without the split names it binds: their names dropped, or the whole declaration when it binds nothing else. Undefined when it binds none of them. */
+function withoutSplit(
+  ts: Ts,
+  sf: TS.SourceFile,
+  decl: TS.ImportDeclaration,
+  split: Map<string, string>,
+): Edit | undefined {
+  const clause = decl.importClause;
+  const bindings = clause?.namedBindings;
+  if (!clause || !bindings || !ts.isNamedImports(bindings)) return undefined;
+  const kept = bindings.elements.filter((el) => !split.has(el.name.text));
+  if (kept.length === bindings.elements.length) return undefined;
+  if (kept.length > 0) {
+    const names = kept.map((el) => el.getText(sf)).join(", ");
+    return { start: bindings.getStart(sf), end: bindings.end, text: `{ ${names} }` };
+  }
+  // `import x, { split }` keeps its default import.
+  if (clause.name) return { start: clause.name.end, end: bindings.end, text: "" };
+  const end = sf.text[decl.end] === "\n" ? decl.end + 1 : decl.end;
+  return { start: decl.getStart(sf), end, text: "" };
+}
+
+/** Each place the file reaches a split name other than through a named import: a re-export from `@wwchen/stack/env`, or a namespace import read by name (`ns.stackEnvSchema`). */
+function elsewhereUses(
+  ts: Ts,
+  sf: TS.SourceFile,
+  decls: TS.ImportDeclaration[],
+): [TS.Node, string[]][] {
+  const found: [TS.Node, string[]][] = [];
+  for (const { literal, declaration } of moduleReferences(ts, sf)) {
+    if (literal.text !== ENV || !declaration || !ts.isExportDeclaration(declaration)) continue;
+    const clause = declaration.exportClause;
+    if (!clause || !ts.isNamedExports(clause)) continue;
+    const names = clause.elements
+      .map((el) => (el.propertyName ?? el.name).text)
+      .filter((name) => SPLIT.has(name));
+    if (names.length > 0) found.push([declaration, names]);
+  }
+  const namespaces = new Set(
+    decls.flatMap((decl) => {
+      const bindings = decl.importClause?.namedBindings;
+      return bindings && ts.isNamespaceImport(bindings) ? [bindings.name.text] : [];
+    }),
+  );
+  if (namespaces.size === 0) return found;
+  const visit = (node: TS.Node): void => {
+    if (
+      ts.isPropertyAccessExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      namespaces.has(node.expression.text) &&
+      SPLIT.has(node.name.text)
+    ) {
+      found.push([node, [node.name.text]]);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return found;
 }

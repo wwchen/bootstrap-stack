@@ -2,9 +2,12 @@ import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { OWN_VERSION } from "../src/context.ts";
+import { editFile } from "../src/index.ts";
 import { FRAGMENTS } from "../src/release-0-10/env.ts";
+import type { FileEdit } from "../src/release-0-10/index.ts";
 import {
   appFrom,
   example,
@@ -78,9 +81,7 @@ describe("this release's edits", () => {
   });
 
   it("leaves an app that typechecks", async () => {
-    const root = app("template-shaped", {
-      extra: { "next-env.d.ts": read(example, "next-env.d.ts") },
-    });
+    const root = app("template-shaped");
     expect((await upgrade(root)).code).toBe(0);
     expect(typecheck(root)).toEqual([]);
   });
@@ -150,27 +151,183 @@ describe("this release's edits", () => {
 });
 
 describe("what it leaves for a person", () => {
-  const report = `import { apiHandler } from "@wwchen/stack/next";
+  const route = (options: string) => `import { apiHandler } from "@wwchen/stack/next";
 import { auth } from "../../../lib/auth.ts";
+import { shared } from "./options.ts";
 
-const options = { auth, label: "GET /api/report" };
+${options}
 
-export const GET = apiHandler(options, async () => Response.json({ ok: true }));
+export const GET = apiHandler(shared, async () => Response.json({ ok: true }));
 `;
+  const ROUTE = "src/app/api/report/route.ts";
+  const cannotRead =
+    "apiHandler's options are not an object literal the upgrade can read; pass gate: <auth>.gate({ admin }) in place of auth and admin";
 
-  it("prints an apiHandler call built from a variable, with file and line, and leaves it", async () => {
-    const root = app("already-upgraded", { extra: { "src/app/api/report/route.ts": report } });
+  it("prints an apiHandler call whose options it cannot read, with file and line, and leaves it", async () => {
+    const text = route("export const label = auth;");
+    const root = app("already-upgraded", { extra: { [ROUTE]: text } });
     const todoFile = join(tempDir(), "todo.txt");
     const { code: exit, out } = await upgrade(root, {
       env: { STACK_UPGRADE_TODO_FILE: todoFile },
     });
     expect(exit).toBe(0);
-    expect(read(root, "src/app/api/report/route.ts")).toBe(report);
-    const line =
-      "src/app/api/report/route.ts:6: apiHandler's options are not an object literal the upgrade can read; pass gate: <auth>.gate({ admin }) in place of auth and admin";
+    expect(read(root, ROUTE)).toBe(text);
+    const line = `${ROUTE}:7: ${cannotRead}`;
     expect(out).toBe(`stack-upgrade: ${line}`);
     // The copier-update workflow lists the same lines in the upgrade PR.
     expect(readFileSync(todoFile, "utf8")).toBe(`${line}\n`);
+  });
+
+  it("counts a line to do by hand in the file as Biome leaves it", async () => {
+    // The rewritten POST outgrows its line, and Biome splits it over several above the GET.
+    const text = route(
+      'export const POST = apiHandler({ auth, admin: true, label: "POST /api/report" }, async () => Response.json({ ok: true }));',
+    );
+    const root = app("already-upgraded", { extra: { [ROUTE]: text } });
+    installModules(root);
+    const { code: exit, out } = await upgrade(root);
+    expect(exit).toBe(0);
+    const written = read(root, ROUTE);
+    expect(written).toContain("gate: auth.gate({ admin: true })");
+    const at = written.split("\n").findIndex((l) => l.startsWith("export const GET")) + 1;
+    expect(at).toBeGreaterThan(7);
+    expect(out).toContain(`stack-upgrade: ${ROUTE}:${at}: ${cannotRead}`);
+  });
+
+  it("rewrites an apiHandler call whose options are a const of the file, and says nothing on the next run", async () => {
+    const text = `import { apiHandler } from "@wwchen/stack/next";
+import { auth } from "../../../lib/auth.ts";
+
+const options = { auth, admin: true, label: "GET /api/report" };
+
+export const GET = apiHandler(options, async () => Response.json({ ok: true }));
+export const POST = apiHandler(options, async () => Response.json({ ok: true }));
+`;
+    const root = app("already-upgraded", { extra: { [ROUTE]: text } });
+    const first = await upgrade(root);
+    expect(first.code).toBe(0);
+    expect(read(root, ROUTE)).toBe(
+      text.replace("{ auth, admin: true,", "{ gate: auth.gate({ admin: true }),"),
+    );
+    expect(first.out).toContain(`  ${ROUTE}`);
+    expect((await upgrade(root)).out).toBe("stack-upgrade: nothing to change");
+  });
+
+  it("says nothing of a const of options that holds a gate", async () => {
+    const text = `import { apiHandler } from "@wwchen/stack/next";
+import { auth } from "../../../lib/auth.ts";
+
+const options = { gate: auth.gate(), label: "GET /api/report" };
+
+export const GET = apiHandler(options, async () => Response.json({ ok: true }));
+`;
+    const root = app("already-upgraded", { extra: { [ROUTE]: text } });
+    expect((await upgrade(root)).out).toBe("stack-upgrade: nothing to change");
+    expect(read(root, ROUTE)).toBe(text);
+  });
+
+  it("says nothing of auth mocked whole in a file that imports safeNext from the stack, and points it out while the file still moves", async () => {
+    const settled = `import { safeNext } from "@wwchen/stack/http";
+import { vi } from "vitest";
+
+vi.mock("@wwchen/stack-auth", () => ({ createAuth: vi.fn() }));
+
+export const next = safeNext("/");
+`;
+    const root = app("already-upgraded", { extra: { "tests/unit/next.test.ts": settled } });
+    expect((await upgrade(root)).out).toBe("stack-upgrade: nothing to change");
+
+    const moving = settled.replace("@wwchen/stack/http", "@wwchen/stack-auth");
+    const other = app("already-upgraded", { extra: { "tests/unit/next.test.ts": moving } });
+    const { out } = await upgrade(other);
+    expect(read(other, "tests/unit/next.test.ts")).toContain('from "@wwchen/stack/http"');
+    expect(out).toContain(
+      'stack-upgrade: tests/unit/next.test.ts:4: "@wwchen/stack-auth" is imported whole and the file uses safeNext or clientIp; import those from "@wwchen/stack/http"',
+    );
+  });
+
+  it("points out auth read through a namespace for a moved name on every run", async () => {
+    const text = `import * as auth from "@wwchen/stack-auth";
+
+export const next = auth.safeNext("/");
+`;
+    const root = app("already-upgraded", { extra: { "src/next.ts": text } });
+    const line =
+      'stack-upgrade: src/next.ts:1: "@wwchen/stack-auth" is imported whole and the file uses safeNext or clientIp; import those from "@wwchen/stack/http"';
+    expect((await upgrade(root)).out).toBe(line);
+    expect((await upgrade(root)).out).toBe(line);
+    expect(read(root, "src/next.ts")).toBe(text);
+  });
+
+  it("drops a split name the file imports and never uses, and imports no fragment for it", async () => {
+    const text = `import { defineEnv, stackEnvSchema } from "@wwchen/stack/env";
+
+export const define = defineEnv;
+`;
+    const root = app("already-upgraded", { extra: { "src/lib/define.ts": text } });
+    expect((await upgrade(root)).code).toBe(0);
+    expect(read(root, "src/lib/define.ts")).toBe(
+      text.replace("{ defineEnv, stackEnvSchema }", "{ defineEnv }"),
+    );
+    const alone = app("already-upgraded", {
+      extra: {
+        "src/lib/alone.ts": 'import { stackEnvSchema } from "@wwchen/stack/env";\n\nexport {};\n',
+      },
+    });
+    await upgrade(alone);
+    expect(read(alone, "src/lib/alone.ts")).toBe("\nexport {};\n");
+  });
+
+  it("prints a re-export of a split name from @wwchen/stack/env, and one read through a namespace", async () => {
+    const text = `import * as stackEnv from "@wwchen/stack/env";
+
+export { stackEnvSchema } from "@wwchen/stack/env";
+export const groups = stackEnv.stackGroups;
+`;
+    const root = app("already-upgraded", { extra: { "src/lib/reexport.ts": text } });
+    const { out } = await upgrade(root);
+    expect(read(root, "src/lib/reexport.ts")).toBe(text);
+    const byHand =
+      "move it onto defineEnv({ fragments: [coreEnv, dbEnv, connectionsEnv, authEnv, notifyEnv], schema: { …the app's own } }) by hand";
+    expect(out).toBe(
+      [
+        `stack-upgrade: src/lib/reexport.ts:3: stackEnvSchema is not exported by @wwchen/stack/env in this release; ${byHand}`,
+        `stack-upgrade: src/lib/reexport.ts:4: stackGroups is not exported by @wwchen/stack/env in this release; ${byHand}`,
+      ].join("\n"),
+    );
+  });
+
+  it("prints a vitest.config.ts that does not call the stack's preset, where the app depends on auth", async () => {
+    const config =
+      'import { defineConfig } from "vitest/config";\n\nexport default defineConfig({});\n';
+    const root = app("already-upgraded", { extra: { "vitest.config.ts": config } });
+    const { out } = await upgrade(root);
+    expect(read(root, "vitest.config.ts")).toBe(config);
+    expect(out).toBe(
+      'stack-upgrade: vitest.config.ts:1: it does not call stackVitestConfig from "@wwchen/stack/configs/vitest"; add ...authTestEnv (from "@wwchen/stack-auth/env") to stackVitestConfig\'s test.env',
+    );
+  });
+
+  it("names the files Biome could not format", async () => {
+    const root = app("custom-shaped", {
+      untracked: { "node_modules/@biomejs/biome/package.json": "{}\n" },
+    });
+    const { code: exit, out } = await upgrade(root, { biomeCode: 1 });
+    expect(exit).toBe(0);
+    expect(out).toContain(
+      "stack-upgrade: Biome could not format src/app/api/admin/users/route.ts, src/app/api/status/route.ts, src/app/api/things/[id]/route.ts, src/lib/env.ts, src/server/limits.ts, stack.config.ts, vitest.config.ts; run `pnpm lint:fix`.",
+    );
+  });
+
+  it("leaves a file whose rewrite does not parse as it was, and names it", () => {
+    const original = "export const x = 1;\n";
+    const breaks: FileEdit = () => ({ edits: [{ start: 0, end: 0, text: "(" }], todos: [] });
+    const file = editFile(ts, "src/x.ts", original, [], [breaks]);
+    expect(file.text).toBe(original);
+    expect(file.release).toBe(false);
+    expect(file.todos.map((todo) => todo.say(1))).toEqual([
+      "src/x.ts: the upgrade's rewrite of it does not parse (Expression expected.), so it is left as it was; make this release's changes to it by hand",
+    ]);
   });
 
   it("prints env.ts in another shape and leaves it", async () => {

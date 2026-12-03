@@ -1,5 +1,6 @@
 // `apiHandler({ auth: X, admin: Y, …rest }, fn)` becomes `apiHandler({ gate: X.gate({ admin: Y }), …rest }, fn)`, in any file; without `admin`, `X.gate()`.
 import type * as TS from "typescript";
+import { NEXT } from "../modules.ts";
 import {
   bindingsOf,
   calls,
@@ -8,13 +9,13 @@ import {
   findProperty,
   memberBase,
   NO_CHANGE,
+  objectArgument,
   rewriteElements,
   type Todo,
   type Ts,
   valueText,
 } from "../syntax.ts";
 
-const NEXT = "@wwchen/stack/next";
 const BY_HAND = "pass gate: <auth>.gate({ admin }) in place of auth and admin";
 
 export function apiHandlerEdit(ts: Ts, sf: TS.SourceFile, path: string): FileChange {
@@ -25,15 +26,18 @@ export function apiHandlerEdit(ts: Ts, sf: TS.SourceFile, path: string): FileCha
   const todo = (node: TS.Node, what: string) =>
     todos.push({ pos: node.getStart(sf), say: (line) => `${path}:${line}: ${what}` });
 
+  const seen = new Set<TS.ObjectLiteralExpression>();
   const visit = (node: TS.Node): void => {
     if (ts.isCallExpression(node) && calls(ts, node, "apiHandler", bindings)) {
-      const options = node.arguments[0];
-      if (!options || !ts.isObjectLiteralExpression(options)) {
+      const options = objectArgument(ts, sf, node.arguments[0]);
+      if (!options) {
         todo(
           node,
           `apiHandler's options are not an object literal the upgrade can read; ${BY_HAND}`,
         );
-      } else {
+      } else if (!seen.has(options)) {
+        // A `const` of options several calls share is rewritten once.
+        seen.add(options);
         const change = rewrite(ts, sf, options);
         if (typeof change === "string") todo(node, `${change}; ${BY_HAND}`);
         else edits.push(...change);

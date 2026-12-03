@@ -14,6 +14,6 @@ What it does, each step a no-op on an app already moved:
 - Moves imports off the paths the suite's packages took over.
 - Writes `stack.config.ts` when the app has none, composing `infra()`, `notify()` and auth's commands.
 - Moves `env.ts` onto the packages' env fragments, `apiHandler` onto a gate, `healthRoute` onto `databaseCheck`, gives Vitest auth's test secret, and imports `safeNext` and `clientIp` from `@wwchen/stack/http`.
-- Formats the files it wrote with the app's Biome, then installs, so the next `stack` command can load `stack.config.ts`.
+- Writes every file, then installs, so the next `stack` command can load `stack.config.ts`.
 
-Every edit reads the TypeScript syntax tree and is worked out before any file is written. A shape it cannot rewrite is printed as `<file>:<line>: <what to change by hand>` and left as it is, with exit 0; a file with merge-conflict markers is listed and left. With `STACK_UPGRADE_TODO_FILE` set, those lines are also written to that file, which the copier-update workflow lists in its pull request.
+Every edit reads the TypeScript syntax tree and is a splice at a node's position; each file it rewrites is then formatted with the app's Biome, when the app has one, and all of it is worked out before any file is written. A shape it cannot rewrite is printed as `<file>:<line>: <what to change by hand>`, its line counted in the file as written, and left as it is, with exit 0; a file with merge-conflict markers, or one that does not parse, is listed and left. On an app already moved, a line is printed only for something still left to change. With `STACK_UPGRADE_TODO_FILE` set, those lines are also written to that file, which the copier-update workflow lists in its pull request.
