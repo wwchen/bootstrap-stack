@@ -78,7 +78,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       # The example's tests run the built package and its CLI.
-      - run: pnpm --filter @wwchen/stack build
+      - run: pnpm --filter @wwchen/stack... build
 
       - run: pnpm test
 

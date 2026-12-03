@@ -37,6 +37,7 @@ describe("toolchain", () => {
   it("the stack names its dependencies and peers at exact versions", () => {
     expect(Object.keys(stackPkg.dependencies).sort()).toEqual([
       "@vercel/functions",
+      "@wwchen/stack-notify",
       "better-auth",
       "pg",
       "zod",
@@ -58,13 +59,22 @@ describe("toolchain", () => {
       ...stackPkg.dependencies,
       ...stackPkg.peerDependencies,
     })) {
-      expect(version, name).toMatch(/^\d+\.\d+\.\d+$/);
+      // Workspace packages are linked by `workspace:*` and published at the stack's version.
+      if (name.startsWith("@wwchen/")) expect(version, name).toBe("workspace:*");
+      else expect(version, name).toMatch(/^\d+\.\d+\.\d+$/);
     }
   });
 
   // The stack's package.json is the one place these versions are edited; `pnpm sync-pins` writes them into the template and the example.
   it("the template and the example pin every package they share with the stack at the stack's version", () => {
-    const pins: Record<string, string> = { ...stackPkg.dependencies, ...stackPkg.peerDependencies };
+    const pins: Record<string, string> = Object.fromEntries(
+      (
+        Object.entries({ ...stackPkg.dependencies, ...stackPkg.peerDependencies }) as [
+          string,
+          string,
+        ][]
+      ).filter(([name]) => !name.startsWith("@wwchen/")),
+    );
     const example = JSON.parse(read("examples/basic/package.json"));
     for (const [file, pkg] of [
       ["template", templatePkg],

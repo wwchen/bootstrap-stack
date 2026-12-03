@@ -2,12 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import {
-  countSinkLines,
-  createMailer,
-  mailerFromEnv,
-  waitForMagicLink,
-} from "../src/mail/index.ts";
+import { countSinkLines, createMailer, mailerFromEnv, waitForLink } from "../src/index.ts";
 
 const mail = {
   to: "alice@example.com",
@@ -150,25 +145,25 @@ describe("mailerFromEnv", () => {
   );
 });
 
-describe("waitForMagicLink", () => {
+describe("waitForLink", () => {
   it("returns the first line after afterLine", async () => {
     const path = sinkFile();
     writeFileSync(path, "https://x.test/old\nhttps://x.test/new\nhttps://x.test/newer\n");
     expect(countSinkLines(path)).toBe(3);
-    expect(await waitForMagicLink(path, 1)).toBe("https://x.test/new");
-    expect(await waitForMagicLink(path, 0)).toBe("https://x.test/old");
+    expect(await waitForLink(path, 1)).toBe("https://x.test/new");
+    expect(await waitForLink(path, 0)).toBe("https://x.test/old");
   });
 
   it("waits for a line that arrives later", async () => {
     const path = sinkFile();
     expect(countSinkLines(path)).toBe(0);
     setTimeout(() => writeFileSync(path, "https://x.test/late\n"), 150);
-    expect(await waitForMagicLink(path, 0, 2000)).toBe("https://x.test/late");
+    expect(await waitForLink(path, 0, 2000)).toBe("https://x.test/late");
   });
 
   it("rejects on timeout", async () => {
     const path = sinkFile();
     writeFileSync(path, "https://x.test/old\n");
-    await expect(waitForMagicLink(path, 1, 300)).rejects.toThrow(/No magic link/);
+    await expect(waitForLink(path, 1, 300)).rejects.toThrow(/No magic link/);
   });
 });

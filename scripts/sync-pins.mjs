@@ -8,7 +8,12 @@ import { fileURLToPath } from "node:url";
 
 const repo = fileURLToPath(new URL("..", import.meta.url));
 const stack = JSON.parse(readFileSync(join(repo, "packages", "stack", "package.json"), "utf8"));
-const pins = { ...stack.dependencies, ...stack.peerDependencies };
+const pins = Object.fromEntries(
+  Object.entries({ ...stack.dependencies, ...stack.peerDependencies }).filter(
+    // Workspace packages are published at the stack's version, not pinned by name.
+    ([name]) => !name.startsWith("@wwchen/"),
+  ),
+);
 
 const escapeRegExp = (name) => name.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 

@@ -1,17 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-const packageDir = fileURLToPath(new URL("..", import.meta.url));
-
-const pkg = JSON.parse(readFileSync(`${packageDir}/package.json`, "utf8")) as {
-  bin: Record<string, string>;
-};
+const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
 
 type PackResult = { files: { path: string }[] }[];
 
-function packedPaths(): string[] {
+function packedPaths(packageDir: string): string[] {
   const out = execFileSync("npm", ["pack", "--dry-run", "--json"], {
     cwd: packageDir,
     encoding: "utf8",
@@ -22,22 +18,36 @@ function packedPaths(): string[] {
   return result.files.map((file) => file.path);
 }
 
-describe("published tarball", () => {
-  const paths = packedPaths();
+// Each published package carries the same guarantees; `packages/auth` joins when it exists.
+const packages = [
+  { dir: "packages/stack", extra: ["configs/", "blocks/"], bin: true },
+  { dir: "packages/notify", extra: [], bin: false },
+  { dir: "packages/auth", extra: [], bin: false },
+].filter(({ dir }) => existsSync(`${repoRoot}/${dir}/package.json`));
 
-  it("contains the build, configs, blocks, README and the bin entry", () => {
+describe.each(packages)("published tarball: $dir", ({ dir, extra, bin }) => {
+  const packageDir = `${repoRoot}/${dir}`;
+  const pkg = JSON.parse(readFileSync(`${packageDir}/package.json`, "utf8")) as {
+    bin?: Record<string, string>;
+  };
+  const paths = packedPaths(packageDir);
+
+  it("contains the build, README and package.json", () => {
     expect(paths.some((p) => p.startsWith("dist/"))).toBe(true);
-    expect(paths.some((p) => p.startsWith("configs/"))).toBe(true);
-    expect(paths.some((p) => p.startsWith("blocks/"))).toBe(true);
+    for (const prefix of extra) expect(paths.some((p) => p.startsWith(prefix))).toBe(true);
     expect(paths).toContain("README.md");
     expect(paths).toContain("package.json");
-    for (const bin of Object.values(pkg.bin)) expect(paths).toContain(bin.replace(/^\.\//, ""));
+    if (bin) {
+      for (const entry of Object.values(pkg.bin ?? {})) {
+        expect(paths).toContain(entry.replace(/^\.\//, ""));
+      }
+    }
   });
 
   it("carries the MIT licence, the same text as the repository's", () => {
     expect(paths).toContain("LICENSE");
     const licence = readFileSync(`${packageDir}/LICENSE`, "utf8");
-    expect(licence).toBe(readFileSync(`${packageDir}/../../LICENSE`, "utf8"));
+    expect(licence).toBe(readFileSync(`${repoRoot}/LICENSE`, "utf8"));
     expect(licence).toMatch(/^MIT License\n\nCopyright \(c\) \d{4} Will Chen\n/);
   });
 
