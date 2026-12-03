@@ -278,11 +278,15 @@ export function envEdit(fragments: Fragment[]) {
         todos: [todo(imports.at, (line) => `${path}:${line}: ${imports.todo}; ${byHand}`)],
       };
     // The template's comment on the call says the stack gives the variables; the fragments make that false.
-    for (const call of [...uses.keys(), ...stackEnvCalls]) {
-      const comment = templateCommentEdits(ts, sf, path, call, ENV_COMMENT);
-      edits.push(...comment.edits);
-      todos.push(...comment.todos);
-    }
+    const comment = templateCommentEdits(
+      ts,
+      sf,
+      path,
+      [...uses.keys(), ...stackEnvCalls],
+      ENV_COMMENT,
+    );
+    edits.push(...comment.edits);
+    todos.push(...comment.todos);
     return { edits: [...edits, ...imports.edits], todos };
   };
 }

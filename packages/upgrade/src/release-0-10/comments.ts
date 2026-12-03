@@ -34,28 +34,34 @@ const words = (comment: string) =>
     .trim();
 
 /**
- * The comments before the statement that holds `node`: one that is `comment.template09` (however it is wrapped or indented) becomes `comment.template`; one in the app's own words that `comment.stale` matches is a line to do by hand.
+ * The comments before each top-level statement that holds one of `nodes`, once per statement however many of `nodes` it holds: one that is `comment.template09` (however it is wrapped or indented) becomes `comment.template`; one in the app's own words that `comment.stale` matches is a line to do by hand.
  */
 export function templateCommentEdits(
   ts: Ts,
   sf: TS.SourceFile,
   path: string,
-  node: TS.Node,
+  nodes: readonly TS.Node[],
   comment: TemplateComment,
 ): FileChange {
-  let statement = node;
-  while (statement.parent && !ts.isSourceFile(statement.parent)) statement = statement.parent;
+  const statements = new Set<TS.Node>();
+  for (const node of nodes) {
+    let statement = node;
+    while (statement.parent && !ts.isSourceFile(statement.parent)) statement = statement.parent;
+    statements.add(statement);
+  }
   const edits: Edit[] = [];
   const todos: FileChange["todos"] = [];
-  for (const range of ts.getLeadingCommentRanges(sf.text, statement.getFullStart()) ?? []) {
-    const text = sf.text.slice(range.pos, range.end);
-    if (words(text) === words(comment.template09)) {
-      edits.push({ start: range.pos, end: range.end, text: comment.template });
-    } else if (comment.stale.test(text)) {
-      todos.push({
-        pos: range.pos,
-        say: (line) => `${path}:${line}: reword this comment: ${comment.why}`,
-      });
+  for (const statement of statements) {
+    for (const range of ts.getLeadingCommentRanges(sf.text, statement.getFullStart()) ?? []) {
+      const text = sf.text.slice(range.pos, range.end);
+      if (words(text) === words(comment.template09)) {
+        edits.push({ start: range.pos, end: range.end, text: comment.template });
+      } else if (comment.stale.test(text)) {
+        todos.push({
+          pos: range.pos,
+          say: (line) => `${path}:${line}: reword this comment: ${comment.why}`,
+        });
+      }
     }
   }
   return { edits, todos };

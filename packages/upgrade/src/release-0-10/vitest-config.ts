@@ -51,7 +51,7 @@ export function vitestConfigEdit(ts: Ts, sf: TS.SourceFile, path: string): FileC
     text: `\nimport { ${SECRET} } from ${quote}${AUTH_ENV}${quote};`,
   });
   // The template's comment on the call says the preset gives test-only secrets; the secret is auth's.
-  const comment = templateCommentEdits(ts, sf, path, call, VITEST_COMMENT);
+  const comment = templateCommentEdits(ts, sf, path, [call], VITEST_COMMENT);
   return { edits: [...edits, ...comment.edits], todos: comment.todos };
 }
 

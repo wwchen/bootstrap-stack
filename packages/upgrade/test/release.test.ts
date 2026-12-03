@@ -478,6 +478,42 @@ export const env = defineEnv({ schema: { ...stackEnvSchema } });
       ]);
     });
 
+    // Both calls climb to the one statement, which carries one comment: one edit of it, one line.
+    it("rewrites two calls in one statement under one comment, and prints its line once", async () => {
+      const twice = (comment: string) => `import { stackEnv } from "@wwchen/stack/env";
+
+const ci = process.env.CI === "1";
+${comment}
+export const env = ci ? stackEnv() : stackEnv();
+`;
+      const template09 =
+        "/**\n * The stack's variables plus this app's. Add a variable to `schema` (and `.env.example`, outside the stack block); add it to `productionRequired` if production cannot run without it.\n */";
+      const template =
+        "/**\n * Each package's variables (its fragment) plus this app's. Add a variable to `schema` (and `.env.example`, outside the stack's blocks); add it to `productionRequired` if production cannot run without it.\n */";
+      const fragments =
+        "defineEnv({ fragments: [coreEnv, dbEnv, connectionsEnv, authEnv, notifyEnv] })";
+
+      const ours = app("already-upgraded", { extra: { "src/lib/env.ts": twice(template09) } });
+      const first = await upgrade(ours);
+      expect(first.code).toBe(0);
+      expect(first.out).not.toMatch(/src\/lib\/env\.ts:\d+/);
+      expect(read(ours, "src/lib/env.ts")).toContain(
+        `${template}\nexport const env = ci ? ${fragments} : ${fragments};\n`,
+      );
+
+      const own = app("already-upgraded", {
+        extra: { "src/lib/env.ts": twice("// The stack's variables plus ours.") },
+      });
+      const { code: exit, out } = await upgrade(own);
+      expect(exit).toBe(0);
+      expect(read(own, "src/lib/env.ts")).toContain(
+        `// The stack's variables plus ours.\nexport const env = ci ? ${fragments} : ${fragments};\n`,
+      );
+      expect(out.split("\n").filter((line) => line.includes("reword this comment"))).toEqual([
+        "stack-upgrade: src/lib/env.ts:8: reword this comment: each package gives its own variables (a fragment) and its own `.env.example` block",
+      ]);
+    });
+
     it("leaves a comment that says nothing the rewrite makes false, and says nothing of it", async () => {
       const root = app("already-upgraded", {
         extra: { "vitest.config.ts": vitest("// The app's tests.") },
