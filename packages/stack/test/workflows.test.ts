@@ -35,6 +35,9 @@ function runShell(script: string, env: Record<string, string>, cwd?: string) {
   });
 }
 
+/** The packages release.yml publishes, dependencies first: auth depends on notify, the stack on both. */
+const releasedInOrder = ["notify", "auth", "stack"];
+
 const workflows = [
   ".github/workflows/ci.yml",
   ".github/workflows/app-ci.yml",
@@ -381,7 +384,7 @@ describe("workflows", () => {
     expect(text).toMatch(/Copier left conflicts in:[\s\S]*exit 1/);
   });
 
-  it("release-please keeps one version for the package, template and workflows", () => {
+  it("release-please keeps one version for the packages, template and workflows", () => {
     const config = JSON.parse(read("release-please-config.json"));
     const manifest = JSON.parse(read(".release-please-manifest.json"));
     const pkg = config.packages["."];
@@ -390,8 +393,14 @@ describe("workflows", () => {
       typeof f === "string" ? f : f.path,
     );
     expect(extra).toContain("copier.yml");
-    expect(extra).toContain("packages/stack/package.json");
-    expect(manifest["."]).toBe(JSON.parse(read("packages/stack/package.json")).version);
+    for (const name of releasedInOrder) {
+      expect(pkg["extra-files"]).toContainEqual({
+        type: "json",
+        path: `packages/${name}/package.json`,
+        jsonpath: "$.version",
+      });
+      expect(manifest["."]).toBe(JSON.parse(read(`packages/${name}/package.json`)).version);
+    }
   });
 
   it("before 1.0, a breaking change bumps the minor version, not to 1.0.0", () => {
@@ -399,14 +408,17 @@ describe("workflows", () => {
     expect(pkg["bump-minor-pre-major"]).toBe(true);
   });
 
-  it("the package declares the repository npm provenance checks against", () => {
-    const pkg = JSON.parse(read("packages/stack/package.json"));
-    expect(pkg.repository).toEqual({
-      type: "git",
-      url: "git+https://github.com/wwchen/bootstrap-stack.git",
-      directory: "packages/stack",
-    });
-  });
+  it.each(releasedInOrder)(
+    "packages/%s declares the repository npm provenance checks against",
+    (name) => {
+      const pkg = JSON.parse(read(`packages/${name}/package.json`));
+      expect(pkg.repository).toEqual({
+        type: "git",
+        url: "git+https://github.com/wwchen/bootstrap-stack.git",
+        directory: `packages/${name}`,
+      });
+    },
+  );
 
   it("publishes the release's own tag, never the commit the run started from", () => {
     const workflow = read(".github/workflows/release.yml");
@@ -448,17 +460,161 @@ describe("workflows", () => {
       }
     });
 
-    it("refuses to publish a package whose version is not the tag's", () => {
+    it("refuses to publish when any package's version is not the tag's", () => {
       const script = runBlock(publish(), "The tag carries its own version", 10);
       const dir = mkdtempSync(join(tmpdir(), "release-version-"));
+      const write = (name: string, version: string) => {
+        mkdirSync(join(dir, "packages", name), { recursive: true });
+        writeFileSync(join(dir, "packages", name, "package.json"), JSON.stringify({ version }));
+      };
       try {
-        mkdirSync(join(dir, "packages/stack"), { recursive: true });
-        writeFileSync(
-          join(dir, "packages/stack/package.json"),
-          JSON.stringify({ version: "0.2.1" }),
-        );
+        for (const name of releasedInOrder) write(name, "0.2.1");
         expect(runShell(script, { TAG: "v0.2.1" }, dir).status).toBe(0);
         expect(runShell(script, { TAG: "v0.2.2" }, dir).status).not.toBe(0);
+        for (const name of releasedInOrder) {
+          write(name, "0.2.2");
+          const result = runShell(script, { TAG: "v0.2.1" }, dir);
+          expect(result.status, name).not.toBe(0);
+          expect(result.stdout, name).toContain(`packages/${name}/package.json says v0.2.2`);
+          write(name, "0.2.1");
+        }
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  });
+
+  it("the publish job builds and tests every package, with provenance through trusted publishing", () => {
+    const publish = read(".github/workflows/release.yml").split("\n  publish:")[1] ?? "";
+    expect(publish).toMatch(/id-token: write/);
+    expect(publish).toMatch(/- run: pnpm -r build\n/);
+    expect(publish).toMatch(/- run: pnpm -r test\n/);
+    expect(publish.indexOf("pnpm -r test")).toBeLessThan(publish.indexOf("- name: Publish"));
+  });
+
+  describe("the publish step, run as Actions runs it", () => {
+    const script = () =>
+      runBlock(read(".github/workflows/release.yml").split("\n  publish:")[1] ?? "", "Publish", 10);
+
+    /** A checkout with the three packages at `version`, and `pnpm` and `npm` stand-ins that log each call. */
+    function checkout(version: string) {
+      const dir = mkdtempSync(join(tmpdir(), "release-publish-"));
+      for (const name of releasedInOrder) {
+        mkdirSync(join(dir, "packages", name), { recursive: true });
+        const pkgName = name === "stack" ? "@wwchen/stack" : `@wwchen/stack-${name}`;
+        writeFileSync(
+          join(dir, "packages", name, "package.json"),
+          JSON.stringify({ name: pkgName, version }),
+        );
+      }
+      const bin = join(dir, "bin");
+      mkdirSync(bin);
+      // pnpm pack: writes the tarball into --pack-destination and reports it as `pnpm pack --json` does.
+      writeFileSync(
+        join(bin, "pnpm"),
+        `#!/bin/sh
+echo "pnpm $* in $(basename "$(dirname "$PWD")")/$(basename "$PWD")" >> "$LOG"
+[ "$1" = pack ] || exit 0
+while [ $# -gt 0 ]; do [ "$1" = --pack-destination ] && dest="$2"; shift; done
+file="$dest/$(node -p "require('./package.json').name.slice(1).replace('/', '-') + '-' + require('./package.json').version").tgz"
+: > "$file"
+printf '{"name": "x", "filename": "%s"}\\n' "$file"
+`,
+        { mode: 0o755 },
+      );
+      // npm view answers the version only when it is in PUBLISHED; an unknown package is a 404, as npm does.
+      writeFileSync(
+        join(bin, "npm"),
+        `#!/bin/sh
+echo "npm $*" >> "$LOG"
+if [ "$1" = view ]; then
+  case " $PUBLISHED " in *" $2 "*) echo "\${2##*@}" ;; *) echo "npm error code E404" >&2; exit 1 ;; esac
+fi
+[ "$1" = publish ] && [ "$FAIL_PUBLISH" != "" ] && case "$2" in *"$FAIL_PUBLISH"*) exit 1 ;; esac
+exit 0
+`,
+        { mode: 0o755 },
+      );
+      const run = (env: Record<string, string> = {}) => {
+        const log = join(dir, "calls.log");
+        writeFileSync(log, "");
+        const result = runShell(
+          script(),
+          {
+            PATH: `${bin}:${process.env.PATH ?? ""}`,
+            TMPDIR: dir,
+            LOG: log,
+            PUBLISHED: "",
+            ...env,
+          },
+          dir,
+        );
+        return { ...result, calls: readFileSync(log, "utf8").trim().split("\n").filter(Boolean) };
+      };
+      return { dir, run };
+    }
+
+    it("packs each package with pnpm pack and publishes the tarball: notify, then auth, then the stack", () => {
+      const { dir, run } = checkout("0.7.0");
+      try {
+        const result = run();
+        expect(result.status, result.stderr).toBe(0);
+        const packs = result.calls.filter((call) => call.startsWith("pnpm pack"));
+        expect(packs.map((call) => call.split(" in ")[1])).toEqual([
+          "packages/notify",
+          "packages/auth",
+          "packages/stack",
+        ]);
+        const publishes = result.calls.filter((call) => call.startsWith("npm publish"));
+        expect(publishes).toHaveLength(3);
+        const tarballs = ["stack-notify", "stack-auth", "stack"].map(
+          (n) => `wwchen-${n}-0.7.0.tgz`,
+        );
+        for (const [i, tarball] of tarballs.entries()) {
+          const [, , path, ...flags] = publishes[i].split(" ");
+          expect(path.endsWith(`/${tarball}`), path).toBe(true);
+          expect(flags).toEqual(["--provenance", "--access", "public"]);
+        }
+        // Each is checked on npm before it is packed.
+        const order = result.calls.map((call) => call.split(" ").slice(0, 3).join(" "));
+        expect(order.filter((call) => !call.startsWith("npm publish"))).toEqual([
+          "npm view @wwchen/stack-notify@0.7.0",
+          "pnpm pack --pack-destination",
+          "npm view @wwchen/stack-auth@0.7.0",
+          "pnpm pack --pack-destination",
+          "npm view @wwchen/stack@0.7.0",
+          "pnpm pack --pack-destination",
+        ]);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("skips a package whose version npm already has, and publishes the rest", () => {
+      const { dir, run } = checkout("0.7.0");
+      try {
+        const result = run({ PUBLISHED: "@wwchen/stack-notify@0.7.0 @wwchen/stack-auth@0.7.0" });
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout).toContain("@wwchen/stack-notify@0.7.0 is already on npm");
+        expect(result.stdout).toContain("@wwchen/stack-auth@0.7.0 is already on npm");
+        const packs = result.calls.filter((call) => call.startsWith("pnpm pack"));
+        expect(packs.map((call) => call.split(" in ")[1])).toEqual(["packages/stack"]);
+        const publishes = result.calls.filter((call) => call.startsWith("npm publish"));
+        expect(publishes).toHaveLength(1);
+        expect(publishes[0]).toContain("wwchen-stack-0.7.0.tgz");
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("stops at the first publish that fails, so a dependent is never published without it", () => {
+      const { dir, run } = checkout("0.7.0");
+      try {
+        const result = run({ FAIL_PUBLISH: "wwchen-stack-auth-" });
+        expect(result.status).not.toBe(0);
+        const publishes = result.calls.filter((call) => call.startsWith("npm publish"));
+        expect(publishes).toHaveLength(2);
+        expect(publishes.join("\n")).not.toContain("wwchen-stack-0.7.0.tgz");
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }

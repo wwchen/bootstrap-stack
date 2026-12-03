@@ -1,6 +1,6 @@
 # @wwchen/stack
 
-Shared building blocks for Next.js 16 apps on Neon, Better Auth, Resend and lew-ds. Apps are normally created from the Copier template in [wwchen/bootstrap-stack](https://github.com/wwchen/bootstrap-stack), which wires everything below; this README is the package's reference.
+Shared building blocks for Next.js 16 apps on Neon, Better Auth, Resend and lew-ds. Sign-in is [`@wwchen/stack-auth`](../auth) and mail is [`@wwchen/stack-notify`](../notify), released with this package under the same version. Apps are normally created from the Copier template in [wwchen/bootstrap-stack](https://github.com/wwchen/bootstrap-stack), which wires everything below; this README is the package's reference.
 
 Requires Node 24. The peer dependencies are exact pins: `next`, `react`, `react-dom`, `drizzle-orm`, `@lew-ds/lds`, `@lew-ds/lds-react`, `@lew-ds/open-icons`; `typescript` takes patch releases (`~`), and `stack migrate-suite` parses the app's imports with it. `@electric-sql/pglite` and `@electric-sql/pglite-socket` are optional peers for tests and local development, and `storybook` and `@storybook/nextjs-vite` for an app's Storybook.
 
@@ -11,10 +11,10 @@ Requires Node 24. The peer dependencies are exact pins: `next`, `react`, `react-
 | `@wwchen/stack/env` | `stackEnvSchema` and `stackEnv()`: the shared variables, validated; production requires `APP_URL` (derived on Vercel when unset), `DATABASE_URL`, `BETTER_AUTH_SECRET`, `RESEND_API_KEY`, `EMAIL_FROM`. `SKIP_ENV_VALIDATION=1` skips it in builds (never at production runtime). |
 | `@wwchen/stack/db` | the pooled client, `migrationStatus`, the dev-database guard that refuses production |
 | `@wwchen/stack/db/testing`, `/db/testing/isolate` | test databases: PGlite by default, a real Postgres when `TEST_DATABASE_URL` is set |
-| `@wwchen/stack/mail` | Resend through one `fetch`; development writes links to a sink file |
-| `@wwchen/stack/auth` | `createAuth`: sessions, sign-in and sign-out, the hourly sign-in limit, safe redirect targets |
-| `@wwchen/stack/auth/better-auth` | the Better Auth provider (magic link, optional Google for existing users, opt-in `emailAndPassword` reached through `createAuth`'s `signInWithPassword` and `password`) |
-| `@wwchen/stack/auth/proxy` | the `proxy.ts` helpers and `proxyMatcher` |
+| `@wwchen/stack/mail` | deprecated: re-exports [`@wwchen/stack-notify`](../notify); import that instead |
+| `@wwchen/stack/auth` | deprecated: re-exports [`@wwchen/stack-auth`](../auth); import that instead |
+| `@wwchen/stack/auth/better-auth` | deprecated: re-exports `@wwchen/stack-auth/better-auth`; import that instead |
+| `@wwchen/stack/auth/proxy` | deprecated: re-exports `@wwchen/stack-auth/proxy`; import that instead |
 | `@wwchen/stack/next` | `withStack(appConfig)` for `next.config.ts`, `apiHandler` and `readJson`, `cronRoute` (answers 500 when the job returns `alerting: true`) and `healthRoute` |
 | `@wwchen/stack/connections` | connected accounts (not sign-in): `connectionTable`, `createConnections` (start and callback route handlers, `token`, `list`, `connected`, `disconnect`), the `ConnectionProvider` type each app implements for its own services, AES-256-GCM token encryption under `TOKEN_ENCRYPTION_KEY` |
 | `@wwchen/stack/jobs` | multi-person scheduled jobs: `failingSince` and `isNewFailure` (alert on a failure's first 24 hours only), `mapLimit` |
@@ -23,7 +23,7 @@ Requires Node 24. The peer dependencies are exact pins: `next`, `react`, `react-
 | `@wwchen/stack/configs/tsconfig.next.json`, `/configs/biome.json`, `/configs/vitest` | shared tool configs, consumed with `extends` or an import |
 | `@wwchen/stack/testing/next` | tests only: `inServerAction` runs a function in a real Next server-action scope, `thrownBy` reads a `redirect()`/`notFound()` |
 
-Sign-in never creates users: every user is added first (`stack user:create`), has an email, and the email is unique, trimmed and lower-cased.
+The deprecated paths still work in this release; a later release removes them, and `stack migrate-suite` moves an app's imports off them. Sign-in never creates users: every user is added first (`stack user:create`), has an email, and the email is unique, trimmed and lower-cased.
 
 ### Connected accounts
 
@@ -68,4 +68,4 @@ The callback lands on `next` with `?connection=<provider>&result=<code>`, where 
 
 ## Versioning
 
-The package, the Copier template and the shared CI workflow share one version, tagged `vX.Y.Z`. Releases are published to npm with provenance.
+The package, `@wwchen/stack-auth`, `@wwchen/stack-notify`, the Copier template and the shared CI workflow share one version, tagged `vX.Y.Z`. Releases are published to npm with provenance.

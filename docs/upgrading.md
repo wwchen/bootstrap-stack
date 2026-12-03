@@ -32,12 +32,25 @@ pnpm exec stack sync-blocks
 
 An app's `drizzle/` is its own migration history: `copier update` never writes into it. When a release changes a table the stack owns, the Copier task `stack db:upgrade` generates the migration into `drizzle/` as `stack_<version>`, and it lands in the upgrade PR; review it there. App CI runs `stack db:check`, which fails while `src/db/schema.ts` has a change `drizzle/` has no migration for. The Vercel build applies the migration before the new code serves, so merge it with the upgrade, never after.
 
+**Releasing the stack:** a release that changes a package's tables says so under a **Database** heading in its release notes, naming the tables and what changed, so an app's owner knows the upgrade PR carries a migration to review. release-please writes the notes from commit subjects only, so the owner adds the heading to the release-please PR before merging it.
+
 ## Moving onto `@wwchen/stack-auth` and `@wwchen/stack-notify`
 
 Auth and mail moved out of `@wwchen/stack` into their own packages, and sign-in limits now count in a fifth auth table, `rate_limit`, so a limit holds across server instances. The old paths (`@wwchen/stack/auth`, `/auth/better-auth`, `/auth/proxy`, `/mail`) still work in this release, deprecated; a later release removes them.
 
-The upgrade PR does it by itself. The Copier task `stack migrate-suite` adds both packages to `package.json` at the stack's version, moves every import of an old path to the new package, and, where `src/db/schema.ts` and `src/lib/auth.ts` have the template's shape, exports `rateLimit` from `authTables()` and passes it to `betterAuthProvider`. Then `stack db:upgrade` generates the `rate_limit` table's migration. On an app already moved, `migrate-suite` says `nothing to change`.
+**Before the upgrade, so it installs on release day.** pnpm holds back a version for a day after it is published, unless `pnpm-workspace.yaml` exempts it by name. A new app's file exempts all three packages, but an existing app's is scaffold-once, so `copier update` never adds the two new names. Add them to its `minimumReleaseAgeExclude` (beside `@wwchen/stack`), or the upgrade PR's install of the new packages is held until they are a day old:
+
+```yaml
+minimumReleaseAgeExclude:
+  - "@wwchen/stack"
+  - "@wwchen/stack-auth"
+  - "@wwchen/stack-notify"
+```
+
+The upgrade PR does the rest by itself. The Copier task `stack migrate-suite` adds both packages to `package.json` at the stack's version, moves every import of an old path to the new package, and, where `src/db/schema.ts` and `src/lib/auth.ts` have the template's shape, exports `rateLimit` from `authTables()` and passes it to `betterAuthProvider`. Then `stack db:upgrade` generates the `rate_limit` table's migration. On an app already moved, `migrate-suite` says `nothing to change`.
 
 When `migrate-suite` prints lines to add, that file is not the template's shape and only its imports moved. Make it read as the printed lines say, then run `pnpm exec stack db:upgrade` and commit the migration it generates.
 
-Deploy the migration with the upgrade. An app whose `betterAuthProvider` gets the `rate_limit` table (from the edit above, or because it passes `authTables()` whole) answers every sign-in with `unavailable` until the table is migrated; one that passes `authTables()` whole while its schema does not export `rateLimit` gets no migration from `db:upgrade` until the schema line is added. An app whose auth does not get the table keeps counting in memory and logs a warning.
+**An app that passes `authTables()` whole to `betterAuthProvider`** gets the `rate_limit` table in its provider as soon as it upgrades. In `src/db/schema.ts`, export `rateLimit` from `authTables()` unless `migrate-suite` already did (the template's line is `export const { appUser, session, account, verification, rateLimit } = authTables();`), then run `pnpm exec stack db:upgrade` and commit the migration it generates. Without the export, `db:upgrade` generates nothing and `stack db:check` stays green, because the schema and `drizzle/` agree, while every sign-in answers `unavailable`, because the provider uses a table the database does not have.
+
+Deploy the migration with the upgrade: an app whose `betterAuthProvider` gets the `rate_limit` table answers every sign-in with `unavailable` until the table is migrated. An app whose auth does not get the table keeps counting in memory and logs a warning.

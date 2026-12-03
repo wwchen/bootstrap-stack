@@ -147,10 +147,11 @@ Apps on one Vercel Hobby account draw on the same allowances (daily cron schedul
 
 ## 8. Releases
 
-One version covers the package, the template and the shared workflow: release-please opens a release PR on `main`, merging it tags `vX.Y.Z`, and `release.yml` publishes `@wwchen/stack` with `npm publish --provenance --access public` from `packages/stack`, through npm trusted publishing (OIDC, no stored token). `copier.yml`'s `stack_version` default is bumped in the same PR, so the template, `@v{{stack_version}}` workflow pin and `copier update`'s `v${version}` ref all agree. Apps pick a release up through their `copier-update` workflow, one PR per release (`docs/upgrading.md`).
+One version covers the packages (`@wwchen/stack`, `@wwchen/stack-auth`, `@wwchen/stack-notify`), the template and the shared workflow: release-please opens a release PR on `main`, merging it tags `vX.Y.Z`, and `release.yml` builds and tests every package, then publishes `@wwchen/stack-notify`, `@wwchen/stack-auth` and `@wwchen/stack`, in that order (dependencies first), through npm trusted publishing (OIDC, no stored token). Each is packed with `pnpm pack`, which turns `workspace:*` into the exact version, and the tarball goes out with `npm publish <tarball> --provenance --access public`. `copier.yml`'s `stack_version` default is bumped in the same PR, so the template, `@v{{stack_version}}` workflow pin and `copier update`'s `v${version}` ref all agree. Apps pick a release up through their `copier-update` workflow, one PR per release (`docs/upgrading.md`).
 
 - **PR titles are conventional commits** (`fix(auth): …`, `feat(template): …`), checked by `pr-title.yml`: a squash merge commits the title to `main`, and release-please reads only conventional commits.
-- **Release runs go one at a time**, and `publish` checks out the release's tag and refuses a `packages/stack` version that is not the tag's.
+- **Release runs go one at a time**, and `publish` checks out the release's tag and refuses it when any package's version is not the tag's.
+- **A version npm already has is skipped**, so when a publish stops part-way (say auth is out but the stack is not), running the workflow by hand with the same tag publishes only what is missing.
 - **To publish a tagged release that never reached npm**, run the `release` workflow by hand (Actions → release → Run workflow) with its tag, `vX.Y.Z`.
 
 ### First publish (manual, by the owner)
@@ -169,6 +170,24 @@ Trusted publishing can only be configured on a package that already exists, so t
    (Provenance needs CI, so the first publish has none.)
 3. On npmjs.com, open the package, Settings, Trusted publisher, and add the GitHub Actions publisher: owner `wwchen`, repository `bootstrap-stack`, workflow `release.yml`.
 4. Remove `"release-as": "0.1.0"` from `release-please-config.json` in a PR, so later versions follow the commits. From the next release on, CI publishes.
+
+### A new package in the release (one-time, by the owner)
+
+npm configures a trusted publisher only on a package that exists, so a name the release has never published needs a hand-published placeholder first. Without it the first CI publish of that name fails, and the packages after it in the order are not published either. This applies to `@wwchen/stack-auth` and `@wwchen/stack-notify` before the first release that carries them, and to any package added to the release later.
+
+Do it right before merging that release's release-please PR: the trusted publisher must be used by a publish within two days of being added, or it has to be added again.
+
+1. Publish a `0.0.0` placeholder of each new name by hand, from an empty folder outside the repository:
+   ```sh
+   npm login
+   for name in stack-notify stack-auth; do
+     mkdir "$name" && printf '{ "name": "@wwchen/%s", "version": "0.0.0" }\n' "$name" > "$name/package.json"
+     (cd "$name" && npm publish --access public)
+   done
+   ```
+   Only the placeholder goes out by hand: every real version is published by CI, with provenance.
+2. On npmjs.com, open each new package, Settings, Trusted publisher, and add the same GitHub Actions publisher as the stack's: owner `wwchen`, repository `bootstrap-stack`, workflow `release.yml`.
+3. Merge the release PR. If its `publish` failed at a new package anyway (a step was missed, or the publisher expired), finish the steps (the placeholder is already there; add the publisher again if it expired), then run the `release` workflow by hand with the tag: it skips what npm already has.
 
 ### Versions before 1.0
 
