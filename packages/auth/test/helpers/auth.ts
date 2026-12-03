@@ -9,7 +9,7 @@ import * as fixture from "../fixtures/schema.ts";
 import { startTestDatabase, type TestDatabase } from "./database.ts";
 
 /**
- * A Better Auth provider over a throwaway database migrated from the fixture schema, with the mail sink as its inbox. Rate limiting is off: every request here comes from one address.
+ * A Better Auth provider over a throwaway database migrated from the fixture schema, with the mail sink as its inbox.
  */
 
 export const BASE_URL = "http://localhost:3000";
@@ -24,7 +24,6 @@ export const fixtureTables: Tables = {
   session: fixture.session,
   account: fixture.account,
   verification: fixture.verification,
-  rateLimit: fixture.rateLimit,
 };
 
 export type AuthHarness = {
@@ -49,7 +48,6 @@ export async function startAuth(): Promise<AuthHarness> {
       baseURL: BASE_URL,
       secret: SECRET,
       mailer: createMailer({ mode: "sink", sinkPath: sink }),
-      rateLimit: false,
       ...extra,
     });
   return {

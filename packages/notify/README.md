@@ -16,4 +16,3 @@ await mailer.send({ to, subject, text });
 | `countSinkLines(path)` | how many links the sink holds now |
 | `waitForLink(path, afterLine, timeoutMs?)` | the first link after line `afterLine`, polling until the timeout |
 
-`@wwchen/stack/mail` re-exports this package.

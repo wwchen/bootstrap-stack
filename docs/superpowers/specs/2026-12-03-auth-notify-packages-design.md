@@ -46,7 +46,9 @@ Every sign-in budget (magic links, Google starts, passwords, the per-route limit
 
 - A fifth auth table: `key` (an HMAC of the bucket with `BETTER_AUTH_SECRET`, so no address or email is stored), `count`, `window_start`. One atomic upsert per request that resets the count when the window has passed.
 - Expired rows are deleted as new ones are written.
-- `AuthTables.rateLimit` is optional in release N: without it, auth falls back to memory and logs a warning once. It becomes required when the re-exports go.
+- `AuthTables.rateLimit` is optional in release N: without it, auth falls back to memory and logs a warning once.
+
+Superseded (the owner's call, 2026-12-03): release N+1 removes every sign-in limit, durable or in memory. The table stays one more release, unused, and the release after drops it.
 
 ## The rate-limit table reaches apps
 

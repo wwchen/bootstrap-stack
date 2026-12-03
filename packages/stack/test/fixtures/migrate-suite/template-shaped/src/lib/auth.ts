@@ -13,10 +13,5 @@ export const auth = createAuth({
     baseURL: env.APP_URL,
     secret: env.BETTER_AUTH_SECRET,
     mailer,
-    // Better Auth's own per-caller limits, off outside production so local runs are not throttled.
-    rateLimit: env.NODE_ENV === "production",
   }),
-  // The sign-in budget per client address per hour; unlimited outside production.
-  rateLimitPerHour: env.NODE_ENV === "production" ? env.AUTH_RATE_LIMIT_PER_HOUR : Infinity,
-  trustedProxyHops: env.TRUSTED_PROXY_HOPS,
 });

@@ -16,7 +16,7 @@ function signInPath(code: string, next: string): string {
 }
 
 /**
- * `<form action={requestMagicLink}>` with `email` and `next`. Every address gets the same answer, `?sent=1`, whether anyone added it or not; only a refusal (`rate_limited`, `invalid_email`, `unavailable`) differs, and none of those says anything about the address.
+ * `<form action={requestMagicLink}>` with `email` and `next`. Every address gets the same answer, `?sent=1`, whether anyone added it or not; only a refusal (`invalid_email`, `unavailable`) differs, and none of those says anything about the address.
  */
 export async function requestMagicLink(form: FormData): Promise<void> {
   const next = safeNext(field(form, "next"));

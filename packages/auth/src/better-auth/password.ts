@@ -4,7 +4,7 @@ import type { AuthProvider, PasswordSetResult } from "../types.ts";
 import type { BetterAuthInstance } from "./index.ts";
 
 /**
- * Passwords over Better Auth, in-process only: `createAuth` spends the budgets before any of this runs, and Better Auth's own limiter never sees an in-process call. Built only when the provider has `emailAndPassword`.
+ * Passwords over Better Auth, in-process only, reached through `createAuth`. Built only when the provider has `emailAndPassword`.
  */
 
 type Passwords = NonNullable<AuthProvider["password"]>;

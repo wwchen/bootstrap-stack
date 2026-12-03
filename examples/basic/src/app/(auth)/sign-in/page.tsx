@@ -18,9 +18,6 @@ type Notice = { status: "success" | "error"; text: string };
 function noticeFor(params: Record<string, string | string[] | undefined>): Notice | null {
   const failed = first(params.failed);
   const error = first(params.error);
-  if (failed === "rate_limited") {
-    return { status: "error", text: "Too many sign-in requests from here. Try again later." };
-  }
   if (failed === "invalid_email") {
     return { status: "error", text: "Enter a valid email address." };
   }

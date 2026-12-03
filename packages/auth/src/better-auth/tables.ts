@@ -6,7 +6,7 @@ import { boolean, check, integer, pgTable, text, timestamp, uuid } from "drizzle
  *
  * **One user table.** Better Auth's user model *is* the app's user table (`app_user`, or the name the app passes, such as `user`): there is no second identity table to keep in sync, so removing a person cannot leave a sign-in-able account behind. App tables reference `appUser.id`, a uuid. `role` is declared to Better Auth as an additional field it never takes from a caller, and is set only by `users.ts`.
  *
- * Better Auth owns exactly the user, session, account and verification tables: no app column is ever added to them. `rate_limit` is the stack's own, where `createAuth` counts sign-in budgets (`./limits.ts`).
+ * Better Auth owns exactly the user, session, account and verification tables: no app column is ever added to them. `rate_limit` is the stack's own and no longer used; the next release drops it.
  */
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -75,7 +75,7 @@ export function authTables<TUser extends string = "app_user">(opts: { userTable?
     updatedAt: updatedAt(),
   });
 
-  // One row per budget: `key` is an HMAC of the bucket, so the table holds no address or email.
+  /** @deprecated Unused since sign-in limits were removed; the next release drops the table. Kept one release so an app's migration drops it only after no deployment writes to it. */
   const rateLimit = pgTable("rate_limit", {
     key: text("key").primaryKey(),
     count: integer("count").notNull(),
@@ -87,7 +87,5 @@ export function authTables<TUser extends string = "app_user">(opts: { userTable?
 
 type AllAuthTables = ReturnType<typeof authTables>;
 
-export type RateLimitTable = AllAuthTables["rateLimit"];
-
-/** The tables `betterAuthProvider` takes. `rateLimit` is optional in this release: an app that has not added the table yet keeps sign-in limits per instance. */
-export type AuthTables = Omit<AllAuthTables, "rateLimit"> & { rateLimit?: RateLimitTable };
+/** The tables `betterAuthProvider` takes. */
+export type AuthTables = Omit<AllAuthTables, "rateLimit">;

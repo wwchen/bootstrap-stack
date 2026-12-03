@@ -1,8 +1,6 @@
 import { z } from "zod";
 import { defineEnv, type EnvSource } from "./define-env.ts";
 
-const count = (fallback: number) => z.coerce.number().int().positive().default(fallback);
-
 /**
  * The variables every stack app shares. Apps extend it: `defineEnv({ schema: { ...stackEnvSchema, MY_VAR: z.string() }, ... })`. Blank values are treated as absent by `defineEnv`, so no field needs its own preprocessing.
  */
@@ -32,9 +30,8 @@ export const stackEnvSchema = {
   // Sign in with Google. Both or neither (group `google`).
   GOOGLE_CLIENT_ID: z.string().optional(),
   GOOGLE_CLIENT_SECRET: z.string().optional(),
-  // 0 on Vercel, which terminates the proxy chain itself.
+  // For `clientIp`: 0 on Vercel, which terminates the proxy chain itself.
   TRUSTED_PROXY_HOPS: z.coerce.number().int().nonnegative().default(0),
-  AUTH_RATE_LIMIT_PER_HOUR: count(10),
   LOG_LEVEL: z.string().default("info"),
 } satisfies z.ZodRawShape;
 

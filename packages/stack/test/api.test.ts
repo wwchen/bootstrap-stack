@@ -12,6 +12,7 @@ import {
 
 const user = (role: "admin" | "user"): Session => ({
   user: { id: "u1", email: "a@b.co", name: null, role, createdAt: new Date() },
+  createdAt: new Date(),
   expiresAt: new Date(Date.now() + 1000),
 });
 

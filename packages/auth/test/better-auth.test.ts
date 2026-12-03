@@ -168,6 +168,7 @@ describe("magic link", () => {
 describe("sessions", () => {
   it("reads the signed-in user, with their role, as an AppUser", async () => {
     const admin = await h.provider.users.add("boss@example.com", "admin");
+    const before = Date.now();
     const cookie = await signInByMagicLink(h.provider, h.sink, "boss@example.com");
 
     const current = await h.provider.getSession(headersWith(cookie));
@@ -180,6 +181,9 @@ describe("sessions", () => {
       createdAt: admin.createdAt,
     });
     expect(current?.expiresAt.getTime()).toBeGreaterThan(Date.now() + 29 * 24 * 3600 * 1000);
+    // When this session signed in: the reset window counts from it.
+    expect(current?.createdAt.getTime()).toBeGreaterThanOrEqual(before - 1000);
+    expect(current?.createdAt.getTime()).toBeLessThanOrEqual(Date.now());
   });
 
   it("answers null with no cookie", async () => {
@@ -517,7 +521,6 @@ describe("custom user table name is honoured", () => {
       baseURL: BASE_URL,
       secret: SECRET,
       mailer: createMailer({ mode: "sink", sinkPath: sink }),
-      rateLimit: false,
     });
 
     const added = await provider.users.add("kept@example.com", "admin");
