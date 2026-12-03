@@ -656,11 +656,12 @@ exit 0
     });
   });
 
-  it("Dependabot moves action SHAs in the repo, template and example together, and npm only for security", () => {
+  it("Dependabot moves action SHAs in the repo and template together, and npm only for security", () => {
     const config = read(".github/dependabot.yml");
     const actions =
       config.split("package-ecosystem: github-actions")[1]?.split("package-ecosystem:")[0] ?? "";
-    for (const dir of ['"/"', '"/template"', '"/examples/basic"']) expect(actions).toContain(dir);
+    for (const dir of ['"/"', '"/template"']) expect(actions).toContain(dir);
+    expect(actions).not.toContain("examples");
     expect(actions).toMatch(/groups:\n\s+actions:\n\s+patterns: \["\*"\]/);
     expect(actions).toMatch(/prefix: ci/);
     const npm = config.split("package-ecosystem: npm")[1] ?? "";

@@ -1,4 +1,4 @@
-# CI for this repository: the package, the generated example, the example's drift check, the tests on a real Postgres, and the workflows themselves.
+# CI for this repository: the package, the example app rendered fresh from the template, the tests on a real Postgres, and the workflows themselves.
 name: ci
 
 on:
@@ -32,20 +32,23 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # uv runs Copier: to render the example, and for the tests that render the template.
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      # The example is the template rendered now, never a committed copy. The second frozen install links it, and fails when the template's package.json and the lockfile disagree.
+      - run: pnpm --filter @wwchen/stack... build
+      - run: node scripts/render-example.mjs
+      - run: pnpm install --frozen-lockfile
+
       - run: pnpm lint
 
-      # Builds the package, then the example app (`next build`).
+      # Builds the packages, then the example app (`next build`).
       - run: pnpm -r build
 
       - run: pnpm typecheck
 
-      # uv runs Copier: for the tests that render the template, and for the check that regenerates examples/basic and fails on any difference.
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-
       # The package tests (including the packed tarball) and the example's tests.
       - run: pnpm test
-
-      - run: node scripts/check-example.mjs
 
   # The tests again on a real Postgres (TEST_DATABASE_URL), the mode every app's required integration job runs in.
   postgres:
@@ -77,8 +80,12 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
       # The example's tests run the built package and its CLI.
       - run: pnpm --filter @wwchen/stack... build
+      - run: node scripts/render-example.mjs
+      - run: pnpm install --frozen-lockfile
 
       - run: pnpm test
 
@@ -92,7 +99,10 @@ jobs:
       - name: Install actionlint
         run: bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/914e7df21a07ef503a81201c76d2b11c789d3fca/scripts/download-actionlint.bash) 1.7.12
 
-      # The template's workflows are linted as rendered in the example.
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      # The template's workflows are Jinja: they are linted as rendered.
+      - run: node scripts/render-example.mjs --no-blocks
       - run: ./actionlint -color .github/workflows/*.yml examples/basic/.github/workflows/*.yml
 
   ci-passed:

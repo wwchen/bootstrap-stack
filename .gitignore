@@ -7,3 +7,6 @@ dist
 *.log
 *.tsbuildinfo
 !.env.example
+
+# The template rendered: `pnpm example` writes it, CI renders it fresh.
+/examples/basic/

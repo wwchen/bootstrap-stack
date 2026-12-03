@@ -13,12 +13,12 @@ A shared stack for small apps: Next.js 16, Neon Postgres, Better Auth (magic lin
   The old paths `@wwchen/stack/auth`, `/auth/better-auth`, `/auth/proxy` and `/mail` are gone; `stack migrate-suite` moves an app off them (`docs/upgrading.md`).
 - **A Copier template** (`template/`, with `copier.yml` at the repository root): a new app, ready to deploy, with a Storybook (built in CI, and deployable as a second Vercel project), plus the CI, Renovate and `copier update` workflows that keep it current.
 
-`examples/basic` is the template rendered once. This repository's CI regenerates it and fails if it differs, so the template cannot drift from a working app.
+`examples/basic` is the template rendered: never committed, rendered fresh by this repository's CI and by `pnpm example`, then built and tested, so the template cannot drift from a working app.
 
 ## Principles
 
 1. **One way to do each thing.** The stack picks GitHub, Vercel, Next.js, Neon, Better Auth, Resend and LDS, and gives each concern one answer. Options are added only where an app genuinely differs (Google sign-in, a cron route).
-2. **The template is the reference app.** `examples/basic` is the template rendered and tested; CI fails when it drifts from what the template renders.
+2. **The template is the reference app.** CI renders it into `examples/basic`, builds it and runs its tests; there is no second copy to drift.
 3. **Apps stay current by default.** One version covers the packages, template and shared CI. Each app gets one upgrade PR a week; an app that falls behind still upgrades in one step.
 4. **Safe by default, not by discipline.** Local tooling and preview builds refuse the production database; dev and preview data come from a fake `seed` branch; sign-in never creates a user; authorization is checked on every request.
 5. **Agents are first-class contributors.** The rules an agent needs live in the repository, in `CLAUDE.md` and `AGENTS.md` blocks the stack owns and `stack sync-blocks` keeps current. Agents open pull requests and get them green; the owner merges.
@@ -52,7 +52,7 @@ Where it is going: a suite of `@wwchen/stack-*` packages, with a required core a
 | Gate: lint, typecheck, test pass before a task is done | CI (`ci-passed` is the one required check) | yes | yes |
 | Prose is never hard-wrapped (comments, Markdown) | `scripts/check-wraps.mjs` in `pnpm lint` | yes | no, convention |
 | Conventional-commit PR titles | `pr-title` workflow | yes | no |
-| Dependencies pinned exactly; template and example agree with the package | `toolchain.test.ts`, `pnpm sync-pins` | yes | through the upgrade PR |
+| Dependencies pinned exactly; the template agrees with the package | `toolchain.test.ts`, `pnpm sync-pins` | yes | through the upgrade PR |
 | Package code reads `process.env` only in `src/env/`; no `"use server"` module in the package | `toolchain.test.ts` | yes | not applicable |
 | Agent rules blocks match the stack | `stack sync-blocks --check` | — | yes |
 | Every story builds | Storybook build in CI | — | yes |
@@ -81,21 +81,21 @@ A release publishes the packages, tags `vX.Y.Z`, and moves the template and the 
 
 ```sh
 pnpm install
+pnpm example   # renders the template into examples/basic; needs Copier: `uv` or `copier` on PATH
 pnpm lint && pnpm -r build && pnpm typecheck && pnpm test
-node scripts/check-example.mjs   # needs Copier: `uv` or `copier` on PATH
 ```
 
 Commits follow conventional-commit style: release-please reads them to choose the next version.
 
 Prose is never hard-wrapped: each paragraph or list item in a comment or a Markdown file is one line. `pnpm lint` fails on a wrapped one, and `node scripts/check-wraps.mjs --fix` joins it.
 
-To move a pinned version (a dependency or peer of the stack: `next`, `react`, the lew-ds packages, …), edit it in `packages/stack/package.json` only, then run `pnpm sync-pins`: it writes the version into the template and the example and updates the lockfile. The toolchain test fails while they disagree.
+To move a pinned version (a dependency or peer of the stack: `next`, `react`, the lew-ds packages, …), edit it in `packages/stack/package.json` only, then run `pnpm sync-pins`: it writes the version into the template, renders the example again and updates the lockfile. The toolchain test fails while they disagree.
 
 | Path | What it is |
 |---|---|
 | `packages/stack`, `packages/auth`, `packages/notify` | `@wwchen/stack`, `@wwchen/stack-auth`, `@wwchen/stack-notify`, each built with `tsc` |
 | `template/`, `copier.yml` | the Copier template |
-| `examples/basic` | the template, rendered and tested |
+| `examples/basic` | the template rendered by `pnpm example` (git-ignored) |
 | `.github/workflows/app-ci.yml` | the CI apps call (`ci-passed` is the one required check) |
 | `docs/` | `runbook.md` (setting up and running an app) and `upgrading.md` |
 

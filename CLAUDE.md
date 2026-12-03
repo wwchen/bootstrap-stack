@@ -14,4 +14,4 @@ The public upstream of `@wwchen/stack` and its Copier template. Apps are built o
 
 ## Gate
 
-`pnpm lint`, `pnpm typecheck`, `pnpm test` and `node scripts/check-example.mjs` (Copier on `PATH`) pass before a pull request is opened.
+After `pnpm example` (Copier on `PATH`: it renders the template into `examples/basic`), `pnpm lint`, `pnpm typecheck` and `pnpm test` pass before a pull request is opened.
