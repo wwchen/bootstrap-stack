@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1](https://github.com/wwchen/bootstrap-stack/compare/v0.7.0...v0.7.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **auth:** keep one password when two first passwords are set at once ([#41](https://github.com/wwchen/bootstrap-stack/issues/41)) ([05a691c](https://github.com/wwchen/bootstrap-stack/commit/05a691c3c1637857a24b0e6fde3a8070a8f10c91))
+
 ## [0.7.0](https://github.com/wwchen/bootstrap-stack/compare/v0.6.4...v0.7.0) (2026-12-03)
 
 
