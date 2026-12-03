@@ -192,7 +192,7 @@ export function releaseAgeEdit(text: string | undefined, names: string[]): Works
   return { text: lines.join("\n"), added: missing, manual: [] };
 }
 
-/** Moves every import and export specifier (static, dynamic, `import type`, `import x = require`, `vi.mock`) off the old paths. Comments and other strings are never changed; a string that is exactly an old path is pointed out on a run that changes the file. */
+/** Moves every import and export specifier (static, dynamic, `import type`, `import x = require`, `vi.mock`) off the old paths. Comments and other strings are never changed; a string that is exactly an old path is pointed out on every run while it is there. */
 export function moveImports(ts: Ts, sf: TS.SourceFile, path: string): FileChange {
   const edits: Edit[] = [];
   const todos: Todo[] = [];
@@ -231,16 +231,15 @@ export function moveImports(ts: Ts, sf: TS.SourceFile, path: string): FileChange
     }
   }
 
-  // A string that is exactly an old path may name the module (a path built for `import()`, a mock's name); an app already moved may keep one on purpose, so it is pointed out only while the file still changes.
+  // A string that is exactly an old path may name the module (a path built for `import()`, a mock's name). No old path resolves in this release, so such a string is broken wherever it is used as one: it is pointed out on every run, whatever else changes.
   const specifiers = new Set<TS.Node>(references.map((r) => r.literal));
   const visit = (node: TS.Node): void => {
     if (ts.isStringLiteralLike(node) && !specifiers.has(node) && MOVED.has(node.text)) {
       const { text: name } = node;
       todos.push({
         pos: node.getStart(sf),
-        whileChanging: true,
         say: (line) =>
-          `${path}:${line}: a string names "${name}" outside an import; if it names the module, change it to "${MOVED.get(name)}"`,
+          `${path}:${line}: a string names "${name}" outside an import, a path ${STACK} does not export; if it names the module, change it to "${MOVED.get(name)}"`,
       });
     }
     ts.forEachChild(node, visit);

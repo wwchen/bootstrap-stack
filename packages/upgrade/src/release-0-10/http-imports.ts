@@ -21,7 +21,7 @@ export function httpImportsEdit(ts: Ts, sf: TS.SourceFile, path: string): FileCh
   const todos: Todo[] = [];
   const names = namespaceNames(ts, sf);
   /**
-   * A form that brings in auth whole: left as it is. A namespace that the file reads a moved name through is still to change; any other whole form (`import()`, `vi.mock`, a type query) cannot be told from one an app keeps on purpose, so it is pointed out only while the file still changes and only when the file mentions a moved name.
+   * A form that brings in auth whole: left as it is. A namespace that the file reads a moved name through is still to change; any other whole form (`import()`, `vi.mock`, a type query) cannot be told from one an app keeps on purpose, so it is pointed out only on a run that changes the app (a mock here can stop matching the module a moved import elsewhere now loads) and only when the file mentions a moved name.
    */
   const whole = (literal: TS.StringLiteralLike, namespace?: string) => {
     const through = namespace !== undefined && readsMoved(ts, sf, namespace);

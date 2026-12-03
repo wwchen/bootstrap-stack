@@ -1,9 +1,10 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-/** `inherit`: the child shares this process's terminal. `input`: written to the child's stdin, its stderr discarded. */
+/** `inherit`: the child shares this process's terminal. `input`: written to the child's stdin, its stderr kept in the result. */
 export type ExecOptions = { inherit?: boolean; input?: string };
-export type ExecResult = { stdout: string; code: number };
+/** `stderr` is there when the child was given `input`. */
+export type ExecResult = { stdout: string; stderr?: string; code: number };
 
 /**
  * Everything the upgrade touches outside its own process, so a test can replace it. Only the entry point reads `process.env`: it passes it in as `env`. `exec` runs a program with an argument array, never a shell string.

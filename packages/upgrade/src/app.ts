@@ -44,15 +44,22 @@ export function installedStackVersion(root: string): string | undefined {
 export const hasBiome = (root: string) =>
   existsSync(join(root, "node_modules", "@biomejs", "biome", "package.json"));
 
+/** How many lines of what Biome said a failure is reported with. */
+const REASON_LINES = 3;
+
 /**
- * One file's text as the app's own Biome formats it, its linter off: a moved specifier can sort differently (`@wwchen/stack/http` before `@wwchen/stack/ui`), an edited call can outgrow its line, and the app's lint checks both. The text goes through stdin, so nothing is written before every file is worked out. Undefined when Biome fails on it.
+ * One file's text as the app's own Biome formats it, its linter off: a moved specifier can sort differently (`@wwchen/stack/http` before `@wwchen/stack/ui`), an edited call can outgrow its line, and the app's lint checks both. The text goes through stdin, so nothing is written before every file is worked out. When Biome fails on it, the first lines it said instead.
  */
 export async function format(
   deps: UpgradeDeps,
   path: string,
   text: string,
-): Promise<string | undefined> {
-  const { stdout, code } = await deps.exec(
+): Promise<{ text: string } | { reason: string[] }> {
+  const {
+    stdout,
+    stderr = "",
+    code,
+  } = await deps.exec(
     "pnpm",
     [
       "--dir",
@@ -66,5 +73,13 @@ export async function format(
     ],
     { input: text },
   );
-  return code === 0 && (stdout !== "" || text === "") ? stdout : undefined;
+  if (code === 0 && (stdout !== "" || text === "")) return { text: stdout };
+  const said = stderr
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: the escape that starts a terminal colour code.
+    .replace(/\u001b\[[0-9;]*m/g, "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (said.length > 0) return { reason: said.slice(0, REASON_LINES) };
+  return { reason: [code === 0 ? "it printed nothing" : `it exited with code ${code}`] };
 }

@@ -22,6 +22,7 @@ import {
   STACK_CONFIG,
   stackConfig,
 } from "./release-0-10/index.ts";
+import { relocate } from "./relocate.ts";
 import {
   addPackages,
   dependsOn,
@@ -33,9 +34,7 @@ import {
   WORKSPACE,
 } from "./suite.ts";
 import {
-  anchorAt,
   applyEdits,
-  findAnchor,
   hasConflictMarkers,
   lineOf,
   mapPos,
@@ -114,7 +113,9 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
     files.write(path, file.text);
     if (file.suite) moved.push(path);
     if (file.release) rewritten.push(path);
-    if (file.todos.length > 0) todoLines.push(() => sayTodos(ts, path, file, files.read(path)));
+    if (file.todos.length > 0) {
+      todoLines.push(() => sayTodos(ts, path, file, files.read(path) as string, changing));
+    }
   }
   if (moved.length > 0) lines.push(listed(moved, "imports moved to the suite's packages in"));
 
@@ -126,19 +127,35 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
     );
   }
   if (rewritten.length > 0) lines.push(listed(rewritten, `rewritten for ${STACK} ${version} in`));
+  // A `whileChanging` line is said on a run that changes the app at all: what it points at may be in a file no edit touched (a test mocking a module whose names moved in another file), and an app already moved hears nothing.
+  const changing = files.paths().length > 0;
 
   // Formatted in memory, so the lines to do by hand are counted in the text as written.
-  const unformatted: string[] = [];
+  const unformatted: { path: string; reason: string[] }[] = [];
   if (hasBiome(deps.cwd)) {
     for (const path of files.paths().filter((path) => SOURCE.test(path))) {
       const formatted = await format(deps, path, files.read(path) as string);
-      if (formatted === undefined) unformatted.push(path);
-      else files.write(path, formatted);
+      if ("reason" in formatted) unformatted.push({ path, reason: formatted.reason });
+      else files.write(path, formatted.text);
     }
   }
   const todos = [...todoLines.flatMap((say) => say()), ...config.todos];
   if (unformatted.length > 0) {
-    todos.push(`Biome could not format ${unformatted.join(", ")}; run \`pnpm lint:fix\`.`);
+    // Files Biome failed on for one reason (a config it cannot read fails them all) share it.
+    const byReason = new Map<string, string[]>();
+    for (const { path, reason } of unformatted) {
+      const key = reason.join("\n");
+      byReason.set(key, [...(byReason.get(key) ?? []), path]);
+    }
+    todos.push(
+      [
+        `Biome could not format ${unformatted.map((u) => u.path).join(", ")}; run \`pnpm lint:fix\`.`,
+        ...[...byReason].flatMap(([reason, paths]) => [
+          `Biome said, of ${paths.join(", ")}:`,
+          ...reason.split("\n").map((line) => `  ${line}`),
+        ]),
+      ].join("\n"),
+    );
   }
 
   const workspace = files.read(WORKSPACE);
@@ -188,7 +205,7 @@ const listed = (paths: string[], what: string) =>
 export type EditedFile = { text: string; suite: boolean; release: boolean; todos: Todo[] };
 
 /**
- * One file through the suite move's edits and then this release's, each on the text the one before left. A file that does not parse is left as it is and named when any edit would touch it; a rewrite that does not parse is dropped, the file left as it was and named. A `whileChanging` line is kept only when the file changes.
+ * One file through the suite move's edits and then this release's, each on the text the one before left. A file that does not parse is left as it is and named when any edit would touch it or point at it; a rewrite that does not parse is dropped, the file left as it was and named.
  */
 export function editFile(
   ts: Ts,
@@ -216,7 +233,6 @@ export function editFile(
     }
   }
   const touched = text !== original;
-  pending = pending.filter((todo) => touched || !todo.whileChanging);
   const left = (todo: Todo): EditedFile => ({
     text: original,
     suite: false,
@@ -228,6 +244,8 @@ export function editFile(
     if (broken) {
       return left({
         pos: broken.pos,
+        // Said when what pointed at it would be.
+        whileChanging: !touched && pending.every((todo) => todo.whileChanging),
         say: (line) =>
           `${path}:${line}: does not parse (${broken.message}); fix it, then run the upgrade again`,
       });
@@ -244,23 +262,37 @@ export function editFile(
   return { text, ...changed, todos: pending.sort((a, b) => a.pos - b.pos) };
 }
 
-/** A file's lines to do by hand, each counted where its node sits in `final`, the text as written (formatting may have moved it); at its line before formatting when the node cannot be found. */
-function sayTodos(ts: Ts, path: string, file: EditedFile, final = file.text): string[] {
-  if (final === file.text) return file.todos.map((todo) => todo.say(lineOf(final, todo.pos)));
+/**
+ * A file's lines to do by hand, each counted where its position sits in `final`, the text as written (formatting may have moved it). Where it cannot be found for certain, the line before formatting is given and said to be one. `changing`: whether this run changes the app, which a `whileChanging` line is said only on.
+ */
+export function sayTodos(
+  ts: Ts,
+  path: string,
+  file: EditedFile,
+  final: string,
+  changing: boolean,
+): string[] {
+  const todos = file.todos.filter((todo) => changing || !todo.whileChanging);
+  if (final === file.text) return todos.map((todo) => todo.say(lineOf(final, todo.pos)));
   const before = parse(ts, path, file.text);
   const after = parse(ts, path, final);
-  return file.todos
+  return todos
     .map((todo) => {
-      const anchor = anchorAt(ts, before, todo.pos);
-      const pos = anchor && findAnchor(ts, after, anchor);
-      return { todo, line: pos === undefined ? lineOf(file.text, todo.pos) : lineOf(final, pos) };
+      const pos = relocate(ts, before, after, todo.pos);
+      if (pos !== undefined)
+        return { line: lineOf(final, pos), said: todo.say(lineOf(final, pos)) };
+      const line = lineOf(file.text, todo.pos);
+      return {
+        line,
+        said: `${todo.say(line)} (line ${line} is counted before Biome formatted the file; it may have moved)`,
+      };
     })
     .sort((a, b) => a.line - b.line)
-    .map(({ todo, line }) => todo.say(line));
+    .map(({ said }) => said);
 }
 
 /**
- * Runs a program with an argument array (never a shell), forwarding signals to an inherited child and writing `input` to its stdin.
+ * Runs a program with an argument array (never a shell), forwarding signals to an inherited child. With `input`, it is written to the child's stdin and the child's stderr is kept; a child that stops reading it (EPIPE) is a failure, its reason added to stderr.
  */
 export function exec(
   command: string,
@@ -272,12 +304,20 @@ export function exec(
     const child = spawn(command, args, {
       stdio: options.inherit
         ? "inherit"
-        : [piped ? "pipe" : "ignore", "pipe", piped ? "ignore" : "inherit"],
+        : [piped ? "pipe" : "ignore", "pipe", piped ? "pipe" : "inherit"],
+    });
+    let inputError: Error | undefined;
+    child.stdin?.on("error", (error) => {
+      inputError = error;
     });
     child.stdin?.end(options.input);
     let stdout = "";
+    let stderr = "";
     child.stdout?.on("data", (chunk) => {
       stdout += chunk;
+    });
+    child.stderr?.on("data", (chunk) => {
+      stderr += chunk;
     });
     const forward = (signal: NodeJS.Signals) => () => child.kill(signal);
     const handlers = (["SIGINT", "SIGTERM"] as const).map((s) => [s, forward(s)] as const);
@@ -285,7 +325,16 @@ export function exec(
     child.on("error", reject);
     child.on("close", (code, signal) => {
       for (const [s, h] of handlers) process.off(s, h);
-      resolve({ stdout, code: code ?? (signal ? 1 : 0) });
+      const exit = code ?? (signal ? 1 : 0);
+      if (!inputError) resolve({ stdout, stderr, code: exit });
+      else {
+        const said = `${stderr}${stderr === "" || stderr.endsWith("\n") ? "" : "\n"}`;
+        resolve({
+          stdout,
+          stderr: `${said}${command} did not read its input: ${inputError.message}\n`,
+          code: exit || 1,
+        });
+      }
     });
   });
 }

@@ -241,7 +241,7 @@ describe("the suite move: an app with its own shape", () => {
     expect(migrated).toContain('"Moved out of @wwchen/stack/auth into its own package."');
     expect(migrated).toContain('export const mocked = "@wwchen/stack/mail";');
     expect(out).toContain(
-      'tests/e2e/sign-in.ts:12: a string names "@wwchen/stack/mail" outside an import; if it names the module, change it to "@wwchen/stack-notify"',
+      'tests/e2e/sign-in.ts:12: a string names "@wwchen/stack/mail" outside an import, a path @wwchen/stack does not export; if it names the module, change it to "@wwchen/stack-notify"',
     );
     // Line 12 once the mail import is split in two; the sentence that only mentions a path is not pointed out.
     expect(out.match(/a string names/g)).toHaveLength(1);
@@ -260,9 +260,10 @@ describe("the suite move: an app with its own shape", () => {
     const second = await upgrade(root);
     expect(snapshot(root)).toEqual(once);
     expect(second.pnpm).toEqual([]);
-    // The string that names an old path is pointed out while its file moves, and not after.
-    expect(first.out).toContain("a string names");
-    expect(second.out).toBe("stack-upgrade: nothing to change");
+    // The string that names an old path is pointed out on every run while it is there: no old path resolves.
+    const line = (out: string) => out.split("\n").filter((l) => l.includes("a string names"));
+    expect(line(first.out)).toHaveLength(1);
+    expect(second.out).toBe(line(first.out)[0]);
   });
 });
 
@@ -495,11 +496,14 @@ describe("the suite move: module mocks in tests", () => {
 });
 
 describe("the suite move: a string that names an old path", () => {
-  it("says nothing of it in a file the upgrade does not change", async () => {
-    const root = app("already-migrated", {
-      extra: { "src/label.ts": 'export const label = "@wwchen/stack/auth";\n' },
-    });
-    expect((await upgrade(root)).out).toBe("stack-upgrade: nothing to change");
+  it("points it out on every run, in a file no edit touches, where it builds an import", async () => {
+    const text = 'const MOD = "@wwchen/stack/auth";\nexport const load = () => import(MOD);\n';
+    const root = app("already-migrated", { extra: { "src/load.ts": text } });
+    const line =
+      'stack-upgrade: src/load.ts:1: a string names "@wwchen/stack/auth" outside an import, a path @wwchen/stack does not export; if it names the module, change it to "@wwchen/stack-auth"';
+    expect((await upgrade(root)).out).toBe(line);
+    expect((await upgrade(root)).out).toBe(line);
+    expect(read(root, "src/load.ts")).toBe(text);
   });
 });
 

@@ -83,13 +83,14 @@ export function runBiome(root: string, args: string[], input?: string) {
 
 export type Call = { command: string; args: string[]; options?: ExecOptions };
 
-/** Runs the upgrade in `root`: git for real, `pnpm exec biome` for real (or answered with `biomeCode`), any other `pnpm` recorded and answered with `pnpmCode`. */
+/** Runs the upgrade in `root`: git for real, `pnpm exec biome` for real (or answered with `biomeCode` and `biomeStderr`), any other `pnpm` recorded and answered with `pnpmCode`. */
 export async function upgrade(
   root: string,
   opts: {
     args?: string[];
     pnpmCode?: number;
     biomeCode?: number;
+    biomeStderr?: string;
     env?: Record<string, string>;
   } = {},
 ) {
@@ -106,7 +107,9 @@ export async function upgrade(
       if (command === "git") return exec(command, execArgs, options);
       const at = execArgs.indexOf("biome");
       if (command === "pnpm" && execArgs[at - 1] === "exec") {
-        if (opts.biomeCode !== undefined) return { stdout: "", code: opts.biomeCode };
+        if (opts.biomeCode !== undefined) {
+          return { stdout: "", stderr: opts.biomeStderr ?? "", code: opts.biomeCode };
+        }
         return runBiome(execArgs[1] as string, execArgs.slice(at + 1), options?.input);
       }
       return { stdout: "", code: command === "pnpm" ? (opts.pnpmCode ?? 0) : 1 };

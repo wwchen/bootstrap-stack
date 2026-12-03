@@ -194,6 +194,45 @@ export const GET = apiHandler(shared, async () => Response.json({ ok: true }));
     expect(out).toContain(`stack-upgrade: ${ROUTE}:${at}: ${cannotRead}`);
   });
 
+  it("counts a line to do by hand where Biome's import sorting moves it", async () => {
+    // The namespace import sorts above the two its neighbour splits into, which share its specifier.
+    const text = `import { clientIp, createAuth } from "@wwchen/stack-auth";
+import { z } from "zod";
+import * as auth from "@wwchen/stack-auth";
+
+export const used = [clientIp, createAuth, z, auth.safeNext];
+`;
+    const root = app("already-upgraded", { extra: { "src/sorted.ts": text } });
+    installModules(root);
+    const { out } = await upgrade(root);
+    const written = read(root, "src/sorted.ts").split("\n");
+    const at = written.findIndex((l) => l.startsWith("import * as auth")) + 1;
+    expect(at).not.toBe(4);
+    expect(out).toContain(
+      `stack-upgrade: src/sorted.ts:${at}: "@wwchen/stack-auth" is imported whole and the file uses safeNext or clientIp; import those from "@wwchen/stack/http"`,
+    );
+  });
+
+  it("counts a line to do by hand in a declaration whose names Biome sorts, below lines it joins", async () => {
+    const text = `import {
+  createAuth,
+} from "@wwchen/stack/auth";
+export { stackGroups, stackEnvSchema } from "@wwchen/stack/env";
+
+export const make = createAuth;
+`;
+    const root = app("already-upgraded", { extra: { "src/lib/reexport.ts": text } });
+    installModules(root);
+    const { out } = await upgrade(root);
+    const written = read(root, "src/lib/reexport.ts").split("\n");
+    expect(written).toContain('export { stackEnvSchema, stackGroups } from "@wwchen/stack/env";');
+    const at = written.findIndex((l) => l.startsWith("export {")) + 1;
+    expect(at).not.toBe(4);
+    expect(out).toContain(
+      `stack-upgrade: src/lib/reexport.ts:${at}: stackGroups, stackEnvSchema are not exported by @wwchen/stack/env in this release;`,
+    );
+  });
+
   it("rewrites an apiHandler call whose options are a const of the file, and says nothing on the next run", async () => {
     const text = `import { apiHandler } from "@wwchen/stack/next";
 import { auth } from "../../../lib/auth.ts";
@@ -244,6 +283,25 @@ export const next = safeNext("/");
     expect(out).toContain(
       'stack-upgrade: tests/unit/next.test.ts:4: "@wwchen/stack-auth" is imported whole and the file uses safeNext or clientIp; import those from "@wwchen/stack/http"',
     );
+  });
+
+  it("points out auth mocked whole on a run that moves safeNext in another file, and says nothing after", async () => {
+    const mock = `import { vi } from "vitest";
+
+vi.mock("@wwchen/stack-auth", async (orig) => ({ ...(await orig()), safeNext: vi.fn() }));
+`;
+    const go =
+      'import { safeNext } from "@wwchen/stack-auth";\n\nexport const go = safeNext("/");\n';
+    const root = app("already-upgraded", {
+      extra: { "tests/unit/next.test.ts": mock, "src/go.ts": go },
+    });
+    const { out } = await upgrade(root);
+    expect(read(root, "src/go.ts")).toBe(go.replace("@wwchen/stack-auth", "@wwchen/stack/http"));
+    expect(read(root, "tests/unit/next.test.ts")).toBe(mock);
+    expect(out).toContain(
+      'stack-upgrade: tests/unit/next.test.ts:3: "@wwchen/stack-auth" is imported whole and the file uses safeNext or clientIp; import those from "@wwchen/stack/http"',
+    );
+    expect((await upgrade(root)).out).toBe("stack-upgrade: nothing to change");
   });
 
   it("points out auth read through a namespace for a moved name on every run", async () => {
@@ -308,15 +366,28 @@ export const groups = stackEnv.stackGroups;
     );
   });
 
-  it("names the files Biome could not format", async () => {
+  it("names the files Biome could not format, with the first lines of what it said", async () => {
     const root = app("custom-shaped", {
       untracked: { "node_modules/@biomejs/biome/package.json": "{}\n" },
     });
-    const { code: exit, out } = await upgrade(root, { biomeCode: 1 });
+    const { code: exit, out } = await upgrade(root, {
+      biomeCode: 1,
+      biomeStderr:
+        "biome.json:1:18 deserialize\n\n  \u001b[31m✖\u001b[0m Found an unknown key `bogus`.\n\n  > 1 │ { }\n  i Known keys:\n",
+    });
     expect(exit).toBe(0);
+    const paths =
+      "src/app/api/admin/users/route.ts, src/app/api/status/route.ts, src/app/api/things/[id]/route.ts, src/lib/env.ts, src/server/limits.ts, stack.config.ts, vitest.config.ts";
     expect(out).toContain(
-      "stack-upgrade: Biome could not format src/app/api/admin/users/route.ts, src/app/api/status/route.ts, src/app/api/things/[id]/route.ts, src/lib/env.ts, src/server/limits.ts, stack.config.ts, vitest.config.ts; run `pnpm lint:fix`.",
+      [
+        `stack-upgrade: Biome could not format ${paths}; run \`pnpm lint:fix\`.`,
+        `stack-upgrade: Biome said, of ${paths}:`,
+        "  biome.json:1:18 deserialize",
+        "  ✖ Found an unknown key `bogus`.",
+        "  > 1 │ { }",
+      ].join("\n"),
     );
+    expect(out).not.toContain("Known keys");
   });
 
   it("leaves a file whose rewrite does not parse as it was, and names it", () => {

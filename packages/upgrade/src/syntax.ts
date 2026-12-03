@@ -7,7 +7,7 @@ export type Ts = typeof TS;
 export type Edit = { start: number; end: number; text: string };
 
 /**
- * Something to do by hand, found at `pos` in a file's text: `say` words it once the line is known, counted in the file as the upgrade leaves it. A `whileChanging` one is said only on a run that changes the file: it marks something an app already moved may keep on purpose, so a settled app hears nothing.
+ * Something to do by hand, found at `pos` in a file's text: `say` words it once the line is known, counted in the file as the upgrade leaves it. A `whileChanging` one is said only on a run that changes the app, in any file: it marks something an app already moved may keep on purpose, so a settled app hears nothing.
  */
 export type Todo = { pos: number; say(line: number): string; whileChanging?: boolean };
 
@@ -236,42 +236,6 @@ export function objectArgument(
   if (!(only.parent.flags & ts.NodeFlags.Const)) return undefined;
   const init = unwrap(ts, only.initializer);
   return ts.isObjectLiteralExpression(init) ? init : undefined;
-}
-
-/** A node to find again once the file is formatted: its kind, its text without what formatting may change, and how many such nodes come before it. */
-export type Anchor = { kind: TS.SyntaxKind; text: string; ordinal: number };
-
-const formatFree = (text: string) => text.replace(/[\s,;()'"`]/g, "");
-
-/** Every node of a kind whose format-free text is `text`, in the order they are written. */
-function nodesLike(ts: Ts, sf: TS.SourceFile, kind: TS.SyntaxKind, text: string): TS.Node[] {
-  const found: TS.Node[] = [];
-  const visit = (node: TS.Node): void => {
-    if (node.kind === kind && formatFree(node.getText(sf)) === text) found.push(node);
-    ts.forEachChild(node, visit);
-  };
-  visit(sf);
-  return found;
-}
-
-/** The anchor of the outermost node that starts at `pos`; undefined where none does. */
-export function anchorAt(ts: Ts, sf: TS.SourceFile, pos: number): Anchor | undefined {
-  let found: TS.Node | undefined;
-  const visit = (node: TS.Node): void => {
-    if (found || pos < node.pos || pos >= node.end) return;
-    if (node.getStart(sf) === pos) found = node;
-    else ts.forEachChild(node, visit);
-  };
-  ts.forEachChild(sf, visit);
-  if (!found) return undefined;
-  const node = found;
-  const text = formatFree(node.getText(sf));
-  return { kind: node.kind, text, ordinal: nodesLike(ts, sf, node.kind, text).indexOf(node) };
-}
-
-/** Where an anchored node starts in another text of the same file; undefined when it is not there. */
-export function findAnchor(ts: Ts, sf: TS.SourceFile, anchor: Anchor): number | undefined {
-  return nodesLike(ts, sf, anchor.kind, anchor.text)[anchor.ordinal]?.getStart(sf);
 }
 
 /** The expression's text, parenthesized when a member access on it would bind wrong (`a ?? b` becomes `(a ?? b)`). */
