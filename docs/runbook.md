@@ -165,9 +165,11 @@ Trusted publishing can only be configured on a package that already exists, so t
    git checkout v0.1.0
    pnpm install --frozen-lockfile && pnpm --filter @wwchen/stack build
    npm login
-   cd packages/stack && npm publish --access public
+   out="$(mktemp -d)"
+   tarball="$(cd packages/stack && pnpm pack --pack-destination "$out" --json | node -p "JSON.parse(require('node:fs').readFileSync(0, 'utf8')).filename")"
+   npm publish "$tarball" --access public
    ```
-   (Provenance needs CI, so the first publish has none.)
+   Publish the tarball `pnpm pack` makes, as the release workflow does: it turns `workspace:*` into the exact version, which a plain `npm publish` in the package folder would publish literally. (Provenance needs CI, so the first publish has none.)
 3. On npmjs.com, open the package, Settings, Trusted publisher, and add the GitHub Actions publisher: owner `wwchen`, repository `bootstrap-stack`, workflow `release.yml`.
 4. Remove `"release-as": "0.1.0"` from `release-please-config.json` in a PR, so later versions follow the commits. From the next release on, CI publishes.
 

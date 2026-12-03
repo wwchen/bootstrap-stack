@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -18,12 +18,12 @@ function packedPaths(packageDir: string): string[] {
   return result.files.map((file) => file.path);
 }
 
-// Each published package carries the same guarantees; `packages/auth` joins when it exists.
+// Each published package carries the same guarantees.
 const packages = [
   { dir: "packages/stack", extra: ["configs/", "blocks/"], bin: true },
   { dir: "packages/notify", extra: [], bin: false },
   { dir: "packages/auth", extra: [], bin: false },
-].filter(({ dir }) => existsSync(`${repoRoot}/${dir}/package.json`));
+];
 
 describe.each(packages)("published tarball: $dir", ({ dir, extra, bin }) => {
   const packageDir = `${repoRoot}/${dir}`;

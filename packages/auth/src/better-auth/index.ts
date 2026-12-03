@@ -52,7 +52,7 @@ export type BetterAuthProviderOptions = {
 export type BetterAuthInstance = ReturnType<typeof createInstance>;
 
 /**
- * The provider, plus the Better Auth instance behind it. `instance` is not part of `AuthProvider`: it is for an app's own server actions (a password sign-in), which keep their own budget.
+ * The provider, plus the Better Auth instance behind it. `instance` is not part of `AuthProvider` and is deprecated: a password sign-in goes through `StackAuth.signInWithPassword`, which spends the durable sign-in budgets first.
  */
 export type BetterAuthProvider = AuthProvider & {
   /** @deprecated Use `StackAuth.signInWithPassword` and `StackAuth.password`, which spend their budgets first. */
