@@ -55,7 +55,7 @@ Apps' `package.json` and most auth-importing files are never rewritten by `copie
 
 ## The stack without auth
 
-Auth is optional; the stack's core is not. When the re-exports go (N+1), `@wwchen/stack` stops depending on `@wwchen/stack-auth`, so an app without auth installs neither it nor Better Auth:
+Auth is optional. The core is what a project with no optional packages gets: a Next.js app on Vercel with its GitHub repository, CI and upgrade workflow (the owner's definition). Everything else, including the database, becomes optional in later projects. When the re-exports go (N+1), `@wwchen/stack` stops depending on `@wwchen/stack-auth`, so an app without auth installs neither it nor Better Auth:
 
 - `next/api`, `connections` and the CLI use small structural types defined in the stack (`{ getSession(headers) }`, a user table with a uuid `id`, `{ users }`) instead of importing auth's.
 - Env: `coreEnvSchema` and its production-required list hold only what every app needs. Auth and notify export their own fragments (`authEnvSchema`, `notifyEnvSchema`, each with its production-required names), which the template spreads in. `stackEnvSchema` stays as a deprecated union of all three, so existing apps' `env.ts` keeps working.
