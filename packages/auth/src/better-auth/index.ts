@@ -9,11 +9,12 @@ import { getTableName } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 import type { AuthProvider, AuthResult } from "../types.ts";
+import { databaseRateLimitStore } from "./limits.ts";
 import type { AuthTables } from "./tables.ts";
 import { createUsers, normaliseEmail } from "./users.ts";
 
 /**
- * The self-hosted provider: Better Auth running in the app, over the app's own database. Users, sessions, linked accounts and magic-link tokens live in the four tables of `./tables.ts`; who may sign in is managed by `./users.ts`. This module only configures Better Auth and adapts it to `AuthProvider`.
+ * The self-hosted provider: Better Auth running in the app, over the app's own database. Users, sessions, linked accounts and magic-link tokens live in the tables of `./tables.ts`, and so do sign-in budgets (`rate_limit`, through `./limits.ts`); who may sign in is managed by `./users.ts`. This module only configures Better Auth and adapts it to `AuthProvider`.
  *
  * Invite-only throughout: no sign-in path creates a user. Off unless the app opts in —
  * - `emailAndPassword`: passwords, for an app that keeps them. Sign-up is forced off, and the HTTP password routes stay unserved (`createAuth`'s handler answers 404 for sign-in/email, change-password and verify-password): the app calls `provider.instance.api.signInEmail / setPassword / changePassword / verifyPassword` from its own server action, behind a budget of its own.
@@ -26,6 +27,7 @@ import { createUsers, normaliseEmail } from "./users.ts";
 export type BetterAuthProviderOptions = {
   // biome-ignore lint/suspicious/noExplicitAny: the app's schema type is the app's; these tables are ours.
   db: NodePgDatabase<any>;
+  /** `authTables()`. Without `rateLimit`, sign-in budgets fall back to one count per instance. */
   tables: AuthTables;
   /** The app's public origin, e.g. `https://app.example.com`. Cookies are `Secure` when https. */
   baseURL: string;
@@ -57,11 +59,21 @@ const DAY = 60 * 60 * 24;
 /** Where a refused link or Google sign-in lands, keeping where the person was going. */
 const signInErrorURL = (next: string) => `/sign-in?next=${encodeURIComponent(next)}`;
 
+/** Logged once per process: every provider built without the table says the same thing. */
+let warnedNoRateLimitTable = false;
+
 export function betterAuthProvider(opts: BetterAuthProviderOptions): BetterAuthProvider {
   const auth = createInstance(opts);
+  const { rateLimit } = opts.tables;
+  if (!rateLimit && !warnedNoRateLimitTable) {
+    warnedNoRateLimitTable = true;
+    console.warn("[auth] tables.rateLimit missing: sign-in limits are per instance");
+  }
 
   return {
     instance: auth,
+
+    ...(rateLimit ? { limiter: databaseRateLimitStore(opts.db, rateLimit, opts.secret) } : {}),
 
     handler: (req) => auth.handler(req),
 
@@ -137,7 +149,7 @@ function createInstance(opts: BetterAuthProviderOptions) {
     secret: opts.secret,
     database: drizzleAdapter(db, {
       provider: "pg",
-      // Better Auth owns exactly these four. No app column is ever added to them.
+      // Better Auth owns exactly these four (`rate_limit` is createAuth's). No app column is ever added to them.
       schema: {
         [userModel]: tables.appUser,
         session: tables.session,
@@ -269,5 +281,6 @@ async function attempt(what: string, call: () => Promise<unknown>): Promise<Auth
   }
 }
 
-export { type AuthTables, authTables } from "./tables.ts";
+export { databaseRateLimitStore } from "./limits.ts";
+export { type AuthTables, authTables, type RateLimitTable } from "./tables.ts";
 export { DuplicateUserError, LastAdminError, normaliseEmail, UserNotFoundError } from "./users.ts";

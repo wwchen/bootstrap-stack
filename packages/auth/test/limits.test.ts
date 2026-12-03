@@ -110,3 +110,55 @@ describe("createAuth spends budgets through provider.limiter", () => {
     expect((await second.handler(req())).status).toBe(200);
   });
 });
+
+describe("createAuth when the store fails", () => {
+  const caller = { "x-forwarded-for": "198.51.100.8" };
+  const asAction = <T>(fn: () => Promise<T>) => inServerAction(caller, fn).then((r) => r.result);
+  const broken = (): RateLimitStore => ({
+    hit: vi.fn(async () => {
+      throw new Error('relation "rate_limit" does not exist');
+    }),
+  });
+
+  it("refuses every sign-in with unavailable and logs that the rate_limit store failed", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const p = provider(broken());
+      const auth = createAuth({ provider: p });
+
+      expect(await asAction(() => auth.requestMagicLink({ email: "pat@example.com" }))).toEqual({
+        ok: false,
+        code: "unavailable",
+      });
+      expect(await asAction(() => auth.startGoogleSignIn("/"))).toEqual({
+        ok: false,
+        code: "unavailable",
+      });
+      expect(p.signIn.magicLink).not.toHaveBeenCalled();
+      expect(p.signIn.oauth).not.toHaveBeenCalled();
+      expect(error).toHaveBeenCalledTimes(2);
+      expect(String(error.mock.calls[0]?.[0])).toContain("rate_limit");
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it("answers the handler with a 503 envelope, never reaching the provider", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const p = provider(broken());
+      const res = await createAuth({ provider: p }).handler(
+        new Request("http://localhost/api/auth/get-session", { headers: caller }),
+      );
+
+      expect(res.status).toBe(503);
+      expect(await res.json()).toEqual({
+        error: { code: "unavailable", message: expect.any(String) },
+      });
+      expect(p.handler).not.toHaveBeenCalled();
+      expect(String(error.mock.calls[0]?.[0])).toContain("rate_limit");
+    } finally {
+      error.mockRestore();
+    }
+  });
+});

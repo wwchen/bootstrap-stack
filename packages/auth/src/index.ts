@@ -69,24 +69,36 @@ const NOT_SERVED: ReadonlySet<string> = new Set([
   "/api/auth/verify-password",
 ]);
 
+type Refusal = { code: "rate_limited"; retryAfterSeconds: number } | { code: "unavailable" };
+
 export function createAuth(opts: CreateAuthOptions): StackAuth {
   const { provider } = opts;
   const limit = opts.rateLimitPerHour ?? 10;
   const trustedProxyHops = opts.trustedProxyHops ?? 0;
   const limiter = provider.limiter ?? memoryRateLimitStore();
 
-  /** One request against `path`'s budget for this caller: a 429 when none is left, else null. */
-  async function spendBudget(path: string, headers: Headers): Promise<Response | null> {
+  /**
+   * One request against `path`'s budget for this caller: null when it fits, else the refusal. A store that fails refuses the request as `unavailable`: a budget nobody can count is never waved through.
+   */
+  async function spendBudget(path: string, headers: Headers): Promise<Refusal | null> {
     if (!Number.isFinite(limit)) return null;
     const caller = clientIp(headers, trustedProxyHops) ?? "unknown";
-    const { allowed, retryAfterSeconds } = await limiter.hit(`${caller}:${path}`, limit, HOUR_MS);
-    return allowed ? null : rateLimitedResponse(retryAfterSeconds);
+    try {
+      const { allowed, retryAfterSeconds } = await limiter.hit(`${caller}:${path}`, limit, HOUR_MS);
+      return allowed ? null : { code: "rate_limited", retryAfterSeconds };
+    } catch (error) {
+      // The bucket names the caller's address, so it stays out of the log.
+      console.error("[auth] rate_limit store failed: sign-in refused until it answers", {
+        message: errorMessage(error),
+      });
+      return { code: "unavailable" };
+    }
   }
 
-  /** Spends one sign-in request from this caller's budget; true when there was none left. */
-  async function budgetSpent(): Promise<boolean> {
+  /** Spends one sign-in request from this caller's budget: the refusal's code, or null when it fits. */
+  async function budgetSpent(): Promise<Refusal["code"] | null> {
     const headers = await requestHeaders();
-    return (await spendBudget(SIGN_IN_BUDGET_PATH, headers)) !== null;
+    return (await spendBudget(SIGN_IN_BUDGET_PATH, headers))?.code ?? null;
   }
 
   async function getSession(headers?: Headers): Promise<Session | null> {
@@ -115,13 +127,15 @@ export function createAuth(opts: CreateAuthOptions): StackAuth {
     // The provider passes `next` through as given, so it is made safe here, before any provider sees it. The budget is spent by every request, known address or not, so it says nothing.
     async requestMagicLink(input) {
       const next = safeNext(input.next);
-      if (await budgetSpent()) return { ok: false, code: "rate_limited" };
+      const refused = await budgetSpent();
+      if (refused) return { ok: false, code: refused };
       return provider.signIn.magicLink(input.email, next);
     },
 
     async startGoogleSignIn(next) {
       const target = safeNext(next);
-      if (await budgetSpent()) return { ok: false, code: "rate_limited" };
+      const refused = await budgetSpent();
+      if (refused) return { ok: false, code: refused };
       return provider.signIn.oauth("google", target);
     },
 
@@ -145,11 +159,24 @@ export function createAuth(opts: CreateAuthOptions): StackAuth {
         );
       }
       // Every route, per path: asking for links is limited apart from following them.
-      return (await spendBudget(path, req.headers)) ?? provider.handler(req);
+      const refused = await spendBudget(path, req.headers);
+      if (!refused) return provider.handler(req);
+      return refused.code === "rate_limited"
+        ? rateLimitedResponse(refused.retryAfterSeconds)
+        : Response.json(
+            { error: { code: "unavailable", message: "Sign-in is unavailable. Try again later." } },
+            { status: 503 },
+          );
     },
 
     users: provider.users,
   };
+}
+
+/** An error's message and its cause's: a failed query's driver error (`relation "rate_limit" does not exist`) is the cause. */
+function errorMessage(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+  return error.cause instanceof Error ? `${error.message}: ${error.cause.message}` : error.message;
 }
 
 /**

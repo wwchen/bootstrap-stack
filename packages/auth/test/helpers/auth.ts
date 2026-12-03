@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { countSinkLines, createMailer, waitForLink } from "@wwchen/stack-notify";
-import { type authTables, betterAuthProvider } from "../../src/better-auth/index.ts";
+import { type AuthTables, betterAuthProvider } from "../../src/better-auth/index.ts";
 import type { AuthProvider } from "../../src/types.ts";
 import * as fixture from "../fixtures/schema.ts";
 import { startTestDatabase, type TestDatabase } from "./database.ts";
@@ -17,13 +17,14 @@ export const SECRET = "test-secret-that-is-long-enough-for-better-auth";
 
 export const fixtureMigrations = fileURLToPath(new URL("../fixtures/drizzle", import.meta.url));
 
-export type Tables = ReturnType<typeof authTables>;
+export type Tables = AuthTables;
 
 export const fixtureTables: Tables = {
   appUser: fixture.appUser,
   session: fixture.session,
   account: fixture.account,
   verification: fixture.verification,
+  rateLimit: fixture.rateLimit,
 };
 
 export type AuthHarness = {

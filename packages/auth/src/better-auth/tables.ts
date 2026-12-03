@@ -1,12 +1,12 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
 /**
- * Self-hosted Better Auth's four tables, as Drizzle definitions the app re-exports from its own schema so drizzle-kit generates them into the app's one migration history. The package never migrates anything itself.
+ * The auth tables, as Drizzle definitions the app re-exports from its own schema so drizzle-kit generates them into the app's one migration history. The package never migrates anything itself.
  *
  * **One user table.** Better Auth's user model *is* the app's user table (`app_user`, or the name the app passes, such as `user`): there is no second identity table to keep in sync, so removing a person cannot leave a sign-in-able account behind. App tables reference `appUser.id`, a uuid. `role` is declared to Better Auth as an additional field it never takes from a caller, and is set only by `users.ts`.
  *
- * Better Auth owns exactly these columns: no app column is ever added to them.
+ * Better Auth owns exactly the user, session, account and verification tables: no app column is ever added to them. `rate_limit` is the stack's own, where `createAuth` counts sign-in budgets (`./limits.ts`).
  */
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -75,7 +75,19 @@ export function authTables<TUser extends string = "app_user">(opts: { userTable?
     updatedAt: updatedAt(),
   });
 
-  return { appUser, session, account, verification };
+  // One row per budget: `key` is an HMAC of the bucket, so the table holds no address or email.
+  const rateLimit = pgTable("rate_limit", {
+    key: text("key").primaryKey(),
+    count: integer("count").notNull(),
+    windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+  });
+
+  return { appUser, session, account, verification, rateLimit };
 }
 
-export type AuthTables = ReturnType<typeof authTables>;
+type AllAuthTables = ReturnType<typeof authTables>;
+
+export type RateLimitTable = AllAuthTables["rateLimit"];
+
+/** The tables `betterAuthProvider` takes. `rateLimit` is optional in this release: an app that has not added the table yet keeps sign-in limits per instance. */
+export type AuthTables = Omit<AllAuthTables, "rateLimit"> & { rateLimit?: RateLimitTable };

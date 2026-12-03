@@ -15,6 +15,13 @@
       "when": 1796183201289,
       "tag": "0001_elite_charles_xavier",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796264355705,
+      "tag": "0002_grey_katie_power",
+      "breakpoints": true
     }
   ]
 }
