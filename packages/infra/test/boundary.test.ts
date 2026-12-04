@@ -62,8 +62,8 @@ describe("package boundary", () => {
     const loaded = [...files].map((f) => relative(dist, f));
     expect(loaded).toEqual(["stack.js"]);
     expect(packages.filter((s) => /^(?:better-auth|next)(?:\/|$)/.test(s))).toEqual([]);
-    // `@wwchen/stack` is imported for its types alone, which the build erases.
-    expect(packages).toEqual([]);
+    // The core's root, for its shared names: it loads its contracts alone (the core's boundary test holds it to that).
+    expect(packages).toEqual(["@wwchen/stack"]);
   });
 });
 

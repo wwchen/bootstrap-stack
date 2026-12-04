@@ -70,14 +70,23 @@ describe("the core's boundary", () => {
     expect(hits).toEqual([]);
   });
 
-  // `@wwchen/stack/vercel` is for packages' `stack` commands: it loads nothing but Node's own modules and the contracts' types, and nothing in `@wwchen/stack/db`'s runtime graph reaches it.
+  // Every package's `stack.config.ts` entry imports the core's root for its shared names, and every `stack` command loads those entries: the root loads the contracts alone, which import types only.
+  it("keeps @wwchen/stack's root light", () => {
+    const entry = readFileSync(join(src, "index.ts"), "utf8");
+    const runtime = entry.match(/^export (?!type\b)[\s\S]*?from "([^"]+)";$/gm) ?? [];
+    expect(runtime.map((line) => line.replace(/^[\s\S]*from "([^"]+)";$/, "$1"))).toEqual([
+      "./stack/contracts.ts",
+    ]);
+    expect(entry.match(/^import\b/gm)).toBeNull();
+  });
+
+  // `@wwchen/stack/vercel` is for packages' `stack` commands: it loads nothing but Node's own modules and the contracts, which import types only, and nothing in `@wwchen/stack/db`'s runtime graph reaches it.
   it("keeps @wwchen/stack/vercel light", () => {
     const entry = join(src, "vercel", "index.ts");
     const specs = specifiers(readFileSync(entry, "utf8"));
     expect(specs.filter((s) => !s.startsWith("node:"))).toEqual(["../stack/contracts.ts"]);
-    expect(readFileSync(entry, "utf8")).toMatch(
-      /^import type \{[^}]*\} from "\.\.\/stack\/contracts\.ts";$/m,
-    );
+    const contracts = readFileSync(join(src, "stack", "contracts.ts"), "utf8");
+    expect(contracts.match(/^import\b.*$/gm)).toEqual(['import type { z } from "zod";']);
   });
 
   // `@wwchen/stack/db` is bundled into the app's runtime; the CLI reads the package's package.json at load and reaches the PGlite helpers, so nothing under src/cli/ may be in its graph. `@wwchen/stack/db/branches` is the CLI's own export.

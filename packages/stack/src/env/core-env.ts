@@ -1,10 +1,10 @@
 import { z } from "zod";
-import type { EnvFragment } from "../stack/contracts.ts";
+import { type EnvFragment, NODE_ENVS } from "../stack/contracts.ts";
 import type { EnvSource } from "./define-env.ts";
 
 const schema = {
   // Set by tooling, never by `.env`: next dev/build set it, Vitest sets `test`, Vercel's runtime sets `production`.
-  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  NODE_ENV: z.enum(NODE_ENVS).default(NODE_ENVS.development),
   APP_URL: z.string().default("http://localhost:3000"),
   CRON_SECRET: z.string().optional(),
   HEALTH_TOKEN: z.string().optional(),
@@ -24,5 +24,5 @@ export const coreEnv = {
 
 /** Whether this is a production run. For the build-time config, which loads before any env schema. */
 export function isProductionEnv(source: EnvSource = process.env): boolean {
-  return source.NODE_ENV === "production";
+  return source.NODE_ENV === NODE_ENVS.production;
 }

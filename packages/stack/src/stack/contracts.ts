@@ -1,5 +1,47 @@
-// The core's integration contracts: the values a package hands the core, through the app's `stack.config.ts` or its runtime wiring. None names a package or a domain concept. This module imports types only, so `stack.config.ts` and every package's `/stack` entry load it cheaply.
+// The core's integration contracts: the values a package hands the core, through the app's `stack.config.ts` or its runtime wiring, and the names they share. None names a package or a domain concept. This module imports types only, so `stack.config.ts` and every package's `/stack` entry load it cheaply.
 import type { z } from "zod";
+
+/** The file that composes the app's packages. */
+export const STACK_CONFIG_FILE = "stack.config.ts";
+/** The built-in package's name, which its blocks' markers carry. */
+export const BUILTIN_PACKAGE = "stack";
+
+/** The files `stack sync-blocks` writes packages' marked blocks into. */
+export const BLOCK_FILES = {
+  agents: "AGENTS.md",
+  claude: "CLAUDE.md",
+  gitignore: ".gitignore",
+  envExample: ".env.example",
+} as const;
+export type BlockFile = (typeof BLOCK_FILES)[keyof typeof BLOCK_FILES];
+/** A package's marked block: the file it goes in, and its text. */
+export type Block = { file: BlockFile; source: URL };
+
+/**
+ * A package's blocks for `files`, each read from `dir` (the package's `blocks/` directory) under its file's name without the leading dot (`gitignore`, `env.example`), because npm leaves a `.gitignore` out of a published package.
+ */
+export const packageBlocks = (dir: URL, files: readonly BlockFile[]): Block[] =>
+  files.map((file) => ({ file, source: new URL(file.replace(/^\./, ""), dir) }));
+
+/** How much a `stack doctor` finding matters: an error fails the command. */
+export const SEVERITY = { error: "error", warning: "warning", info: "info" } as const;
+export type Severity = (typeof SEVERITY)[keyof typeof SEVERITY];
+
+/** What `NODE_ENV` holds: tooling sets it (next dev and build, Vitest, Vercel's runtime). */
+export const NODE_ENVS = {
+  development: "development",
+  test: "test",
+  production: "production",
+} as const;
+export type NodeEnv = (typeof NODE_ENVS)[keyof typeof NODE_ENVS];
+
+/** Vercel's environments, which a variable targets and `VERCEL_ENV` names. */
+export const VERCEL_TARGET = {
+  production: "production",
+  preview: "preview",
+  development: "development",
+} as const;
+export type VercelTarget = (typeof VERCEL_TARGET)[keyof typeof VERCEL_TARGET];
 
 export type Env = Record<string, string | undefined>;
 export type ExecResult = { stdout: string; code: number };
@@ -30,7 +72,6 @@ export type Command = (ctx: CommandContext, args: string[]) => Promise<number>;
 /** A step run before `next build`; a throw fails the build. */
 export type BuildStep = { name: string; run(ctx: CommandContext): Promise<void> };
 
-export type Severity = "error" | "warning" | "info";
 export type Finding = { severity: Severity; message: string };
 
 /** One Vercel environment variable, metadata only: there is deliberately no `value`. */
@@ -66,7 +107,7 @@ export type StackPackage = {
   buildSteps?: BuildStep[];
   doctorChecks?: DoctorCheck[];
   /** The marked blocks `sync-blocks` writes. */
-  blocks?: { file: "CLAUDE.md" | "AGENTS.md" | ".env.example" | ".gitignore"; source: URL }[];
+  blocks?: Block[];
 };
 
 export type StackConfig = { packages: StackPackage[] };
@@ -80,7 +121,7 @@ export function defineStack(config: { packages: (StackPackage & NotAFactory)[] }
   for (const entry of config.packages) {
     const name: unknown = (entry as Partial<StackPackage> | null)?.name;
     if (typeof name !== "string") continue;
-    if (seen.has(name)) throw new Error(`stack.config.ts: two packages are named ${name}`);
+    if (seen.has(name)) throw new Error(`${STACK_CONFIG_FILE}: two packages are named ${name}`);
     seen.add(name);
   }
   return config;
@@ -91,6 +132,8 @@ export type GateResult<P> = { ok: true; principal: P } | { ok: false; status: 40
 export type Gate<P> = (headers: Headers) => Promise<GateResult<P>>;
 /** A health probe; its fields join the health response. */
 export type HealthCheck = { name: string; check(): Promise<Record<string, string>> };
+/** A fragment's variable names: a name checked against them (`"DATABASE_URL" satisfies VariableOf<typeof dbEnv>`) fails the typecheck when the fragment drops it. */
+export type VariableOf<F extends EnvFragment> = keyof F["schema"] & string;
 /** A package's share of the app's env schema, which the app merges in `defineEnv({ fragments })`. */
 export type EnvFragment<S extends z.ZodRawShape = z.ZodRawShape> = {
   /** The fragment's export name (`coreEnv`), by which `defineEnv` names it in a mistake. */

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { z } from "zod";
-import type { EnvFragment } from "../stack/contracts.ts";
+import { type EnvFragment, NODE_ENVS, VERCEL_TARGET } from "../stack/contracts.ts";
 
 export type EnvSource = Record<string, string | undefined>;
 
@@ -94,9 +94,9 @@ function resolve(name: string, source: EnvSource, problems: EnvProblem[]): strin
 function withVercelAppUrl(source: EnvSource): EnvSource {
   if (!isBlank(source.APP_URL) || !isBlank(source.APP_URL_FILE)) return source;
   const host =
-    source.VERCEL_ENV === "production"
+    source.VERCEL_ENV === VERCEL_TARGET.production
       ? (source.VERCEL_PROJECT_PRODUCTION_URL ?? "").trim()
-      : source.VERCEL_ENV === "preview"
+      : source.VERCEL_ENV === VERCEL_TARGET.preview
         ? (source.VERCEL_BRANCH_URL ?? "").trim() || (source.VERCEL_URL ?? "").trim()
         : "";
   return host === "" ? source : { ...source, APP_URL: `https://${host}` };
@@ -192,7 +192,7 @@ export function defineEnv<
   // SKIP_ENV_VALIDATION is for builds and tooling. A production server that inherited it would boot on development defaults (a public development secret), so production honours it only in the build phase.
   const building = source.NEXT_PHASE === "phase-production-build";
   const skipValidation =
-    building || (source.SKIP_ENV_VALIDATION === "1" && source.NODE_ENV !== "production");
+    building || (source.SKIP_ENV_VALIDATION === "1" && source.NODE_ENV !== NODE_ENVS.production);
   if (skipValidation) {
     for (const [name, placeholder] of Object.entries(placeholders)) resolved[name] ??= placeholder;
   }
@@ -221,7 +221,7 @@ export function defineEnv<
       }
     }
 
-    if (resolved.NODE_ENV === "production") {
+    if (resolved.NODE_ENV === NODE_ENVS.production) {
       for (const name of productionRequired) {
         if (resolved[name] === undefined && !reported.has(name)) {
           problems.push({ variable: name, problem: "is required when NODE_ENV is production" });

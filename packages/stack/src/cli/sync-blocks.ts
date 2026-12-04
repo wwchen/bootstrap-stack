@@ -1,10 +1,15 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Command, StackPackage } from "../stack/contracts.ts";
+import {
+  BLOCK_FILES,
+  type BlockFile,
+  BUILTIN_PACKAGE,
+  type Command,
+  type StackPackage,
+} from "../stack/contracts.ts";
 import { CliError } from "./context.ts";
 
-type Target = NonNullable<StackPackage["blocks"]>[number]["file"];
 type Style = { begin(name: string): string; end(name: string): string; marker: RegExp };
 
 const MARKDOWN: Style = {
@@ -18,21 +23,22 @@ const HASH: Style = {
   marker: /^# (BEGIN|END):(\S+)$/,
 };
 
-/** The files `sync-blocks` manages, in the order it reports them, and each one's marker style. */
-const TARGETS: { file: Target; style: Style }[] = [
-  { file: "AGENTS.md", style: MARKDOWN },
-  { file: "CLAUDE.md", style: MARKDOWN },
-  { file: ".gitignore", style: HASH },
-  { file: ".env.example", style: HASH },
-];
+/** Each managed file's marker style. */
+const STYLES: Record<BlockFile, Style> = {
+  [BLOCK_FILES.agents]: MARKDOWN,
+  [BLOCK_FILES.claude]: MARKDOWN,
+  [BLOCK_FILES.gitignore]: HASH,
+  [BLOCK_FILES.envExample]: HASH,
+};
 
-/** The built-in package's name. */
-const BUILTIN = "stack";
+/** The files `sync-blocks` manages, in the order it reports them, and each one's marker style. */
+const TARGETS = Object.values(BLOCK_FILES).map((file) => ({ file, style: STYLES[file] }));
 
 /**
  * Whether a marker name is a package's: the built-in one, or a scoped npm name. Every package that writes blocks has one of these names, so a block left by a package the app no longer composes is still recognised, while another tool's marked block (Next's `nextjs-agent-rules`) is never the stack's to touch.
  */
-const isPackageName = (name: string) => name === BUILTIN || /^@[^/\s]+\/[^/\s]+$/.test(name);
+const isPackageName = (name: string) =>
+  name === BUILTIN_PACKAGE || /^@[^/\s]+\/[^/\s]+$/.test(name);
 
 type Line = { start: number; end: number; text: string };
 
@@ -174,7 +180,7 @@ function readBody(pkg: string, source: URL): string[] {
 
 /** Each managed file's blocks, package by package in config order. */
 function wantedBlocks(packages: readonly StackPackage[]) {
-  const wanted = new Map<Target, { name: string; body: string[] }[]>(
+  const wanted = new Map<BlockFile, { name: string; body: string[] }[]>(
     TARGETS.map(({ file }) => [file, []]),
   );
   for (const pkg of packages) {

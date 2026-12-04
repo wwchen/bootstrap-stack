@@ -1,6 +1,6 @@
 // The linked Vercel project's facts for `stack doctor`, and infra's own checks of them. The project link, the API calls and the variables' metadata come from the stack's Vercel reader (`@wwchen/stack/vercel`), which never asks the API to decrypt and drops every value the moment the response is parsed.
 import { join } from "node:path";
-import type { DoctorFacts, Finding } from "@wwchen/stack";
+import { type DoctorFacts, type Finding, SEVERITY } from "@wwchen/stack";
 import {
   linkedProject,
   listEnvs,
@@ -10,34 +10,37 @@ import {
   vercelApi,
 } from "@wwchen/stack/vercel";
 
+/** Vercel's framework preset for Next.js, as the project and `vercel.json` name it. */
+const NEXTJS = "nextjs";
+
 /** Infra's checks: the framework preset, and whether every variable was read. */
 export function hostingChecks(h: DoctorFacts): Finding[] {
   const findings: Finding[] = [];
   const preset = h.framework ?? "Other";
-  if (h.vercelJsonFramework !== undefined && h.vercelJsonFramework !== "nextjs") {
+  if (h.vercelJsonFramework !== undefined && h.vercelJsonFramework !== NEXTJS) {
     findings.push({
-      severity: "error",
-      message: `vercel.json sets "framework": ${JSON.stringify(h.vercelJsonFramework)}, which overrides the project's preset; set it to "nextjs".`,
+      severity: SEVERITY.error,
+      message: `vercel.json sets "framework": ${JSON.stringify(h.vercelJsonFramework)}, which overrides the project's preset; set it to "${NEXTJS}".`,
     });
-  } else if (h.framework !== "nextjs") {
-    if (h.vercelJsonFramework === "nextjs") {
+  } else if (h.framework !== NEXTJS) {
+    if (h.vercelJsonFramework === NEXTJS) {
       findings.push({
-        severity: "info",
-        message: `The project's framework preset is ${preset}, but vercel.json's "framework": "nextjs" overrides it.`,
+        severity: SEVERITY.info,
+        message: `The project's framework preset is ${preset}, but vercel.json's "framework": "${NEXTJS}" overrides it.`,
       });
     } else {
       findings.push({
-        severity: "error",
+        severity: SEVERITY.error,
         message:
           `The project's framework preset is ${preset}, not Next.js, and vercel.json sets no framework: ` +
-          'Vercel will not serve the app as Next.js. Add "framework": "nextjs" to vercel.json ' +
+          `Vercel will not serve the app as Next.js. Add "framework": "${NEXTJS}" to vercel.json ` +
           "(or set the preset in Project Settings, Build and Deployment).",
       });
     }
   }
   if (h.truncated) {
     findings.push({
-      severity: "info",
+      severity: SEVERITY.info,
       message: "The project has more variables than one API page; only the first was checked.",
     });
   }

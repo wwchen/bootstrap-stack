@@ -1,11 +1,18 @@
-import type { Command, DoctorCheck, StackPackage } from "../stack/contracts.ts";
+import {
+  BLOCK_FILES,
+  BUILTIN_PACKAGE,
+  type Command,
+  type DoctorCheck,
+  packageBlocks,
+  type StackPackage,
+} from "../stack/contracts.ts";
 import type { Cli } from "./context.ts";
 
 /** A built-in command: the full `Cli` and the arguments, to the exit code. */
 type Builtin = (cli: Cli, args: string[]) => Promise<number>;
 
-/** A block file shipped in the package's `blocks/`, beside `src/` and `dist/`, so one relative path serves both and an installed package. */
-const block = (name: string) => new URL(`../../blocks/${name}`, import.meta.url);
+/** The package's `blocks/`, beside `src/` and `dist/`, so one relative path serves both and an installed package. */
+const BLOCKS = new URL("../../blocks/", import.meta.url);
 
 /** The database's and the core's variables, checked by `stack doctor`; named, so a failure names it. */
 const databaseChecks: DoctorCheck = async (facts) =>
@@ -20,7 +27,7 @@ export function builtinPackage(cli: Cli): StackPackage {
     return (_ctx, args) => run(cli, args);
   };
   return {
-    name: "stack",
+    name: BUILTIN_PACKAGE,
     commands: {
       "with-neon": command(async () => (await import("./neon.ts")).withNeon),
       dev: command(async () => (await import("./dev.ts")).dev),
@@ -48,11 +55,6 @@ export function builtinPackage(cli: Cli): StackPackage {
       },
     ],
     doctorChecks: [databaseChecks],
-    blocks: [
-      { file: "AGENTS.md", source: block("AGENTS.md") },
-      { file: "CLAUDE.md", source: block("CLAUDE.md") },
-      { file: ".gitignore", source: block("gitignore") },
-      { file: ".env.example", source: block("env.example") },
-    ],
+    blocks: packageBlocks(BLOCKS, Object.values(BLOCK_FILES)),
   };
 }

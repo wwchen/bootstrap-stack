@@ -6,28 +6,41 @@
 // - Anything else (a local run): does nothing.
 import { CliError } from "../cli/context.ts";
 import { migrate } from "../cli/neon.ts";
-import type {
-  BuildStep,
-  CommandContext,
-  DoctorFacts,
-  EnvVarMeta,
-  Finding,
-  Severity,
+import type { connectionsEnv } from "../connections/env.ts";
+import type { coreEnv } from "../env/core-env.ts";
+import {
+  type BuildStep,
+  type CommandContext,
+  type DoctorFacts,
+  type EnvVarMeta,
+  type Finding,
+  SEVERITY,
+  type Severity,
+  type VariableOf,
+  VERCEL_TARGET,
+  type VercelTarget,
 } from "../stack/contracts.ts";
 import { previewOwnSecretsCheck } from "../vercel/index.ts";
+import type { dbEnv } from "./env.ts";
 import { endpointOf } from "./index.ts";
 
+type DbVariable = VariableOf<typeof dbEnv>;
+const DATABASE_URL = "DATABASE_URL" satisfies DbVariable;
+const DATABASE_URL_UNPOOLED = "DATABASE_URL_UNPOOLED" satisfies DbVariable;
+const PRODUCTION_DATABASE_HOST = "PRODUCTION_DATABASE_HOST" satisfies DbVariable;
+
 /** Every variable the stack's env reads a database connection from. */
-export const DATABASE_URL_VARIABLES = ["DATABASE_URL", "DATABASE_URL_UNPOOLED"] as const;
+export const DATABASE_URL_VARIABLES = [DATABASE_URL, DATABASE_URL_UNPOOLED] as const;
 
 /** What the Neon Vercel integration writes on every variable it creates. */
 export const NEON_INTEGRATION_COMMENT =
   "The Neon Postgres integration sets this environment variable automatically";
 
 /** The core's secrets a preview must hold its own value of, never production's (runbook §3). */
-const PREVIEW_OWN_SECRETS = ["TOKEN_ENCRYPTION_KEY", "CRON_SECRET"] as const;
-
-type Target = "production" | "preview" | "development";
+const PREVIEW_OWN_SECRETS = [
+  "TOKEN_ENCRYPTION_KEY" satisfies VariableOf<typeof connectionsEnv>,
+  "CRON_SECRET" satisfies VariableOf<typeof coreEnv>,
+] as const;
 
 const hostOf = (url: string): string => {
   try {
@@ -41,18 +54,18 @@ const hostOf = (url: string): string => {
  * A deployment that migrates needs a database URL. drizzle.config.ts migrates through the direct (unpooled) endpoint when it is set, bypassing PgBouncer; without it, through the pooler.
  */
 function requireDatabaseUrl(ctx: CommandContext, environment: string): void {
-  if (!ctx.env.DATABASE_URL_UNPOOLED && !ctx.env.DATABASE_URL) {
+  if (!ctx.env[DATABASE_URL_UNPOOLED] && !ctx.env[DATABASE_URL]) {
     // Not the Neon integration: its preview branches are cut from production, with its data.
     const where =
       environment === "Preview"
         ? "the `preview` branch's URL from `stack neon reset-preview`, scoped to Preview"
         : "production's URL, scoped to Production";
     throw new CliError(
-      `${environment} deployment with no DATABASE_URL: set it in Vercel (${where}).`,
+      `${environment} deployment with no ${DATABASE_URL}: set it in Vercel (${where}).`,
     );
   }
-  if (!ctx.env.DATABASE_URL_UNPOOLED) {
-    ctx.error(`[build] ${environment}: no DATABASE_URL_UNPOOLED; migrating through the pooler.`);
+  if (!ctx.env[DATABASE_URL_UNPOOLED]) {
+    ctx.error(`[build] ${environment}: no ${DATABASE_URL_UNPOOLED}; migrating through the pooler.`);
   }
 }
 
@@ -61,15 +74,15 @@ export const migrateStep: BuildStep = {
   name: "migrate",
   async run(ctx) {
     const environment = ctx.env.VERCEL_ENV;
-    if (environment !== "preview" && environment !== "production") return;
-    requireDatabaseUrl(ctx, environment === "preview" ? "Preview" : "Production");
+    if (environment !== VERCEL_TARGET.preview && environment !== VERCEL_TARGET.production) return;
+    requireDatabaseUrl(ctx, environment === VERCEL_TARGET.preview ? "Preview" : "Production");
 
-    if (environment === "preview") {
+    if (environment === VERCEL_TARGET.preview) {
       // A backstop for a mis-scoped variable: a preview must never migrate or serve production. Every database URL is checked, not just the one migrate uses: the running preview reads DATABASE_URL, and Vercel previews run with NODE_ENV=production, so assertDevDatabase does not catch it at runtime. Pooled and direct hosts of one endpoint compare equal (endpointOf), whichever form each variable holds. Not optional: without production's host there is nothing to check against, and the host is not a secret, so it is set for every environment.
-      const productionHost = ctx.env.PRODUCTION_DATABASE_HOST ?? "";
+      const productionHost = ctx.env[PRODUCTION_DATABASE_HOST] ?? "";
       if (productionHost.trim() === "") {
         throw new CliError(
-          "PRODUCTION_DATABASE_HOST is not set on Preview, so this build cannot tell the " +
+          `${PRODUCTION_DATABASE_HOST} is not set on Preview, so this build cannot tell the ` +
             "preview database from production. Set it in Vercel for all environments " +
             "(production's direct host, not a secret); see the runbook.",
         );
@@ -93,12 +106,13 @@ export const migrateStep: BuildStep = {
 };
 
 /** Variables named `key` that apply to every deployment of `target`: no single git branch. */
-const covering = (h: DoctorFacts, key: string, target: Target) =>
+const covering = (h: DoctorFacts, key: DbVariable, target: VercelTarget) =>
   h.envs.filter((v) => v.key === key && v.target.includes(target) && !v.gitBranch);
 
 const fromNeonIntegration = (v: EnvVarMeta) =>
   (v.configurationId !== undefined && v.gitBranch !== undefined) ||
-  (v.comment?.includes(NEON_INTEGRATION_COMMENT) === true && v.target.includes("preview"));
+  (v.comment?.includes(NEON_INTEGRATION_COMMENT) === true &&
+    v.target.includes(VERCEL_TARGET.preview));
 
 /** The database's and the core's variables, on metadata alone. */
 export async function databaseChecks(h: DoctorFacts): Promise<Finding[]> {
@@ -111,7 +125,7 @@ export async function databaseChecks(h: DoctorFacts): Promise<Finding[]> {
       ...new Set(integration.map((v) => (v.gitBranch ? `${v.key} (${v.gitBranch})` : v.key))),
     ];
     add(
-      "error",
+      SEVERITY.error,
       `The Neon Vercel integration is creating per-preview database variables: ${names.join(", ")}. ` +
         "It cuts each preview's branch from production, copying production's data into previews. " +
         "Turn off its preview branching (Vercel, Integrations, Neon), remove these variables, and " +
@@ -121,35 +135,37 @@ export async function databaseChecks(h: DoctorFacts): Promise<Finding[]> {
 
   findings.push(...(await previewOwnSecretsCheck(PREVIEW_OWN_SECRETS)(h)));
 
-  for (const target of ["production", "preview", "development"] as const) {
-    if (covering(h, "PRODUCTION_DATABASE_HOST", target).length === 0) {
+  for (const target of Object.values(VERCEL_TARGET)) {
+    if (covering(h, PRODUCTION_DATABASE_HOST, target).length === 0) {
       add(
-        target === "development" ? "warning" : "error",
-        `PRODUCTION_DATABASE_HOST is not set for ${target}: set production's direct host (not a ` +
+        target === VERCEL_TARGET.development ? SEVERITY.warning : SEVERITY.error,
+        `${PRODUCTION_DATABASE_HOST} is not set for ${target}: set production's direct host (not a ` +
           "secret) in every environment, so builds and local tooling can refuse production." +
-          (target === "preview" ? " `stack vercel-build` refuses a preview build without it." : ""),
+          (target === VERCEL_TARGET.preview
+            ? " `stack vercel-build` refuses a preview build without it."
+            : ""),
       );
     }
   }
 
-  if (covering(h, "DATABASE_URL_UNPOOLED", "production").length === 0) {
+  if (covering(h, DATABASE_URL_UNPOOLED, VERCEL_TARGET.production).length === 0) {
     add(
-      "warning",
-      "DATABASE_URL_UNPOOLED is not set for Production, so migrations run through the pooler. " +
+      SEVERITY.warning,
+      `${DATABASE_URL_UNPOOLED} is not set for Production, so migrations run through the pooler. ` +
         "Set it to production's direct (non -pooler) URL.",
     );
   }
 
-  if (covering(h, "DATABASE_URL", "preview").length === 0) {
+  if (covering(h, DATABASE_URL, VERCEL_TARGET.preview).length === 0) {
     add(
-      "error",
-      "Preview has no DATABASE_URL, so every preview build fails. Run `stack neon reset-preview " +
+      SEVERITY.error,
+      `Preview has no ${DATABASE_URL}, so every preview build fails. Run \`stack neon reset-preview ` +
         "--set-vercel` to point Preview at the shared `preview` branch.",
     );
   } else {
     add(
-      "info",
-      "Whether Preview's DATABASE_URL is production's database can only be told from its value, " +
+      SEVERITY.info,
+      `Whether Preview's ${DATABASE_URL} is production's database can only be told from its value, ` +
         "which doctor never reads; `stack vercel-build` refuses that at build time.",
     );
   }

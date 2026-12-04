@@ -1,4 +1,6 @@
 export type {
+  Block,
+  BlockFile,
   BuildStep,
   Command,
   CommandContext,
@@ -13,8 +15,20 @@ export type {
   Gate,
   GateResult,
   HealthCheck,
+  NodeEnv,
   Severity,
   StackConfig,
   StackPackage,
+  VariableOf,
+  VercelTarget,
 } from "./stack/contracts.ts";
-export { defineStack } from "./stack/contracts.ts";
+export {
+  BLOCK_FILES,
+  BUILTIN_PACKAGE,
+  defineStack,
+  NODE_ENVS,
+  packageBlocks,
+  SEVERITY,
+  STACK_CONFIG_FILE,
+  VERCEL_TARGET,
+} from "./stack/contracts.ts";

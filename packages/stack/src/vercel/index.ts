@@ -1,7 +1,13 @@
 // The linked Vercel project's metadata, read through the Vercel CLI (`vercel api`): the project `vercel link` wrote, its variables' metadata and the API's answers. Never asks the API to decrypt: a variable's value is dropped the moment the response is parsed, and never printed. For the `stack` commands that audit or change the project's settings; never part of the app's runtime, and it loads nothing but Node's own modules.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { CommandContext, DoctorCheck, EnvVarMeta } from "../stack/contracts.ts";
+import {
+  type CommandContext,
+  type DoctorCheck,
+  type EnvVarMeta,
+  SEVERITY,
+  VERCEL_TARGET,
+} from "../stack/contracts.ts";
 
 export type { EnvVarMeta };
 
@@ -104,11 +110,14 @@ export function previewOwnSecretsCheck(keys: readonly string[]): DoctorCheck {
     keys
       .filter((key) =>
         envs.some(
-          (v) => v.key === key && v.target.includes("production") && v.target.includes("preview"),
+          (v) =>
+            v.key === key &&
+            v.target.includes(VERCEL_TARGET.production) &&
+            v.target.includes(VERCEL_TARGET.preview),
         ),
       )
       .map((key) => ({
-        severity: "warning",
+        severity: SEVERITY.warning,
         message: `${key} is one variable for Production and Preview: give Preview its own value, so a preview can never use production's.`,
       }));
   return previewOwnSecrets;

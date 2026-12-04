@@ -79,9 +79,10 @@ describe("notify()", () => {
     });
   });
 
-  // Every `stack` command imports this module through the app's stack.config.ts.
+  // Every `stack` command imports this module through the app's stack.config.ts; a type import is erased, so nothing of it loads.
   it("imports nothing at load", () => {
     const text = readFileSync(new URL("../src/stack.ts", import.meta.url), "utf8");
-    expect(text).not.toMatch(/^\s*import\b/m);
+    expect(text).not.toMatch(/^\s*import\s+(?!type\b)/m);
+    expect(text).not.toMatch(/\bimport\(/);
   });
 });

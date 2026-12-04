@@ -113,7 +113,7 @@ describe("authCommands()", () => {
     expect(loaded).toContain("stack.js");
     expect(loaded.filter((f) => /^(?:index\.js|better-auth\/|commands\/)/.test(f))).toEqual([]);
     expect(packages.filter((s) => /^(?:better-auth|next)(?:\/|$)/.test(s))).toEqual([]);
-    // `@wwchen/stack` is imported for its types alone, which the build erases.
-    expect(packages).toEqual([]);
+    // The core's root, for its shared names: it loads its contracts alone (the core's boundary test holds it to that).
+    expect(packages).toEqual(["@wwchen/stack"]);
   });
 });

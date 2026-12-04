@@ -4,6 +4,7 @@
 //
 // The branch tree: production -> `seed` (the app's migrations and seed rows, no production data) -> `dev/<user>` for each developer and one shared `preview`. Nothing local or preview is ever cut from production, so production's data never leaves it. Production is the project's default branch, whatever it is named (Neon calls a new project's `main`): `defaultBranch`.
 import { endpointOf } from "../db/index.ts";
+import { VERCEL_TARGET } from "../stack/contracts.ts";
 import { linkedProject, listEnvs } from "../vercel/index.ts";
 import { type Cli, CliError, type Env, importApp, loadAppEnv } from "./context.ts";
 
@@ -379,8 +380,8 @@ async function refuseSharedPreviewVariables(cli: Cli): Promise<void> {
   const { envs } = await listEnvs(cli, linkedProject(cli));
   for (const { name } of PREVIEW_VARIABLES) {
     for (const v of envs) {
-      if (v.key !== name || !v.target.includes("preview")) continue;
-      const others = v.target.filter((t) => t !== "preview");
+      if (v.key !== name || !v.target.includes(VERCEL_TARGET.preview)) continue;
+      const others = v.target.filter((t) => t !== VERCEL_TARGET.preview);
       if (others.length > 0) {
         throw new CliError(
           `${name} is one Vercel variable for Preview and ${others.join(", ")}; --set-vercel would change it there too. In Vercel, take Preview off it (Settings, Environment Variables), then run this again. Nothing was changed.`,
@@ -442,7 +443,16 @@ export async function resetPreview(cli: Cli, args: string[] = []): Promise<numbe
   for (const { name, value } of values) {
     const { code } = await cli.exec(
       "vercel",
-      ["env", "add", name, "--environment", "preview", "--sensitive", "--force", "--yes"],
+      [
+        "env",
+        "add",
+        name,
+        "--environment",
+        VERCEL_TARGET.preview,
+        "--sensitive",
+        "--force",
+        "--yes",
+      ],
       { input: value },
     );
     if (code !== 0) {

@@ -1,10 +1,21 @@
 // `stack doctor` — a read-only audit of the linked Vercel project's hosting setup. Infra checks the framework preset; every composed package checks its own variables through its `doctorChecks`. Prints the findings, errors first, and exits non-zero when any is an error or a check fails. Changes nothing.
 //
 // It hands the checks metadata only (`readHosting`), never a value. Whether Preview's DATABASE_URL is production's database can only be told from its value, so that one is left to `stack vercel-build`'s build steps, which refuse it at build time.
-import type { CommandContext, DoctorCheck, Finding, Severity } from "@wwchen/stack";
+import {
+  type CommandContext,
+  type DoctorCheck,
+  type Finding,
+  SEVERITY,
+  type Severity,
+} from "@wwchen/stack";
 import { hostingChecks, readHosting } from "./hosting.ts";
 
-const RANK: Record<Severity, number> = { error: 0, warning: 1, info: 2 };
+/** Errors first: each severity's place in the report. */
+const RANK: Record<Severity, number> = {
+  [SEVERITY.error]: 0,
+  [SEVERITY.warning]: 1,
+  [SEVERITY.info]: 2,
+};
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -32,9 +43,9 @@ export async function doctor(ctx: CommandContext): Promise<number> {
   for (const { severity, message } of findings) ctx.log(`${severity.padEnd(7)} ${message}`);
   for (const line of failed) ctx.error(line);
   const count = (s: Severity) => findings.filter((f) => f.severity === s).length;
-  const errors = count("error");
-  const warnings = count("warning");
-  const summary = `[doctor] ${plural(errors, "error")}, ${plural(warnings, "warning")}`;
+  const errors = count(SEVERITY.error);
+  const warnings = count(SEVERITY.warning);
+  const summary = `[doctor] ${plural(errors, SEVERITY.error)}, ${plural(warnings, SEVERITY.warning)}`;
   if (failed.length > 0) {
     ctx.log(
       `${summary}, ${plural(failed.length, "check")} failed: fix what failed and the errors before the next deploy.`,
