@@ -1,4 +1,4 @@
-<!-- Owned by @wwchen/stack-notify: `stack sync-blocks` rewrites everything between these markers. Put your own text outside them. -->
+<!-- Owned by @wwchen/stack-notify: `stack sync` rewrites everything between these markers. Put your own text outside them. -->
 
 ## Mail
 

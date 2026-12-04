@@ -20,7 +20,7 @@ const describeValue = (value: unknown) =>
 
 const REWRITE = `export \`defineStack({ settings })\`. \`pnpm dlx @wwchen/stack-upgrade\` rewrites it.`;
 
-/** Node's link-time refusal of `import { infra } from "@wwchen/stack-infra/stack"`: the suite's `/stack` entries export only their factory as the default. */
+/** Node's link-time refusal of a named import from a package's `/stack` entry: a stack.config.ts from 0.10 imports each package's factory by name, and an entry's factory is its default export. */
 const OLD_FACTORY_IMPORT =
   /The requested module '(@wwchen\/stack[\w-]*\/stack)' does not provide an export named '([^']+)'/;
 
@@ -36,7 +36,7 @@ async function readSettings(cli: Cli): Promise<Map<string, unknown>> {
     const old = OLD_FACTORY_IMPORT.exec(message);
     if (old) {
       throw new CliError(
-        `${STACK_CONFIG_FILE}: it imports ${old[2]} from ${old[1]}, which exports only its factory as the default, and lists packages, which come from package.json: ${REWRITE}`,
+        `${STACK_CONFIG_FILE}: ${old[2]} is not an export of ${old[1]}: a stack.config.ts from 0.10 imports packages' factories by name and lists packages, which come from package.json: ${REWRITE}`,
       );
     }
     throw new CliError(

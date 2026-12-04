@@ -1,4 +1,4 @@
-<!-- Owned by @wwchen/stack: `stack sync-blocks` rewrites everything between these markers. Put your own text outside them. -->
+<!-- Owned by @wwchen/stack: `stack sync` rewrites everything between these markers. Put your own text outside them. -->
 
 ## Commands (stack apps)
 
@@ -16,7 +16,7 @@
 | Storybook | `pnpm storybook` (http://localhost:6006) · every story built, as CI does: `pnpm storybook:build` |
 | Migrate | `pnpm db:migrate` (your dev branch) |
 | Rebuild the `seed` branch (fake data; every dev and preview branch is cut from it) | `pnpm exec stack neon seed` |
-| Refresh the stack blocks in this file | `stack sync-blocks` (`--check` in CI) |
+| Refresh the stack blocks in this file | `stack sync` (`--check` in CI) |
 
 **Gate:** `pnpm typecheck && pnpm lint && pnpm test` must pass before any task is marked done.
 

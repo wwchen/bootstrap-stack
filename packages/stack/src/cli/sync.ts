@@ -9,6 +9,17 @@ import {
   type StackPackage,
 } from "../stack/contracts.ts";
 import { CliError } from "./context.ts";
+import { generatedModules } from "./generate.ts";
+import {
+  applyFiles,
+  changedPaths,
+  type Output,
+  ownedOutputs,
+  ownerOf,
+  planFiles,
+} from "./owned.ts";
+
+export { type Output, ownedOutputs, ownerOf };
 
 type Style = { begin(name: string): string; end(name: string): string; marker: RegExp };
 
@@ -31,7 +42,7 @@ const STYLES: Record<BlockFile, Style> = {
   [BLOCK_FILES.envExample]: HASH,
 };
 
-/** The files `sync-blocks` manages, in the order it reports them, and each one's marker style. */
+/** The files `sync` manages, in the order it reports them, and each one's marker style. */
 const TARGETS = Object.values(BLOCK_FILES).map((file) => ({ file, style: STYLES[file] }));
 
 /**
@@ -194,7 +205,7 @@ function wantedBlocks(packages: readonly StackPackage[]) {
       const list = wanted.get(file);
       if (!list) {
         throw new CliError(
-          `${pkg.name}: sync-blocks writes no block into ${file}; it manages ${TARGETS.map((t) => t.file).join(", ")}. Nothing was changed.`,
+          `${pkg.name}: sync writes no block into ${file}; it manages ${TARGETS.map((t) => t.file).join(", ")}. Nothing was changed.`,
         );
       }
       if (list.some((b) => b.name === pkg.name)) {
@@ -206,6 +217,27 @@ function wantedBlocks(packages: readonly StackPackage[]) {
   return wanted;
 }
 
+/** What a sync of the marked blocks changes. */
+type BlockPlan = {
+  writes: { path: string; file: string; text: string }[];
+  removed: { file: string; name: string }[];
+};
+
+/** Every block file's new text, planned before any is written: a malformed file throws and leaves all untouched. */
+function planBlocks(cwd: string, packages: readonly StackPackage[]): BlockPlan {
+  const wanted = wantedBlocks(packages);
+  const writes: BlockPlan["writes"] = [];
+  const removed: BlockPlan["removed"] = [];
+  for (const { file, style } of TARGETS) {
+    const path = join(cwd, file);
+    const before = existsSync(path) ? readFileSync(path, "utf8") : "";
+    const after = apply(file, before, wanted.get(file) ?? [], style);
+    if (after.text !== before) writes.push({ path, file, text: after.text });
+    removed.push(...after.removed.map((name) => ({ file, name })));
+  }
+  return { writes, removed };
+}
+
 /**
  * Brings every composed package's marked blocks in AGENTS.md, CLAUDE.md, .gitignore and .env.example up to date, removes the blocks of packages the app no longer composes, and returns the files that were (or, with `check`, would be) changed, and each block that was (or would be) removed. Every file is checked before any is written, so a malformed one leaves all of them untouched.
  */
@@ -214,33 +246,41 @@ export async function syncBlocks(
   packages: readonly StackPackage[],
   opts: { check?: boolean } = {},
 ): Promise<{ changed: string[]; removed: { file: string; name: string }[] }> {
-  const wanted = wantedBlocks(packages);
-  const writes: { path: string; file: string; text: string }[] = [];
-  const removed: { file: string; name: string }[] = [];
-  for (const { file, style } of TARGETS) {
-    const path = join(cwd, file);
-    const before = existsSync(path) ? readFileSync(path, "utf8") : "";
-    const after = apply(file, before, wanted.get(file) ?? [], style);
-    if (after.text !== before) writes.push({ path, file, text: after.text });
-    removed.push(...after.removed.map((name) => ({ file, name })));
-  }
+  const { writes, removed } = planBlocks(cwd, packages);
   if (!opts.check) for (const w of writes) writeFileSync(w.path, w.text);
   return { changed: writes.map((w) => w.file), removed };
 }
 
-/** `stack sync-blocks [--check]`: writes each composed package's blocks; exits 1 when `--check` finds a stale file. */
-export const syncBlocksCommand: Command = async (ctx, args) => {
+/**
+ * `stack sync [--check]`: writes each composed package's blocks and the whole files packages own, records the files in stack.files.json, and deletes a recorded file whose package is gone. Every write and deletion is planned before any happens, so a refusal leaves everything untouched; `--check` exits 1, naming each stale file, and writes nothing.
+ */
+export const syncCommand: Command = async (ctx, args) => {
   const unknown = args.filter((a) => a !== "--check");
-  if (unknown.length > 0) throw new CliError(`sync-blocks: unknown argument ${unknown[0]}`);
+  if (unknown.length > 0) throw new CliError(`sync: unknown argument ${unknown[0]}`);
   const check = args.includes("--check");
-  const { changed, removed } = await syncBlocks(ctx.cwd, ctx.packages, { check });
-  if (check && changed.length > 0) {
-    ctx.error(`stale stack blocks: ${changed.join(", ")}. Run \`stack sync-blocks\`.`);
-    return 1;
+  const blocks = planBlocks(ctx.cwd, ctx.packages);
+  const files = planFiles(ctx.cwd, [
+    ...ownedOutputs(ctx.packages),
+    ...generatedModules(ctx.packages),
+  ]);
+  const staleBlocks = blocks.writes.map((w) => w.file);
+  const staleFiles = changedPaths(files);
+  if (check) {
+    if (staleBlocks.length > 0) {
+      ctx.error(`stale stack blocks: ${staleBlocks.join(", ")}. Run \`stack sync\`.`);
+    }
+    if (staleFiles.length > 0) {
+      ctx.error(`stale stack files: ${staleFiles.join(", ")}. Run \`stack sync\`.`);
+    }
+    return staleBlocks.length + staleFiles.length > 0 ? 1 : 0;
   }
-  // Removing a block is the one thing sync-blocks deletes, so each is said: a package the app composes no longer, or one stack.config.ts drops by mistake.
-  for (const { file, name } of removed) ctx.log(`removed ${name}'s block from ${file}`);
-  for (const file of changed) ctx.log(`updated ${file}`);
-  if (changed.length === 0) ctx.log("stack blocks are up to date");
+  applyFiles(ctx.cwd, files);
+  for (const w of blocks.writes) writeFileSync(w.path, w.text);
+  // Removing a block or a file is something sync deletes, so each is said: a package the app no longer lists in package.json, or one dropped from it by mistake.
+  for (const { file, name } of blocks.removed) ctx.log(`removed ${name}'s block from ${file}`);
+  for (const file of staleBlocks) ctx.log(`updated ${file}`);
+  for (const { path, owner } of files.writes) ctx.log(`wrote ${path} (${owner})`);
+  for (const { path, owner } of files.deletes) ctx.log(`deleted ${path} (${owner})`);
+  if (staleBlocks.length + staleFiles.length === 0) ctx.log("stack is up to date");
   return 0;
 };

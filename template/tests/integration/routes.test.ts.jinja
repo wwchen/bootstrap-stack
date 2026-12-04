@@ -150,9 +150,9 @@ describe("the sign-in action", () => {
   });
 });
 
-describe("stack sync-blocks --check", () => {
+describe("stack sync --check", () => {
   it("finds this app's stack blocks current", () => {
-    const result = spawnSync(process.execPath, [stackBin, "sync-blocks", "--check"], {
+    const result = spawnSync(process.execPath, [stackBin, "sync", "--check"], {
       cwd: root,
       encoding: "utf8",
     });

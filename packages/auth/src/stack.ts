@@ -34,7 +34,7 @@ export function authSettings(settings: AuthSettings): PackageSettings<AuthSettin
 }
 
 /**
- * Sign-in's package: `stack user:create` and `stack user:role`, its check for `stack doctor`, and its agent rules and `.env.example` variables, written by `stack sync-blocks`. It refuses to build without its settings, because the commands need the app's auth object.
+ * Sign-in's package: `stack user:create` and `stack user:role`, its check for `stack doctor`, and its agent rules and `.env.example` variables, written by `stack sync`. It refuses to build without its settings, because the commands need the app's auth object.
  */
 function auth(settings: AuthSettings | undefined) {
   if (settings === undefined) {

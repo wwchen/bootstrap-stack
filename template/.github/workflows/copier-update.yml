@@ -5,7 +5,7 @@
 #   2. points .github/workflows/ci.yml at the matching `app-ci.yml@vX.Y.Z`;
 #   3. `pnpm install`;
 #   4. `copier update --vcs-ref vX.Y.Z` (the template files of that release, then its tasks: `pnpm dlx @wwchen/stack-upgrade`, which moves the app onto that release and lists in the PR whatever it leaves to change by hand, and `stack db:upgrade`, which generates any stack table's migration);
-#   5. `stack sync-blocks`, then commits and opens `stack/vX.Y.Z`.
+#   5. `stack sync`, then commits and opens `stack/vX.Y.Z`.
 # Renovate leaves the stack's packages, its peers and this file alone, so CI on the PR sees package, workflow and template at one version. A PR with Copier conflicts (`.rej` files or conflict markers) is opened as a draft (an open one goes back to draft) and this run fails, so a person resolves it. A re-run never overwrites a person's commits on the branch.
 #
 # Needs the STACK_BOT_TOKEN secret (a GitHub App or fine-grained token with contents, pull-requests and workflows write), and stops at once without it: every upgrade changes .github/workflows/ci.yml, which a push with the default GITHUB_TOKEN may not do, and a PR opened with GITHUB_TOKEN would not trigger CI. The token is in the environment of the step that pushes and opens the PR only: the checkout does not keep it, no other step is given it, and that step runs no installed code and none of the app's git hooks. Earlier steps of this job (`pnpm install` scripts, Copier's tasks) still run first on the same machine and could steer that step, through $GITHUB_ENV, $GITHUB_PATH or ~/.gitconfig; pushing from a separate job would close that too (a possible follow-up).
@@ -119,7 +119,7 @@ jobs:
           STACK_UPGRADE_TODO_FILE: ${{ runner.temp }}/stack-upgrade-todo.txt
         run: |
           copier update --trust --defaults --vcs-ref "v${VERSION}" --data "stack_version=${VERSION}"
-          pnpm exec stack sync-blocks
+          pnpm exec stack sync
 
       - name: Open the PR
         env:
@@ -166,7 +166,7 @@ jobs:
           fi
           git switch -C "$branch"
           git push --no-verify "${lease[@]}" "$remote" "$branch"
-          body="@wwchen/stack ${VERSION} in one PR: the package and its peers, the app-ci.yml ref, \`copier update\` to v${VERSION} and \`stack sync-blocks\`. Read the release notes for anything to do by hand."
+          body="@wwchen/stack ${VERSION} in one PR: the package and its peers, the app-ci.yml ref, \`copier update\` to v${VERSION} and \`stack sync\`. Read the release notes for anything to do by hand."
           if [ "$WANTED" != "$VERSION" ]; then
             body="${body}
 

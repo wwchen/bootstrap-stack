@@ -1,4 +1,4 @@
-<!-- Owned by @wwchen/stack-auth: `stack sync-blocks` rewrites everything between these markers. Put your own text outside them. -->
+<!-- Owned by @wwchen/stack-auth: `stack sync` rewrites everything between these markers. Put your own text outside them. -->
 
 ## Sign-in
 

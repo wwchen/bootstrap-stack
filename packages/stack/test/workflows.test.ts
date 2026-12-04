@@ -74,7 +74,7 @@ describe("workflows", () => {
     expect(job).toMatch(/needs:\s*\[\s*gate,\s*integration\s*\]/);
     expect(text).toMatch(/postgres:18/);
     expect(text).toMatch(/TEST_DATABASE_URL/);
-    expect(text).toMatch(/stack sync-blocks --check/);
+    expect(text).toMatch(/stack sync --check/);
   });
 
   // An app whose schema has a change drizzle/ lacks (its own, or a stack table's after an upgrade) would deploy without the table.
@@ -161,7 +161,7 @@ describe("workflows", () => {
       'pnpm --filter "./packages/**" build',
       "node scripts/render-example.mjs",
       "pnpm install",
-      "pnpm --dir examples/basic exec stack sync-blocks",
+      "pnpm --dir examples/basic exec stack sync",
     ];
     const example = JSON.parse(read("package.json")).scripts.example as string;
     expect(example.split(" && ")).toEqual(order);
@@ -211,7 +211,7 @@ describe("workflows", () => {
       "app-ci\\.yml@)v",
       "pnpm install --no-frozen-lockfile",
       "copier update --trust --defaults --vcs-ref",
-      "pnpm exec stack sync-blocks",
+      "pnpm exec stack sync",
       "gh pr create",
     ].map(at);
     expect(steps).toEqual([...steps].sort((a, b) => a - b));
@@ -566,7 +566,7 @@ describe("workflows", () => {
       /- uses: astral-sh\/setup-uv@[0-9a-f]{40} # v[\d.]+\n/,
       /- run: node scripts\/render-example\.mjs\n/,
       /- run: pnpm install --frozen-lockfile\n/,
-      /- run: pnpm --dir examples\/basic exec stack sync-blocks\n/,
+      /- run: pnpm --dir examples\/basic exec stack sync\n/,
     ];
     const test = publish.indexOf("- run: pnpm -r test");
     let at = publish.indexOf("- run: pnpm -r build");

@@ -4,11 +4,11 @@
 #
 # Every templated file is in exactly one of three classes:
 # - stack-owned: rewritten on update; apps do not edit them (everything not listed below);
-# - marked blocks: AGENTS.md, CLAUDE.md, .gitignore, .env.example are scaffolded once and only the marked blocks, one per composed package, are refreshed, by `stack sync-blocks` (a task below);
+# - marked blocks: AGENTS.md, CLAUDE.md, .gitignore, .env.example are scaffolded once and only the marked blocks, one per composed package, are refreshed, by `stack sync` (a task below);
 # - scaffold once: written for a new app and never touched again (`_skip_if_exists`).
 
 _min_copier_version: "9.19.1"
-# Copier's own excludes, plus on update: the example component and its story, which are for a new app (an existing app may not have Storybook's packages yet); `stack.config.ts`, the app's own composition of packages; and `drizzle/`, the app's own migration history, which an update never writes into (`stack db:upgrade` generates a stack table's change there instead).
+# Copier's own excludes, plus on update: the example component and its story, which are for a new app (an existing app may not have Storybook's packages yet); `stack.config.ts`, the settings the app gives its packages; and `drizzle/`, the app's own migration history, which an update never writes into (`stack db:upgrade` generates a stack table's change there instead).
 _exclude:
   - copier.yaml
   - copier.yml
@@ -28,7 +28,7 @@ _templates_suffix: .jinja
 _answers_file: .copier-answers.yml
 
 _skip_if_exists:
-  # Marked-block files: the blocks are refreshed by `stack sync-blocks`, the rest is the app's.
+  # Marked-block files: the blocks are refreshed by `stack sync`, the rest is the app's.
   - AGENTS.md
   - CLAUDE.md
   - .gitignore
@@ -79,7 +79,7 @@ _tasks:
   - pnpm dlx @wwchen/stack-upgrade@{{ stack_version }}
   # Generates the migration for any change to the stack's tables (`stack_<version>`), into the app's own history.
   - pnpm exec stack db:upgrade
-  - pnpm exec stack sync-blocks
+  - pnpm exec stack sync
 
 app_name:
   type: str

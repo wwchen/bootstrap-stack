@@ -1,4 +1,4 @@
-<!-- Owned by @wwchen/stack: `stack sync-blocks` rewrites everything between these markers. Put your own text outside them. -->
+<!-- Owned by @wwchen/stack: `stack sync` rewrites everything between these markers. Put your own text outside them. -->
 
 ## Commands
 
@@ -16,7 +16,7 @@
 | DB generate / apply migration | `pnpm db:generate <name>` (snake_case, what it does: `add_widgets`) · `pnpm db:migrate` |
 | Seed the shared `seed` branch | `stack neon seed` (runs the app's `db/seed.ts`) |
 | Reset the shared preview branch | `stack neon reset-preview` (`--set-vercel` also writes its URLs into Vercel's Preview variables) |
-| Refresh the stack blocks in this file | `stack sync-blocks` (`--check` in CI) |
+| Refresh the stack blocks in this file | `stack sync` (`--check` in CI) |
 
 **Gate:** `pnpm typecheck && pnpm lint && pnpm test` must pass before any task is marked done. Never mark a task done with a failing gate command.
 

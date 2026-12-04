@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 //
 //   node scripts/render-example.mjs
 //
-// Copier comes from `uvx` when uv is installed, else `copier` on PATH (a local `.venv/bin`). The template's tasks are skipped (`pnpm install` cannot resolve `workspace:*` outside this workspace). Its one file-changing task, `stack sync-blocks`, needs the example installed (its `stack.config.ts` imports the workspace's packages), so `pnpm example` runs it after the install.
+// Copier comes from `uvx` when uv is installed, else `copier` on PATH (a local `.venv/bin`). The template's tasks are skipped (`pnpm install` cannot resolve `workspace:*` outside this workspace). Its one file-changing task, `stack sync`, needs the example installed (its `stack.config.ts` imports the workspace's packages), so `pnpm example` runs it after the install.
 import { cpSync, existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";

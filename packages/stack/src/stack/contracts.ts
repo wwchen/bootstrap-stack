@@ -16,7 +16,7 @@ export const GENERATED = {
   next: "src/stack/next.ts",
 } as const;
 
-/** The files `stack sync-blocks` writes packages' marked blocks into. */
+/** The files `stack sync` writes packages' marked blocks into. */
 export const BLOCK_FILES = {
   agents: "AGENTS.md",
   claude: "CLAUDE.md",
@@ -118,7 +118,7 @@ export type StackPackage = {
   commands?: Record<string, () => Promise<Command>>;
   buildSteps?: BuildStep[];
   doctorChecks?: DoctorCheck[];
-  /** The marked blocks `sync-blocks` writes. */
+  /** The marked blocks `sync` writes. */
   blocks?: Block[];
   /** Checks `stack check` runs, which CI runs. */
   checks?: Check[];

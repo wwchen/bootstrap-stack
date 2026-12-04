@@ -111,7 +111,7 @@ describe("the stack CLI host", () => {
 
   it("runs with no stack.config.ts and says nothing on stderr", async () => {
     const t = composing({ "@scope/a": factoryOf(pkg("@scope/a", ["hello"], [])) });
-    expect(await runCli(["sync-blocks"], t.deps)).toBe(0);
+    expect(await runCli(["sync"], t.deps)).toBe(0);
     expect(t.err).toEqual([]);
     expect(t.imported.some((s) => s.endsWith("stack.config.ts"))).toBe(false);
   });
@@ -130,7 +130,7 @@ describe("the stack CLI host", () => {
         }),
       },
     );
-    expect(await runCli(["sync-blocks"], t.deps)).toBe(0);
+    expect(await runCli(["sync"], t.deps)).toBe(0);
     expect(received).toEqual({ "@scope/a": { n: 1 }, "@scope/b": undefined });
     expect("@scope/b" in received).toBe(true);
   });
@@ -144,7 +144,7 @@ describe("the stack CLI host", () => {
         }),
       },
     );
-    expect(await runCli(["sync-blocks"], t.deps)).toBe(1);
+    expect(await runCli(["sync"], t.deps)).toBe(1);
     expect(t.err).toEqual([
       "stack.config.ts: settings for @scope/x, which package.json does not list.\nNothing was run.",
     ]);
@@ -190,7 +190,7 @@ describe("the stack CLI host", () => {
       { "@scope/a": factoryOf({ name: "@scope/a" }) },
       { config: () => ({ default: { packages: [] } }) },
     );
-    expect(await runCli(["sync-blocks"], t.deps)).toBe(1);
+    expect(await runCli(["sync"], t.deps)).toBe(1);
     expect(t.err).toEqual([
       "stack.config.ts: its default export lists packages, which come from package.json: export `defineStack({ settings })`. `pnpm dlx @wwchen/stack-upgrade` rewrites it.",
     ]);
@@ -208,9 +208,9 @@ describe("the stack CLI host", () => {
         },
       },
     );
-    expect(await runCli(["sync-blocks"], t.deps)).toBe(1);
+    expect(await runCli(["sync"], t.deps)).toBe(1);
     expect(t.err).toEqual([
-      "stack.config.ts: it imports infra from @wwchen/stack-infra/stack, which exports only its factory as the default, and lists packages, which come from package.json: export `defineStack({ settings })`. `pnpm dlx @wwchen/stack-upgrade` rewrites it.",
+      "stack.config.ts: infra is not an export of @wwchen/stack-infra/stack: a stack.config.ts from 0.10 imports packages' factories by name and lists packages, which come from package.json: export `defineStack({ settings })`. `pnpm dlx @wwchen/stack-upgrade` rewrites it.",
     ]);
   });
 
@@ -233,10 +233,10 @@ describe("the stack CLI host", () => {
     t.deps.importModule = async () => {
       throw new SyntaxError(message);
     };
-    expect(await runCli(["sync-blocks"], t.deps)).toBe(1);
+    expect(await runCli(["sync"], t.deps)).toBe(1);
     expect(t.err).toHaveLength(1);
     expect(t.err[0]).toContain("pnpm dlx @wwchen/stack-upgrade");
-    expect(t.err[0]).toContain("infra from @wwchen/stack-infra/stack");
+    expect(t.err[0]).toContain("infra is not an export of @wwchen/stack-infra/stack");
   });
 
   it("reports a settings entry its package's helper did not make", async () => {
@@ -244,7 +244,7 @@ describe("the stack CLI host", () => {
       { "@scope/a": factoryOf({ name: "@scope/a" }) },
       { config: () => ({ default: { settings: [3, { settings: {} }] } }) },
     );
-    expect(await runCli(["sync-blocks"], t.deps)).toBe(1);
+    expect(await runCli(["sync"], t.deps)).toBe(1);
     expect(t.err.join("\n").split("\n")).toEqual([
       "stack.config.ts: settings[0] is not a package's settings: make it with the package's helper, `{ package, settings }`.",
       "stack.config.ts: settings[1] is not a package's settings: make it with the package's helper, `{ package, settings }`.",
@@ -284,10 +284,10 @@ describe("the stack CLI host", () => {
 
   it("refuses a listed package that claims a built-in command", async () => {
     const ran: string[] = [];
-    const t = composing({ "@scope/a": factoryOf(pkg("@scope/a", ["sync-blocks"], ran)) });
-    expect(await runCli(["sync-blocks"], t.deps)).toBe(1);
+    const t = composing({ "@scope/a": factoryOf(pkg("@scope/a", ["sync"], ran)) });
+    expect(await runCli(["sync"], t.deps)).toBe(1);
     const error = t.err.join("\n");
-    expect(error).toContain("sync-blocks");
+    expect(error).toContain("sync");
     expect(error).toContain("stack");
     expect(error).toContain("@scope/a");
     expect(ran).toEqual([]);
@@ -300,7 +300,7 @@ describe("the stack CLI host", () => {
     const usage = t.err.join("\n");
     expect(usage).toContain("usage: stack <command>");
     expect(usage).toContain("hello  (@scope/a)");
-    expect(usage).toContain("sync-blocks  (stack)");
+    expect(usage).toContain("sync  (stack)");
   });
 
   it("prints the usage when no command is given", async () => {
@@ -318,7 +318,7 @@ describe("the stack CLI host", () => {
         },
       },
     );
-    expect(await runCli(["sync-blocks"], t.deps)).toBe(1);
+    expect(await runCli(["sync"], t.deps)).toBe(1);
     expect(t.err).toHaveLength(1);
     expect(t.err[0]).toMatch(/^stack\.config\.ts:/);
     expect(t.err[0]).toContain("@wwchen/stack-infra");
@@ -327,7 +327,7 @@ describe("the stack CLI host", () => {
 
   it("reports a stack.config.ts with no default export", async () => {
     const t = composing({}, { config: () => ({ settings: [] }) });
-    expect(await runCli(["sync-blocks"], t.deps)).toBe(1);
+    expect(await runCli(["sync"], t.deps)).toBe(1);
     expect(t.err).toHaveLength(1);
     expect(t.err[0]).toMatch(/^stack\.config\.ts:/);
     expect(t.out).toEqual([]);
@@ -347,7 +347,7 @@ describe("the stack CLI host", () => {
         }),
       },
     );
-    expect(await runCli(["sync-blocks"], t.deps)).toBe(1);
+    expect(await runCli(["sync"], t.deps)).toBe(1);
     expect(t.err).toEqual(["stack.config.ts: two settings for a"]);
   });
 
@@ -385,7 +385,7 @@ describe("the stack CLI host", () => {
       join(t.root, "package.json"),
       JSON.stringify({ dependencies: { "@scope/missing": "1.0.0" } }),
     );
-    expect(await runCli(["sync-blocks"], t.deps)).toBe(1);
+    expect(await runCli(["sync"], t.deps)).toBe(1);
     expect(t.err).toEqual([
       "@scope/missing is in package.json but not installed: run `pnpm install`.",
     ]);

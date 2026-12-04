@@ -44,13 +44,13 @@ const git = (cwd: string, ...args: string[]) =>
 
 describe("Copier's tasks", () => {
   // After the install: move the app onto this release, generate any stack table's migration, then refresh the marked blocks.
-  it("run in order: git init, install, stack-upgrade, db:upgrade, sync-blocks", () => {
+  it("run in order: git init, install, stack-upgrade, db:upgrade, sync", () => {
     expect(tasks).toEqual([
       gitInitTask,
       "pnpm install",
       "pnpm dlx @wwchen/stack-upgrade@{{ stack_version }}",
       "pnpm exec stack db:upgrade",
-      "pnpm exec stack sync-blocks",
+      "pnpm exec stack sync",
     ]);
   });
 });

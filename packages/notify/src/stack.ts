@@ -1,9 +1,9 @@
 // Mail's `./stack` entry, which the `stack` CLI loads for an app whose package.json lists mail. Every `stack` command loads this module, so it imports nothing at load. This package imports no stack package, so the core's names it uses (its block files, a finding's severities, Vercel's targets) are written out here, each once.
 import type { notifyEnv } from "./env.ts";
 
-/** The files `stack sync-blocks` writes mail's blocks into: the core's `BLOCK_FILES`. */
+/** The files `stack sync` writes mail's blocks into: the core's `BLOCK_FILES`. */
 const BLOCK_FILES = ["AGENTS.md", "CLAUDE.md", ".gitignore", ".env.example"] as const;
-/** A file `stack sync-blocks` writes a marked block into, and the block's text. */
+/** A file `stack sync` writes a marked block into, and the block's text. */
 type Block = { file: (typeof BLOCK_FILES)[number]; source: URL };
 
 /** A finding of `stack doctor`, which runs the check below on the linked Vercel project's variable metadata: the core's `Finding`. */
@@ -38,7 +38,7 @@ const block = (file: Block["file"]): Block => ({
 });
 
 /**
- * Mail's package, which takes no settings: its check for `stack doctor`, and its agent rules, `.gitignore` entries and `.env.example` variables, written by `stack sync-blocks`. Its shape is the stack's `StackPackage`, written out here because this package imports no stack package.
+ * Mail's package, which takes no settings: its check for `stack doctor`, and its agent rules, `.gitignore` entries and `.env.example` variables, written by `stack sync`. Its shape is the stack's `StackPackage`, written out here because this package imports no stack package.
  */
 export default function notify(): {
   name: string;

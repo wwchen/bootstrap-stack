@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -6,8 +6,13 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { builtinPackage } from "../src/cli/builtin.ts";
 import { resolveDeps, STACK_PACKAGE } from "../src/cli/context.ts";
 import { runCli } from "../src/cli/index.ts";
-import { syncBlocks as sync } from "../src/cli/sync-blocks.ts";
-import type { StackPackage } from "../src/stack/contracts.ts";
+import { ownedOutputs, ownerOf, syncBlocks as sync, syncCommand } from "../src/cli/sync.ts";
+import {
+  CORE_PACKAGE,
+  type CommandContext,
+  FILES_RECORD,
+  type StackPackage,
+} from "../src/stack/contracts.ts";
 import { fakeCli } from "./helpers/fake-cli.ts";
 import { layout, removeLayouts } from "./helpers/layout.ts";
 
@@ -32,7 +37,7 @@ function tryRead(name: string): string | null {
 }
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "sync-blocks-"));
+  dir = mkdtempSync(join(tmpdir(), "sync-"));
 });
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
@@ -231,7 +236,7 @@ describe("syncBlocks with composed packages", () => {
 
   test("removes a block for a package the app no longer composes", async () => {
     write("CLAUDE.md", "# App\n");
-    const fresh = mkdtempSync(join(tmpdir(), "sync-blocks-fresh-"));
+    const fresh = mkdtempSync(join(tmpdir(), "sync-fresh-"));
     try {
       writeFileSync(join(fresh, "CLAUDE.md"), "# App\n");
       await sync(fresh, [...CORE, two()]);
@@ -345,11 +350,11 @@ describe("the core's blocks", () => {
   });
 });
 
-describe("stack sync-blocks", () => {
+describe("stack sync", () => {
   const run = async (args: string[]) => {
     const out: string[] = [];
     const err: string[] = [];
-    const code = await runCli(["sync-blocks", ...args], {
+    const code = await runCli(["sync", ...args], {
       env: {},
       cwd: dir,
       exec: async () => ({ stdout: "", code: 0 }),
@@ -383,26 +388,26 @@ describe("stack sync-blocks", () => {
 
   test("writes the blocks of the packages package.json lists", async () => {
     const t = listing(blockPackage("@test/one", { "CLAUDE.md": "one rules\n" }));
-    expect(await runCli(["sync-blocks"], t.deps)).toBe(0);
+    expect(await runCli(["sync"], t.deps)).toBe(0);
     expect(markers(t.text("CLAUDE.md"))).toEqual([
       "BEGIN:stack",
       "END:stack",
       "BEGIN:@test/one",
       "END:@test/one",
     ]);
-    expect(await runCli(["sync-blocks", "--check"], t.deps)).toBe(0);
+    expect(await runCli(["sync", "--check"], t.deps)).toBe(0);
   });
 
   test("says each block it removes, with the package and the file", async () => {
     const t = listing(
       blockPackage("@test/one", { "CLAUDE.md": "one rules\n", ".gitignore": "one.log\n" }),
     );
-    expect(await runCli(["sync-blocks"], t.deps)).toBe(0);
+    expect(await runCli(["sync"], t.deps)).toBe(0);
     expect(t.out.filter((line) => line.startsWith("removed"))).toEqual([]);
 
     writeFileSync(join(t.root, "package.json"), JSON.stringify({ dependencies: {} }));
     t.out.length = 0;
-    expect(await runCli(["sync-blocks"], t.deps)).toBe(0);
+    expect(await runCli(["sync"], t.deps)).toBe(0);
     expect(t.out).toEqual([
       "removed @test/one's block from CLAUDE.md",
       "removed @test/one's block from .gitignore",
@@ -417,5 +422,254 @@ describe("stack sync-blocks", () => {
     const r = await run([]);
     expect(r.code).toBe(1);
     expect(r.err.join("\n")).toContain("AGENTS.md");
+  });
+});
+
+describe("stack sync owned files", () => {
+  let sources: string;
+  beforeEach(() => {
+    sources = mkdtempSync(join(tmpdir(), "sync-sources-"));
+  });
+  afterEach(() => {
+    rmSync(sources, { recursive: true, force: true });
+  });
+
+  /** A package named `name` that owns `files` (path → text), each shipped as a file under `sources`. */
+  function owning(name: string, files: Record<string, string>): StackPackage {
+    return {
+      name,
+      files: Object.entries(files).map(([path, text], index) => {
+        const source = join(sources, `${name.replace(/\W/g, "_")}-${index}`);
+        writeFileSync(source, text);
+        return { path, source: pathToFileURL(source) };
+      }),
+    };
+  }
+
+  const record = () => JSON.parse(read(FILES_RECORD)) as Record<string, string>;
+  const run = async (packages: StackPackage[], args: string[] = []) => {
+    const out: string[] = [];
+    const err: string[] = [];
+    const ctx: CommandContext = {
+      cwd: dir,
+      env: {},
+      exec: async () => ({ stdout: "", code: 0 }),
+      log: (m) => out.push(m),
+      error: (m) => err.push(m),
+      importApp: async () => ({}),
+      packages: [...CORE, ...packages],
+    };
+    const code = await syncCommand(ctx, args);
+    return { code, out, err };
+  };
+  /** The message of the refusal a run ends in, with nothing written. */
+  const refusal = async (packages: StackPackage[]) => {
+    const failure = await run(packages).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    expect(failure).toBeInstanceOf(Error);
+    return (failure as Error).message;
+  };
+
+  test("the built-in package's owner is the core's npm name, every other package's its own", () => {
+    expect(ownerOf(CORE[0] as StackPackage)).toBe(CORE_PACKAGE);
+    expect(ownerOf({ name: "@test/a" })).toBe("@test/a");
+  });
+
+  test("ownedOutputs reads each package's files, in package order", () => {
+    const outputs = ownedOutputs([
+      owning("@test/a", { "x/a.ts": "a\n" }),
+      owning("@test/b", { "b.ts": "b\n" }),
+    ]);
+    expect(outputs).toEqual([
+      { path: "x/a.ts", owner: "@test/a", text: "a\n" },
+      { path: "b.ts", owner: "@test/b", text: "b\n" },
+    ]);
+  });
+
+  test("writes each package's owned files and records them in stack.files.json", async () => {
+    const a = owning("@test/a", { "src/x.ts": "x\n", "deep/er/y.txt": "y\n" });
+    const r = await run([a]);
+    expect(r.code).toBe(0);
+    expect(read("src/x.ts")).toBe("x\n");
+    expect(read("deep/er/y.txt")).toBe("y\n");
+    expect(read(FILES_RECORD)).toBe(
+      `${JSON.stringify({ "deep/er/y.txt": "@test/a", "src/x.ts": "@test/a" }, null, 2)}\n`,
+    );
+    expect(r.out).toContain("wrote src/x.ts (@test/a)");
+    expect(r.out).toContain("wrote deep/er/y.txt (@test/a)");
+    const again = await run([a]);
+    expect(again.code).toBe(0);
+    expect(again.out.filter((line) => line.startsWith("wrote"))).toEqual([]);
+    expect((await run([a], ["--check"])).code).toBe(0);
+  });
+
+  test("writes nothing about files, and no record, when no package owns one", async () => {
+    expect((await run([])).code).toBe(0);
+    expect(existsSync(join(dir, FILES_RECORD))).toBe(false);
+    expect((await run([], ["--check"])).code).toBe(0);
+  });
+
+  test("rewrites a recorded file that differs", async () => {
+    await run([owning("@test/a", { "src/x.ts": "one\n" })]);
+    write("src/x.ts", "edited\n");
+    const r = await run([owning("@test/a", { "src/x.ts": "one\n" })]);
+    expect(r.out).toContain("wrote src/x.ts (@test/a)");
+    expect(read("src/x.ts")).toBe("one\n");
+  });
+
+  test("--check names a recorded file that differs and writes nothing", async () => {
+    await run([owning("@test/a", { "src/x.ts": "one\n" })]);
+    write("src/x.ts", "edited\n");
+    const r = await run([owning("@test/a", { "src/x.ts": "one\n" })], ["--check"]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("src/x.ts");
+    expect(read("src/x.ts")).toBe("edited\n");
+  });
+
+  test("--check names a missing owned file", async () => {
+    const r = await run([owning("@test/a", { "src/x.ts": "one\n" })], ["--check"]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("src/x.ts");
+    expect(existsSync(join(dir, "src/x.ts"))).toBe(false);
+  });
+
+  test("refuses an existing file it has no record of, names it, and writes nothing at all", async () => {
+    mkdirSync(join(dir, "src"));
+    write("src/x.ts", "the app's own\n");
+    const message = await refusal([owning("@test/a", { "a.ts": "a\n", "src/x.ts": "x\n" })]);
+    expect(message).toContain(
+      "src/x.ts exists and the stack does not own it: move your code out of it or delete it, then run `stack sync`.",
+    );
+    expect(message.split("\n").at(-1)).toBe("Nothing was run.");
+    expect(read("src/x.ts")).toBe("the app's own\n");
+    expect(existsSync(join(dir, "a.ts"))).toBe(false);
+    expect(existsSync(join(dir, FILES_RECORD))).toBe(false);
+    for (const t of TARGETS) expect(tryRead(t), t).toBeNull();
+  });
+
+  test("--check refuses an unrecorded existing file too", async () => {
+    write("x.ts", "mine\n");
+    await expect(run([owning("@test/a", { "x.ts": "x\n" })], ["--check"])).rejects.toThrow(
+      /x\.ts exists and the stack does not own it/,
+    );
+  });
+
+  test("deletes a recorded file whose package is gone, drops its record entry, and says so", async () => {
+    await run([owning("@scope/gone", { "src/x.ts": "x\n" }), owning("@test/a", { "a.ts": "a\n" })]);
+    const r = await run([owning("@test/a", { "a.ts": "a\n" })]);
+    expect(r.out).toContain("deleted src/x.ts (@scope/gone)");
+    expect(existsSync(join(dir, "src/x.ts"))).toBe(false);
+    expect(record()).toEqual({ "a.ts": "@test/a" });
+  });
+
+  test("removes the record with its last entry", async () => {
+    await run([owning("@scope/gone", { "src/x.ts": "x\n" })]);
+    expect(existsSync(join(dir, FILES_RECORD))).toBe(true);
+    const r = await run([]);
+    expect(r.out).toContain("deleted src/x.ts (@scope/gone)");
+    expect(existsSync(join(dir, FILES_RECORD))).toBe(false);
+    expect((await run([], ["--check"])).code).toBe(0);
+  });
+
+  test("drops the record entry of a recorded file that is already gone", async () => {
+    await run([owning("@scope/gone", { "src/x.ts": "x\n" }), owning("@test/a", { "a.ts": "a\n" })]);
+    rmSync(join(dir, "src/x.ts"));
+    await run([owning("@test/a", { "a.ts": "a\n" })]);
+    expect(record()).toEqual({ "a.ts": "@test/a" });
+  });
+
+  test("--check names a file to delete and deletes nothing", async () => {
+    await run([owning("@scope/gone", { "src/x.ts": "x\n" })]);
+    const r = await run([], ["--check"]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain("src/x.ts");
+    expect(read("src/x.ts")).toBe("x\n");
+    expect(record()).toEqual({ "src/x.ts": "@scope/gone" });
+  });
+
+  test("a recorded path another package now ships is rewritten and recorded under its owner", async () => {
+    await run([owning("@scope/old", { "src/x.ts": "old\n" })]);
+    await run([owning("@test/a", { "src/x.ts": "new\n" })]);
+    expect(read("src/x.ts")).toBe("new\n");
+    expect(record()).toEqual({ "src/x.ts": "@test/a" });
+  });
+
+  test("deletes a recorded file its package no longer ships", async () => {
+    await run([owning("@test/a", { "keep.ts": "k\n", "drop.ts": "d\n" })]);
+    const r = await run([owning("@test/a", { "keep.ts": "k\n" })]);
+    expect(r.out).toContain("deleted drop.ts (@test/a)");
+    expect(existsSync(join(dir, "drop.ts"))).toBe(false);
+    expect(record()).toEqual({ "keep.ts": "@test/a" });
+  });
+
+  test("leaves every file the record does not name alone, the package's own scaffold included", async () => {
+    mkdirSync(join(dir, "src"));
+    write("src/scaffold.ts", "scaffolded once, the app's now\n");
+    write("notes.md", "mine\n");
+    await run([owning("@test/a", { "src/x.ts": "x\n" })]);
+    await run([]);
+    expect(read("src/scaffold.ts")).toBe("scaffolded once, the app's now\n");
+    expect(read("notes.md")).toBe("mine\n");
+  });
+
+  test("refuses two packages owning one path, naming both, and writes nothing", async () => {
+    const message = await refusal([
+      owning("@test/a", { "src/x.ts": "a\n", "only-a.ts": "a\n" }),
+      owning("@test/b", { "src/x.ts": "b\n" }),
+    ]);
+    expect(message).toContain("src/x.ts");
+    expect(message).toContain("@test/a");
+    expect(message).toContain("@test/b");
+    expect(existsSync(join(dir, "only-a.ts"))).toBe(false);
+    expect(existsSync(join(dir, FILES_RECORD))).toBe(false);
+    for (const t of TARGETS) expect(tryRead(t), t).toBeNull();
+  });
+
+  test.each([
+    ["an absolute path", "/etc/x.ts"],
+    ["a path with a .. segment", "src/../../x.ts"],
+    ["a path with a backslash", "src\\x.ts"],
+    ["the record file", FILES_RECORD],
+  ])("refuses %s, naming the package, and writes nothing", async (_name, path) => {
+    const message = await refusal([owning("@test/a", { "fine.ts": "f\n", [path]: "x\n" })]);
+    expect(message).toContain("@test/a");
+    expect(message).toContain(path);
+    expect(message.split("\n").at(-1)).toBe("Nothing was run.");
+    expect(existsSync(join(dir, "fine.ts"))).toBe(false);
+    expect(existsSync(join(dir, FILES_RECORD))).toBe(false);
+  });
+
+  test("reports every refusal together", async () => {
+    write("a.ts", "mine\n");
+    const message = await refusal([owning("@test/a", { "a.ts": "a\n", "/abs.ts": "b\n" })]);
+    expect(message).toContain("a.ts exists and the stack does not own it");
+    expect(message).toContain("/abs.ts");
+  });
+
+  test("--check fails on a missing stack.files.json", async () => {
+    const r = await run([owning("@test/a", { "src/x.ts": "x\n" })], ["--check"]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain(FILES_RECORD);
+    expect(existsSync(join(dir, FILES_RECORD))).toBe(false);
+  });
+
+  test("--check fails on a stale stack.files.json", async () => {
+    const a = owning("@test/a", { "src/x.ts": "x\n" });
+    await run([a]);
+    write(FILES_RECORD, `${JSON.stringify({ "src/x.ts": "@test/other" }, null, 2)}\n`);
+    const r = await run([a], ["--check"]);
+    expect(r.code).toBe(1);
+    expect(r.err.join("\n")).toContain(FILES_RECORD);
+    expect(record()).toEqual({ "src/x.ts": "@test/other" });
+  });
+
+  test("a stale record is rewritten by a sync", async () => {
+    const a = owning("@test/a", { "src/x.ts": "x\n" });
+    await run([a]);
+    write(FILES_RECORD, `${JSON.stringify({ "src/x.ts": "@test/other" })}\n`);
+    await run([a]);
+    expect(record()).toEqual({ "src/x.ts": "@test/a" });
   });
 });

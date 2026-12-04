@@ -35,11 +35,11 @@ jobs:
       # uv runs Copier: to render the example, and for the tests that render the template.
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
-      # The example is the template rendered now, never a committed copy. The second frozen install links it, and fails when the template's package.json and the lockfile disagree. Its stack.config.ts imports the packages, so sync-blocks runs once they are built and linked.
+      # The example is the template rendered now, never a committed copy. The second frozen install links it, and fails when the template's package.json and the lockfile disagree. Its stack.config.ts imports the packages, so sync runs once they are built and linked.
       - run: pnpm --filter "./packages/**" build
       - run: node scripts/render-example.mjs
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --dir examples/basic exec stack sync-blocks
+      - run: pnpm --dir examples/basic exec stack sync
 
       - run: pnpm lint
 
@@ -87,7 +87,7 @@ jobs:
       - run: pnpm --filter "./packages/**" build
       - run: node scripts/render-example.mjs
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --dir examples/basic exec stack sync-blocks
+      - run: pnpm --dir examples/basic exec stack sync
 
       - run: pnpm test
 

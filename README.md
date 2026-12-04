@@ -24,7 +24,7 @@ A shared stack for small apps: Next.js 16, Neon Postgres, Better Auth (magic lin
 3. **Apps stay current by default.** One version covers the packages, template and shared CI. Each app gets one upgrade PR a week, and a release that changes the shape of the app's own code ships a codemod (`@wwchen/stack-upgrade`) that runs in that PR; an app that falls behind still upgrades in one step.
 4. **A small core; the rest composed.** `@wwchen/stack` is the one required package. An app lists the others it uses in its `package.json`, and each brings its own commands, build steps, `stack doctor` checks, environment variables and agent rules; the core imports none of them.
 5. **Safe by default, not by discipline.** Local tooling and preview builds refuse the production database; dev and preview data come from a fake `seed` branch; sign-in never creates a user; authorization is checked on every request.
-6. **Agents are first-class contributors.** The rules an agent needs live in the repository, in `CLAUDE.md` and `AGENTS.md` blocks the stack's packages own and `stack sync-blocks` keeps current. Agents open pull requests and get them green; the owner merges.
+6. **Agents are first-class contributors.** The rules an agent needs live in the repository, in `CLAUDE.md` and `AGENTS.md` blocks the stack's packages own and `stack sync` keeps current. Agents open pull requests and get them green; the owner merges.
 7. **Reproducible.** Node, pnpm and every dependency the stack names are pinned exactly.
 8. **Opinions are written down where they can be checked.** Where a rule can be enforced by a tool, it is; the table below says which rules are only conventions.
 
@@ -57,7 +57,7 @@ Where it is going: a suite of `@wwchen/stack-*` packages, with a required core a
 | Conventional-commit PR titles | `pr-title` workflow | yes | no |
 | Dependencies pinned exactly; the template agrees with the package | `toolchain.test.ts`, `pnpm sync-pins` | yes | through the upgrade PR |
 | Package code reads `process.env` only in `src/env/`; no `"use server"` module in the package | `toolchain.test.ts` | yes | not applicable |
-| Agent rules blocks match the stack | `stack sync-blocks --check` | — | yes |
+| Agent rules blocks match the stack | `stack sync --check` | — | yes |
 | Every story builds | Storybook build in CI | — | yes |
 | Relative imports carry `.ts`; `@/` only in `src/app`, `src/components`, `tests` | Convention (code that runs as plain Node fails at run time without it) | yes | yes |
 | Route handlers validate input with zod first; another user's row answers 404 | Convention; `readJson` and `apiHandler` make it the easy path | — | yes |
@@ -78,7 +78,7 @@ Copier asks for the app's name, whether to offer Google sign-in, and whether to 
 
 ## Keep an app current
 
-A release publishes the packages, tags `vX.Y.Z`, and moves the template and the shared CI workflow to that tag. Each app's weekly `copier-update` workflow then opens one PR with the whole upgrade: the packages and their peers, the workflow ref, `copier update` (whose task runs the release's codemod, `@wwchen/stack-upgrade`) and `stack sync-blocks`. Renovate keeps the app's other dependencies. See `docs/upgrading.md`.
+A release publishes the packages, tags `vX.Y.Z`, and moves the template and the shared CI workflow to that tag. Each app's weekly `copier-update` workflow then opens one PR with the whole upgrade: the packages and their peers, the workflow ref, `copier update` (whose task runs the release's codemod, `@wwchen/stack-upgrade`) and `stack sync`. Renovate keeps the app's other dependencies. See `docs/upgrading.md`.
 
 ## Work on this repository
 

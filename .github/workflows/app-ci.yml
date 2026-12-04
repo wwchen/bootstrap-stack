@@ -51,7 +51,7 @@ jobs:
           fi
 
       # Fails when AGENTS.md, CLAUDE.md, .gitignore or .env.example lag the stack blocks.
-      - run: pnpm exec stack sync-blocks --check
+      - run: pnpm exec stack sync --check
 
   integration:
     runs-on: ubuntu-latest

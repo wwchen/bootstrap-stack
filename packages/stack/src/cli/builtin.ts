@@ -19,7 +19,7 @@ const databaseChecks: DoctorCheck = async (facts) =>
   (await import("../db/doctor.ts")).databaseChecks(facts);
 
 /**
- * The core's own commands, build step, doctor checks and blocks, as the package the host always runs first. Each loader imports its command's module when that command runs. A command that needs the full `Cli` closes over it (its `sql`, `startLocalDatabase` and `username` are the built-in commands' own, not the context's); `sync-blocks` takes the context, whose `packages` it writes the blocks of.
+ * The core's own commands, build step, doctor checks and blocks, as the package the host always runs first. Each loader imports its command's module when that command runs. A command that needs the full `Cli` closes over it (its `sql`, `startLocalDatabase` and `username` are the built-in commands' own, not the context's); `sync` takes the context, whose `packages` it writes the blocks of.
  */
 export function builtinPackage(cli: Cli): StackPackage {
   const command = (load: () => Promise<Builtin>) => async (): Promise<Command> => {
@@ -42,7 +42,7 @@ export function builtinPackage(cli: Cli): StackPackage {
           return 2;
         };
       }),
-      "sync-blocks": async () => (await import("./sync-blocks.ts")).syncBlocksCommand,
+      sync: async () => (await import("./sync.ts")).syncCommand,
       "db:check": command(async () => (await import("./db.ts")).dbCheck),
       "db:generate": command(async () => (await import("./db.ts")).dbGenerate),
       "db:upgrade": command(async () => (await import("./db.ts")).dbUpgrade),

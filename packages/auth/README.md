@@ -10,7 +10,7 @@ Peers: [`@wwchen/stack`](../stack), at this package's version, and `next` and `d
 | `@wwchen/stack-auth/better-auth` | `betterAuthProvider` (magic link, optional Google for existing users, opt-in `emailAndPassword` reached through `createAuth`'s `signInWithPassword` and `password`), `authTables`, the user-management errors |
 | `@wwchen/stack-auth/env` | `authEnv`, the env fragment for `defineEnv`: `BETTER_AUTH_SECRET` (required in production), `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (both or neither); `authTestEnv`, a test-only secret for Vitest's `test.env` |
 | `@wwchen/stack-auth/proxy` | `sessionProxy` and `proxyMatcher` for the app's `src/proxy.ts` |
-| `@wwchen/stack-auth/stack` | `authSettings({ auth })` for the app's `stack.config.ts`, and the default export, sign-in's factory, which needs those settings: the `user:create` and `user:role` commands, its `stack doctor` check, and sign-in's agent rules and `.env.example` variables, written by `stack sync-blocks`; `auth` loads the app's auth object, only when a command runs |
+| `@wwchen/stack-auth/stack` | `authSettings({ auth })` for the app's `stack.config.ts`, and the default export, sign-in's factory, which needs those settings: the `user:create` and `user:role` commands, its `stack doctor` check, and sign-in's agent rules and `.env.example` variables, written by `stack sync`; `auth` loads the app's auth object, only when a command runs |
 
 An app reaches Better Auth only through `createAuth`: the provider does not hand out the instance behind it. A session carries `createdAt`, when it signed in, which decides whether a password may be replaced without the current one.
 

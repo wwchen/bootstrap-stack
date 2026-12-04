@@ -11,7 +11,7 @@ import {
 const BLOCKS = new URL("../blocks/", import.meta.url);
 
 /**
- * Infra's package, which takes no settings: `stack vercel-build`, which runs every composed package's build steps and then `next build`, and `stack doctor`, which audits the linked Vercel project with infra's checks and every composed package's; and its agent rules, written by `stack sync-blocks`.
+ * Infra's package, which takes no settings: `stack vercel-build`, which runs every composed package's build steps and then `next build`, and `stack doctor`, which audits the linked Vercel project with infra's checks and every composed package's; and its agent rules, written by `stack sync`.
  */
 function infra() {
   return {
