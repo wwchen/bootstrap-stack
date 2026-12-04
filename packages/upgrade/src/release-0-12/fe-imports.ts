@@ -19,11 +19,11 @@ const MOVED = new Map<string, string>([
 ]);
 
 /** Whether a specifier is `@wwchen/stack/ui` or one of its subpaths. */
-export const isOldUiPath = (specifier: string) =>
+const isOldUiPath = (specifier: string) =>
   specifier === OLD_UI || specifier.startsWith(`${OLD_UI}/`);
 
 /** Whether a specifier is `@wwchen/stack/ui`, `@wwchen/stack/storybook` or a subpath of either. */
-const isOldPath = (specifier: string) =>
+export const isOldPath = (specifier: string) =>
   isOldUiPath(specifier) ||
   specifier === OLD_STORYBOOK ||
   specifier.startsWith(`${OLD_STORYBOOK}/`);

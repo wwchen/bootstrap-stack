@@ -119,13 +119,22 @@ describe("toolchain", () => {
     }
   });
 
-  // `@wwchen/stack-fe/storybook` is built on Storybook's API: fe's peers are required, and the template installs them at fe's pins.
-  it("fe's Storybook peers are required and the template installs them", () => {
+  // `@wwchen/stack-fe/storybook` is built on Storybook's API, fe's `.storybook/main.ts` loads Tailwind through its Vite plugin, and fe's `globals.css` is compiled by Tailwind's PostCSS plugin in every app's Next build: fe's peers are required, and the template installs them at fe's pins. Tailwind's packages are one release, so their pins are one version.
+  it("fe's Storybook and Tailwind peers are required, at one Tailwind version, and the template installs them", () => {
     const fe = JSON.parse(read("packages/fe/package.json"));
-    for (const name of ["@storybook/nextjs-vite", "storybook"]) {
+    for (const name of [
+      "@storybook/nextjs-vite",
+      "storybook",
+      "tailwindcss",
+      "@tailwindcss/postcss",
+      "@tailwindcss/vite",
+    ]) {
       expect(fe.peerDependencies[name], name).toBeDefined();
       expect(fe.peerDependenciesMeta?.[name], name).toBeUndefined();
       expect(templatePkg.devDependencies[name], name).toBe(fe.peerDependencies[name]);
+    }
+    for (const name of ["@tailwindcss/postcss", "@tailwindcss/vite"]) {
+      expect(fe.peerDependencies[name], name).toBe(fe.peerDependencies.tailwindcss);
     }
     expect(templatePkg.scripts["storybook:build"]).toBe("storybook build");
   });

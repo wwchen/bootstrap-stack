@@ -15,7 +15,7 @@ const OWNED_FILES = [
 ] as const;
 
 /**
- * The front end's package, which takes no settings: its agent rules and `.gitignore` entries the UI rules file, the Storybook config and the preview's deploy config, which `stack sync` writes.
+ * The front end's package, which takes no settings: `stack sync` writes its agent rules and `.gitignore` entries, the UI rules file, the Storybook config and the preview's deploy config.
  */
 function fe() {
   return {

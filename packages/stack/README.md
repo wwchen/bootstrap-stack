@@ -1,6 +1,6 @@
 # @wwchen/stack
 
-Shared building blocks for Next.js 16 apps, and the `stack` command that runs the packages an app composes. The database is [`@wwchen/stack-db`](../db), sign-in is [`@wwchen/stack-auth`](../auth), mail is [`@wwchen/stack-notify`](../notify) and hosting on Vercel is [`@wwchen/stack-infra`](../infra), the front end (lew-ds, Tailwind, Storybook) is [`@wwchen/stack-fe`](../fe), released with this package under the same version, as is [`@wwchen/stack-upgrade`](../upgrade), which moves an app onto a release. Apps are normally created from the Copier template in [wwchen/bootstrap-stack](https://github.com/wwchen/bootstrap-stack), which wires everything below; this README is the package's reference.
+Shared building blocks for Next.js 16 apps, and the `stack` command that runs the packages an app composes. The database is [`@wwchen/stack-db`](../db), sign-in is [`@wwchen/stack-auth`](../auth), mail is [`@wwchen/stack-notify`](../notify), hosting on Vercel is [`@wwchen/stack-infra`](../infra) and the front end (lew-ds, Tailwind, Storybook) is [`@wwchen/stack-fe`](../fe), released with this package under the same version, as is [`@wwchen/stack-upgrade`](../upgrade), which moves an app onto a release. Apps are normally created from the Copier template in [wwchen/bootstrap-stack](https://github.com/wwchen/bootstrap-stack), which wires everything below; this README is the package's reference.
 
 Requires Node 24. The peer dependencies are exact pins: `next`; `typescript` takes patch releases (`~`). `drizzle-orm` is an optional peer, for connected accounts.
 
@@ -62,7 +62,7 @@ The core owns `next.config.ts` (the app's own settings are in `next.config.app.t
 
 ## Files the app writes
 
-The core's owned files import two files that are the app's own code, which `stack sync` never writes. The UI rules file `.claude/rules/stack-ui.md` is written by [`@wwchen/stack-fe`](../fe), not by the core. `stack check` names either one that is missing (`@wwchen/stack: src/lib/env.ts: missing: …`), and the template writes both.
+The core's owned files import two files that are the app's own code, which `stack sync` never writes. `stack check` names either one that is missing (`@wwchen/stack: src/lib/env.ts: missing: …`), and the template writes both.
 
 `src/lib/env.ts` exports `env`, the app's validated variables. The health route imports it as `@/lib/env`, reads `env.HEALTH_TOKEN` and hands `env` to each package's health check, so it is `defineEnv` over the generated `fragments` plus the app's own variables:
 
@@ -89,4 +89,4 @@ export default appConfig;
 
 ## Versioning
 
-The package, `@wwchen/stack-db`, `@wwchen/stack-auth`, `@wwchen/stack-notify`, `@wwchen/stack-infra`, `@wwchen/stack-upgrade`, the Copier template and the shared CI workflow share one version, tagged `vX.Y.Z`. Releases are published to npm with provenance.
+The package, `@wwchen/stack-fe`, `@wwchen/stack-db`, `@wwchen/stack-auth`, `@wwchen/stack-notify`, `@wwchen/stack-infra`, `@wwchen/stack-upgrade`, the Copier template and the shared CI workflow share one version, tagged `vX.Y.Z`. Releases are published to npm with provenance.

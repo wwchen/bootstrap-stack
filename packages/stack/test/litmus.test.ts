@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { runCli } from "../src/cli/index.ts";
 
-// The litmus: an app of the core and infra alone (`examples/minimal`, the template rendered with no database, sign-in or mail) builds, deploys and checks clean. Its existence is the point: the core works with nothing else. The tests drive the real CLI in-process over the rendered examples and never write into them.
+// The litmus: an app of only the packages every app lists, the core, infra and fe (`examples/minimal`, the template rendered with no database, sign-in or mail) builds, deploys and checks clean. Its existence is the point: the core works with no optional package. The tests drive the real CLI in-process over the rendered examples and never write into them.
 
 const examples = fileURLToPath(new URL("../../../examples/", import.meta.url));
 const minimal = `${examples}minimal`;
@@ -91,7 +91,7 @@ const records = (dir: string) =>
 
 const NEXT_BUILD = { command: "pnpm", args: ["exec", "next", "build"] };
 
-describe("an app of the core and infra alone", () => {
+describe("an app of the core, infra and fe alone", () => {
   it.each(["preview", "production"])(
     "vercel-build on %s runs next build and nothing before it",
     async (environment) => {

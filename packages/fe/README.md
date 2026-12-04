@@ -2,7 +2,7 @@
 
 The front end for an app on [`@wwchen/stack`](../stack): the lew-ds (LDS) wiring, the theme cookie, the icon sprite and its usage check, the Tailwind and LDS stylesheets, and the Storybook preview.
 
-Peers, all required and pinned exactly: [`@wwchen/stack`](../stack) at this package's version, `next`, `react`, `react-dom`, `@lew-ds/lds`, `@lew-ds/lds-react`, `@lew-ds/open-icons`, `tailwindcss`, `@tailwindcss/vite`, `storybook` and `@storybook/nextjs-vite`.
+Peers, all required and pinned exactly: [`@wwchen/stack`](../stack) at this package's version, `next`, `react`, `react-dom`, `@lew-ds/lds`, `@lew-ds/lds-react`, `@lew-ds/open-icons`, `tailwindcss`, `@tailwindcss/postcss`, `@tailwindcss/vite`, `storybook` and `@storybook/nextjs-vite`.
 
 ## Entry points
 
@@ -90,4 +90,6 @@ const preview: Preview = {
 export default preview;
 ```
 
-`package.json` scripts: `"storybook": "storybook dev -p 6006 --no-open"` and `"storybook:build": "storybook build"`.
+`package.json`: `@wwchen/stack-fe` in `dependencies` at the stack's version, with `next`, `react`, `react-dom`, `@lew-ds/lds`, `@lew-ds/lds-react` and `@lew-ds/open-icons`; `tailwindcss`, `@tailwindcss/postcss`, `@tailwindcss/vite`, `storybook`, `@storybook/nextjs-vite` and `vite` (which Storybook's and Tailwind's Vite packages peer on) in `devDependencies`. Each peer is at the exact version this package names, and `vite` at the version the template's `package.json` names. The scripts are `"storybook": "storybook dev -p 6006 --no-open"` and `"storybook:build": "storybook build"`; the shared CI runs `pnpm storybook:build` in every app.
+
+`tsconfig.json`'s `include` names Storybook's config, `".storybook/**/*.ts"` and `".storybook/**/*.tsx"`: `**` skips dot-folders.

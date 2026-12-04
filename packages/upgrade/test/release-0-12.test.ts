@@ -204,6 +204,23 @@ describe("0.12's step", () => {
     );
   });
 
+  it("prints an old path the edit does not move, an unquoted url(), on every run, and leaves it", async () => {
+    const css = [
+      "/* Not @wwchen/stack/ui/app.css. */",
+      '@import "tailwindcss";',
+      "@import url(@wwchen/stack/ui/globals.css);",
+      "",
+    ].join("\n");
+    const root = bare({ "package.json": onFe(), [GLOBALS]: css });
+    const { code, out } = await upgrade(root);
+    expect(code).toBe(0);
+    expect(read(root, GLOBALS)).toBe(css);
+    expect(out).toBe(
+      `stack-upgrade: ${GLOBALS}:3: "@wwchen/stack/ui/globals.css" is a path @wwchen/stack does not export, written where the upgrade does not move it (it moves an @import of a quoted path or a url() of one); change it to "@wwchen/stack-fe/globals.css"`,
+    );
+    expect((await upgrade(root)).out).toBe(out);
+  });
+
   it("prints a stylesheet with conflict markers, and leaves it", async () => {
     const css =
       '<<<<<<< ours\n@import "@wwchen/stack/ui/globals.css";\n=======\n@import "@wwchen/stack/ui/app.css";\n>>>>>>> theirs\n';
@@ -338,6 +355,42 @@ describe("0.12's step", () => {
       "stack-upgrade: biome.json: extends @wwchen/stack-fe/configs/biome.json after the core's config",
     );
     expect((await upgrade(root)).out).toBe("stack-upgrade: nothing to change");
+  });
+
+  it("adds fe's Biome config after the core's in a commented biome.jsonc, which Biome formats, where there is no biome.json", async () => {
+    const config = [
+      "{",
+      "  // The app's lint, with comments.",
+      '  "extends": [',
+      '    "@wwchen/stack/configs/biome.json"',
+      "  ]",
+      "}",
+      "",
+    ].join("\n");
+    const root = bare({ "package.json": onFe(), "biome.jsonc": config });
+    installModules(root);
+    const { code, out } = await upgrade(root);
+    expect(code).toBe(0);
+    const text = read(root, "biome.jsonc");
+    expect(text).toContain("// The app's lint, with comments.\n");
+    expect(ts.parseConfigFileTextToJson("biome.jsonc", text).config).toEqual({
+      extends: ["@wwchen/stack/configs/biome.json", "@wwchen/stack-fe/configs/biome.json"],
+    });
+    expect(out).toBe(
+      "stack-upgrade: biome.jsonc: extends @wwchen/stack-fe/configs/biome.json after the core's config",
+    );
+    expect((await upgrade(root)).out).toBe("stack-upgrade: nothing to change");
+
+    // Biome reads a biome.json first, so the upgrade edits that one.
+    const both = bare({
+      "package.json": onFe(),
+      "biome.json": '{ "extends": ["@wwchen/stack/configs/biome.json"] }\n',
+      "biome.jsonc": config,
+    });
+    expect((await upgrade(both)).out).toBe(
+      "stack-upgrade: biome.json: extends @wwchen/stack-fe/configs/biome.json after the core's config",
+    );
+    expect(read(both, "biome.jsonc")).toBe(config);
   });
 
   it("leaves a biome.json that does not extend the core's config, or whose extends is a string", async () => {

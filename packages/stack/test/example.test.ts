@@ -12,7 +12,7 @@ function stackPackages(name: string): string[] {
     .sort();
 }
 
-// The examples are the template rendered, never committed: `examples/basic` with every package, `examples/minimal` with the core and infra alone. Without them the workspace has no app, so the apps' own tests and the tests that read them would not run.
+// The examples are the template rendered, never committed: `examples/basic` with every package, `examples/minimal` with the core, infra and fe alone. Without them the workspace has no app, so the apps' own tests and the tests that read them would not run.
 describe("the example apps", () => {
   for (const name of ["basic", "minimal"]) {
     it(`${name} is rendered`, () => {

@@ -1,6 +1,6 @@
 # Upgrading an app
 
-A stack release (`vX.Y.Z`) moves four things together: the `@wwchen/stack` package, the exact versions of its peers (`next`, `react`, `react-dom`, `drizzle-orm`, the lew-ds packages), the shared CI workflow (`app-ci.yml@vX.Y.Z`) and the Copier template's files. CI runs `stack check` and the template's tests against the package, so an app takes all four in **one PR per release**, opened by its `copier-update` workflow.
+A stack release (`vX.Y.Z`) moves four things together: the `@wwchen/stack` package with the suite's other packages, the exact versions of their peers (`next`, `react`, `react-dom`, `drizzle-orm`, the lew-ds packages, Tailwind and Storybook), the shared CI workflow (`app-ci.yml@vX.Y.Z`) and the Copier template's files. CI runs `stack check` and the template's tests against the packages, so an app takes all four in **one PR per release**, opened by its `copier-update` workflow.
 
 1. **Let `copier-update` open the PR.** Weekly (Monday 06:00 UTC), or now from the Actions tab (`workflow_dispatch`, optionally with a `version`), it moves the app to the latest release:
    - sets `@wwchen/stack` in `package.json` to the exact version, with the suite's other packages the app has (`@wwchen/stack-auth`, `@wwchen/stack-db`, `@wwchen/stack-fe`, `@wwchen/stack-infra`, `@wwchen/stack-notify`), and the stack's peers to the exact versions that release names;
@@ -200,11 +200,11 @@ Nothing goes into pnpm's release-age hold by hand first: no package the workflow
 
 - **`package.json`:** adds `@wwchen/stack-fe` to `dependencies` at the stack's version, in every app.
 - **The UI's imports:** `@wwchen/stack/ui` becomes `@wwchen/stack-fe`, `@wwchen/stack/ui/icons` becomes `@wwchen/stack-fe/icons`, `@wwchen/stack/ui/globals.css` and `@wwchen/stack/ui/app.css` become `@wwchen/stack-fe/globals.css` and `@wwchen/stack-fe/app.css`, and `@wwchen/stack/storybook` becomes `@wwchen/stack-fe/storybook`, in static and dynamic imports, `import type`, re-exports and `vi.mock`, in every TypeScript file git tracks (`.storybook/preview.tsx` among them).
-- **Stylesheets:** in every `.css` file git tracks, an `@import` of `@wwchen/stack/ui/globals.css` or `@wwchen/stack/ui/app.css` takes fe's path, written as `"…"`, `'…'`, `url("…")` or `url('…')`, keeping its quote and what follows it (`layer(lds)`). A path in a comment stays as it is.
-- **`biome.json`:** where its `extends` lists `@wwchen/stack/configs/biome.json`, `@wwchen/stack-fe/configs/biome.json` goes right after it. fe's config holds the UI's settings (Storybook's build output ignored, Tailwind's directives parsed in CSS), and the core's holds none. A `biome.json` that does not extend the core's config holds the app's own settings, and keeps them: nothing changes there.
+- **Stylesheets:** in every `.css` file git tracks, an `@import` of `@wwchen/stack/ui/globals.css` or `@wwchen/stack/ui/app.css` takes fe's path, written as `"…"`, `'…'`, `url("…")` or `url('…')`, keeping its quote and what follows it (`layer(lds)`). A path in a comment stays as it is; an old path anywhere else in a stylesheet is a line to change by hand (below).
+- **`biome.json` or `biome.jsonc`:** where `biome.json`'s `extends` lists `@wwchen/stack/configs/biome.json`, `@wwchen/stack-fe/configs/biome.json` goes right after it. fe's config holds the UI's settings (Storybook's build output ignored, Tailwind's directives parsed in CSS), and the core's holds none. An app with no `biome.json` and a `biome.jsonc` (the name under which Biome reads comments) gets the same edit in `biome.jsonc`, keeping its comments. A config that does not extend the core's config holds the app's own settings, and keeps them: nothing changes there.
 - **`stack.files.json`:** fe's files are recorded to `@wwchen/stack-fe`, so `stack sync` writes them from then on: `.storybook/main.ts` when it carries the stack's `Owned by` mark, and `storybook-deploy/vercel.json`, which is JSON and carries none, when every field but `ignoreCommand` is the template's. `.claude/rules/stack-ui.md` is recorded already, to `@wwchen/stack`, and `stack sync` hands it to `@wwchen/stack-fe`; on an app that takes 0.12 straight from 0.10, 0.11's step records it in the same run.
 
-It then formats the files it rewrote, `biome.json` among them, with the app's Biome, writes them and installs, so Copier's next tasks find `@wwchen/stack-fe`.
+It then formats the files it rewrote, the Biome config among them, with the app's Biome, writes them and installs, so Copier's next tasks find `@wwchen/stack-fe`.
 
 ### The lines it leaves to change by hand
 
@@ -212,15 +212,16 @@ Each line reads `<file>:<line>: <what to change by hand>`, listed in the PR's de
 
 - `"<path>" is not a path @wwchen/stack or @wwchen/stack-fe exports; …`, for an import of a path under `@wwchen/stack/ui` or `@wwchen/stack/storybook` that fe does not export, in TypeScript or in a stylesheet's `@import`: import it from `@wwchen/stack-fe` or one of its subpaths (`/icons`, `/storybook`, `/globals.css`, `/app.css`);
 - `a string names "<path>" outside an import, …`, for a string that is one of the five moved paths outside an import, said on every run while it is there: change it to fe's path where it names the module;
+- `"<path>" is a path @wwchen/stack does not export, written where the upgrade does not move it …`, for an old UI path a stylesheet names outside a comment where the stylesheet edit does not reach it (an unquoted `url(@wwchen/stack/ui/globals.css)`, a path outside an `@import`), said on every run while it is there: change it to fe's path;
 - `.storybook/main.ts:1: stack sync writes this file: …` and `storybook-deploy/vercel.json:1: stack sync writes this file: …`, for a Storybook config without the stack's mark, and for a preview config that is not the template's but for its `ignoreCommand` (its own `installCommand`, a key such as `crons`, text that is not JSON, conflict markers): `stack sync` writes nothing while the app's file is there unrecorded, so move the app's own setup out of it (Storybook's goes in `.storybook/preview.tsx`) or delete it, then run `stack sync`;
-- `biome.json:<line>: does not parse (…); fix it, then run the upgrade again`, and `biome.json: resolve the merge conflict, then run the upgrade again`: fix the file and run the upgrade again, or add `@wwchen/stack-fe/configs/biome.json` after the core's config by hand;
+- `biome.json:<line>: does not parse (…); fix it, then run the upgrade again`, and `biome.json: resolve the merge conflict, then run the upgrade again` (each naming `biome.jsonc` where that is the app's config): fix the file and run the upgrade again, or add `@wwchen/stack-fe/configs/biome.json` after the core's config by hand;
 - `Biome could not format …; run pnpm lint:fix`, with what Biome said, as in 0.10. Biome reads comments and trailing commas only in a `biome.jsonc`, so a `biome.json` with either still gets fe's config, and this line carries Biome's own error on it.
 
 ### After it
 
 `stack sync`, the task after the upgrade, writes fe's three files: `.claude/rules/stack-ui.md`, `.storybook/main.ts` and `storybook-deploy/vercel.json`. In `CLAUDE.md` and `AGENTS.md` the Design system section moves to the end of the stack's blocks: the core's block holds none, and `stack sync` appends fe's block, the section and Storybook's command, after the file's last block of the stack. Its text is the same, with fe's paths. `.gitignore`'s `storybook-static` entry moves into fe's block the same way.
 
-App CI always builds Storybook: `app-ci.yml@v0.12.0` runs `pnpm storybook:build` whether or not the app has the script. An app without Storybook adds `storybook`, `@storybook/nextjs-vite` and `@tailwindcss/vite` at the versions `@wwchen/stack-fe` names as peers, a `storybook:build` script (`storybook build`) and `.storybook/preview.tsx`, as `packages/fe/README.md` shows; fe's `.storybook/main.ts` loads Tailwind through `@tailwindcss/vite`.
+App CI always builds Storybook: `app-ci.yml@v0.12.0` runs `pnpm storybook:build` whether or not the app has the script. An app without Storybook adds the scripts, devDependencies, `tsconfig.json` include and `.storybook/preview.tsx` that `packages/fe/README.md` lists under "What an app writes"; fe's `.storybook/main.ts` loads Tailwind through `@tailwindcss/vite`.
 
 ### Order
 

@@ -49,6 +49,7 @@
     "@lew-ds/lds-react": "2.1.0",
     "@lew-ds/open-icons": "1.1.0",
     "@storybook/nextjs-vite": "10.6.2",
+    "@tailwindcss/postcss": "4.3.3",
     "@tailwindcss/vite": "4.3.3",
     "@wwchen/stack": "workspace:*",
     "next": "16.4.6",

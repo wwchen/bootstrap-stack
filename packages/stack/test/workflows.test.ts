@@ -16,7 +16,13 @@ function runBlock(text: string, stepName: string, indent: number): string {
   const lines = text.split("\n");
   const start = lines.findIndex((line) => line.trim() === `- name: ${stepName}`);
   expect(start, stepName).toBeGreaterThan(-1);
-  const run = lines.findIndex((line, i) => i > start && /^run: /.test(line.trim()));
+  // The step ends where the next step at its indent starts, so a step with no `run:` never takes a later step's.
+  const dash = " ".repeat((lines[start] as string).indexOf("-"));
+  const end = lines.findIndex((line, i) => i > start && line.startsWith(`${dash}- `));
+  const run = lines.findIndex(
+    (line, i) => i > start && (end === -1 || i < end) && /^run: /.test(line.trim()),
+  );
+  expect(run, stepName).toBeGreaterThan(-1);
   const oneLine = lines[run]?.trim().match(/^run: (?!\|$)(.+)$/);
   if (oneLine) return oneLine[1];
   const body: string[] = [];

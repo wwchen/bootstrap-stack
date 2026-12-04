@@ -80,7 +80,7 @@ describe("this release's edits", () => {
     const expected = join(fixtures, "expected", "template-shaped");
     expect(read(expected, "stack.config.ts")).toBe(read(join(repo, "template"), "stack.config.ts"));
     for (const path of filesIn(expected).filter((path) => /\.tsx?$/.test(path))) {
-      // The upgrade moves a test's imports; what a template test checks arrives with `copier update`. So does what the greeting shows: the fixture's is 0.9's, which takes `email` and `admin`.
+      // The upgrade moves a test's imports; what a template test checks arrives with `copier update`. The greeting and its story are the app's own once written (Copier skips them on update), so the upgrade owns only their imports; the fixture's greeting is 0.9's, which takes `email` and `admin`.
       const own = path.startsWith("tests/") || GREETING.includes(path) ? imports : code;
       expect(own(read(expected, path)), path).toBe(own(read(example, path)));
     }

@@ -99,7 +99,7 @@ To move a pinned version (a dependency or peer of a package: `next`, `react`, th
 |---|---|
 | `packages/stack`, `packages/fe`, `packages/db`, `packages/auth`, `packages/notify`, `packages/infra`, `packages/upgrade` | `@wwchen/stack`, `@wwchen/stack-fe`, `@wwchen/stack-db`, `@wwchen/stack-auth`, `@wwchen/stack-notify`, `@wwchen/stack-infra`, `@wwchen/stack-upgrade`, each built with `tsc` |
 | `template/`, `copier.yml` | the Copier template |
-| `examples/basic`, `examples/minimal` | the template rendered by `pnpm example`, with every package and with the core and infra alone (git-ignored) |
+| `examples/basic`, `examples/minimal` | the template rendered by `pnpm example`, with every package and with the core, infra and fe alone (git-ignored) |
 | `.github/workflows/app-ci.yml` | the CI apps call (`ci-passed` is the one required check) |
 | `docs/` | `runbook.md` (setting up and running an app) and `upgrading.md` |
 

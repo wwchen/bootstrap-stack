@@ -20,6 +20,7 @@
         "storybook",
         "@storybook/nextjs-vite",
         "tailwindcss",
+        "@tailwindcss/postcss",
         "@tailwindcss/vite",
         "typescript"
       ],

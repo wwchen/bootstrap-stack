@@ -200,7 +200,7 @@ export function typecheck(root: string): string[] {
   });
 }
 
-/** A copy of an example the template renders (`basic`, every package; `minimal`, the core and infra alone), as a git repository with its installed node_modules. */
+/** A copy of an example the template renders (`basic`, every package; `minimal`, the core, infra and fe alone), as a git repository with its installed node_modules. */
 export function exampleCopy(name = "basic"): string {
   const source = join(repo, "examples", name);
   const root = tempDir();

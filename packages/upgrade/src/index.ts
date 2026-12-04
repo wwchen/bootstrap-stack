@@ -15,6 +15,7 @@ import {
 import { biomeConfig, DB, FE, STACK } from "./modules.ts";
 import {
   BIOME_CONFIG,
+  BIOME_JSONC,
   DRIZZLE_CONFIG,
   FILES_RECORD,
   PACKAGE_JSON,
@@ -152,7 +153,7 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
     lines.push(listed(owned.recorded, `${FILES_RECORD}: recorded, for \`stack sync\` to write,`));
   }
 
-  /** The lines to do by hand, in file order; a file's are worded once its text is final. */
+  /** The lines to do by hand, in the order files are read (every TypeScript file, then every stylesheet); a file's are worded once its text is final. */
   const todoLines: (() => string[])[] = [];
   const facts: AppFacts = {
     dependsOn: lists,
@@ -205,11 +206,13 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
   if (config.text === null) files.delete(STACK_CONFIG);
   else if (config.text !== undefined) files.write(STACK_CONFIG, config.text);
   if (config.said !== undefined) lines.push(config.said);
-  const biomeText = files.read(BIOME_CONFIG);
-  const biome = biomeText === undefined ? {} : biomeConfigEdit(ts, biomeText);
-  if (biome.text !== undefined) {
-    files.write(BIOME_CONFIG, biome.text);
-    lines.push(`${BIOME_CONFIG}: extends ${biomeConfig(FE)} after the core's config`);
+  // The Biome config Biome reads: `biome.jsonc` only where there is no `biome.json`.
+  const biomeFile = [BIOME_CONFIG, BIOME_JSONC].find((path) => files.read(path) !== undefined);
+  const biome =
+    biomeFile === undefined ? {} : biomeConfigEdit(ts, biomeFile, files.read(biomeFile) as string);
+  if (biomeFile !== undefined && biome.text !== undefined) {
+    files.write(biomeFile, biome.text);
+    lines.push(`${biomeFile}: extends ${biomeConfig(FE)} after the core's config`);
   }
   if (rewritten.length > 0) lines.push(listed(rewritten, `rewritten for ${STACK} ${version} in`));
   const reworded = BLOCK_FILE_COMMENTS.filter((comment) => {
@@ -227,7 +230,7 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
   // Formatted in memory, so the lines to do by hand are counted in the text as written.
   const unformatted: { path: string; reason: string[] }[] = [];
   if (hasBiome(deps.cwd)) {
-    for (const path of files.paths().filter((p) => SOURCE.test(p) || p === BIOME_CONFIG)) {
+    for (const path of files.paths().filter((p) => SOURCE.test(p) || p === biomeFile)) {
       const text = files.read(path);
       if (text === undefined) continue;
       const formatted = await format(deps, path, text);
