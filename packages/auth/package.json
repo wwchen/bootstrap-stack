@@ -1,6 +1,6 @@
 {
   "name": "@wwchen/stack-auth",
-  "version": "0.11.1",
+  "version": "0.12.0",
   "description": "Sessions, invite-only sign-in with Better Auth, and the proxy helpers for Next.js apps.",
   "license": "MIT",
   "repository": {

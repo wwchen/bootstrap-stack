@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.12.0](https://github.com/wwchen/bootstrap-stack/compare/v0.11.1...v0.12.0) (2026-12-04)
+
+
+### ⚠ BREAKING CHANGES
+
+* move the UI into @wwchen/stack-fe ([#61](https://github.com/wwchen/bootstrap-stack/issues/61))
+
+### Features
+
+* move the UI into @wwchen/stack-fe ([#61](https://github.com/wwchen/bootstrap-stack/issues/61)) ([6021e7a](https://github.com/wwchen/bootstrap-stack/commit/6021e7ab9d4811c0d13c3a4b9d7fe79095897a04))
+
 ## [0.11.1](https://github.com/wwchen/bootstrap-stack/compare/v0.11.0...v0.11.1) (2026-12-04)
 
 
