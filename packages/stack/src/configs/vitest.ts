@@ -43,12 +43,7 @@ export function stackVitestConfig(
         ...toArray(include),
       ],
       exclude: ["node_modules/**", ".next/**", "dist/**", "tests/e2e/**", ...toArray(exclude)],
-      env: {
-        TZ: "UTC",
-        // A fixed, test-only value so the suite is self-sufficient on a clean checkout (CI has no `.env`). It is not a secret and must never be used outside tests.
-        BETTER_AUTH_SECRET: "test-only-better-auth-secret-not-a-real-secret",
-        ...env,
-      },
+      env: { TZ: "UTC", ...env },
     },
   };
 }

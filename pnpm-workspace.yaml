@@ -11,6 +11,6 @@ allowBuilds:
   core-js: false
   sharp: false
   unrs-resolver: false
-# LDS is exempt from pnpm's one-day hold on new versions, by scope: the stack pins it exactly, so a release can take an LDS version on the day it ships.
+# LDS is exempt by scope from a release-age hold (minimumReleaseAge), where one is set: the stack pins it exactly, so a release can take an LDS version on the day it ships.
 minimumReleaseAgeExclude:
   - "@lew-ds/*"

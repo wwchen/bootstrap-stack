@@ -13,18 +13,25 @@ const templatePkg = JSON.parse(
     .replaceAll("{{ app_slug }}", "app")
     .replaceAll("{{ stack_version }}", "0.0.0"),
 );
-/** The suite's other packages the stack depends on (`@wwchen/stack-auth`, …). */
-const suitePackages = Object.keys(stackPkg.dependencies)
+/** The suite's other packages, each a directory under `packages/` (`@wwchen/stack-auth`, …). The stack depends on none of them. */
+const suitePackages = readdirSync(fileURLToPath(new URL("packages/", repoRoot)))
+  .map((dir) => JSON.parse(read(`packages/${dir}/package.json`)).name as string)
   .filter((name) => name.startsWith("@wwchen/stack-"))
   .sort();
+/** The upgrade, which an app runs with `pnpm dlx` and never installs. */
+const UPGRADE = "@wwchen/stack-upgrade";
+/** The suite's packages an app depends on: every one but the upgrade. */
+const appPackages = suitePackages.filter((name) => name !== UPGRADE);
 
 /** The source directories of the packages the standing source rules cover, with the prefix their files are named by. */
 const sourceRoots: [prefix: string, dir: string][] = [
   ["", "packages/stack/src/"],
   ["@auth/", "packages/auth/src/"],
+  ["@infra/", "packages/infra/src/"],
+  ["@upgrade/", "packages/upgrade/src/"],
 ];
 
-/** Every package source file as [path under src/, code with comments removed]; the auth package's paths start with `@auth/`. */
+/** Every package source file as [path under src/, code with comments removed]; the other packages' paths start with their prefix (`@auth/`, `@infra/`, `@upgrade/`). */
 function sourceFiles(): [string, string][] {
   return sourceRoots.flatMap(([prefix, dir]) => {
     const src = fileURLToPath(new URL(dir, repoRoot));
@@ -47,13 +54,7 @@ describe("toolchain", () => {
   });
 
   it("the stack names its dependencies and peers at exact versions", () => {
-    expect(Object.keys(stackPkg.dependencies).sort()).toEqual([
-      "@vercel/functions",
-      "@wwchen/stack-auth",
-      "@wwchen/stack-notify",
-      "pg",
-      "zod",
-    ]);
+    expect(Object.keys(stackPkg.dependencies).sort()).toEqual(["@vercel/functions", "pg", "zod"]);
     expect(Object.keys(stackPkg.peerDependencies).sort()).toEqual([
       "@electric-sql/pglite",
       "@electric-sql/pglite-socket",
@@ -124,14 +125,21 @@ describe("toolchain", () => {
       r.description.includes("copier-update"),
     );
     expect([...rule.matchPackageNames].sort()).toEqual(
-      ["@wwchen/stack", ...suitePackages, ...Object.keys(stackPkg.peerDependencies)].sort(),
+      ["@wwchen/stack", ...appPackages, ...Object.keys(stackPkg.peerDependencies)].sort(),
     );
   });
 
-  // The app imports auth and notify itself, so it depends on them at the stack's version; pnpm's one-day hold would stop the copier-update PR installing a release on the day it ships.
-  it("the template depends on the suite's packages at the stack's version, exempt from pnpm's release-age hold", () => {
-    expect(suitePackages).toEqual(["@wwchen/stack-auth", "@wwchen/stack-notify"]);
-    for (const name of suitePackages) {
+  // The app imports auth, infra and notify itself, so it depends on them at the stack's version; the app's release-age hold, where it sets one, would stop the copier-update PR installing a release on the day it ships. The upgrade, which Copier's task runs with `pnpm dlx` (out of that hold's reach), is listed with them so the list names the whole suite, for an app that also installs it.
+  it("the template depends on the suite's packages at the stack's version, exempt from pnpm's release-age hold with the upgrade", () => {
+    expect(appPackages).toEqual([
+      "@wwchen/stack-auth",
+      "@wwchen/stack-infra",
+      "@wwchen/stack-notify",
+    ]);
+    expect(suitePackages).toContain(UPGRADE);
+    expect(templatePkg.dependencies[UPGRADE]).toBeUndefined();
+    expect(templatePkg.devDependencies[UPGRADE]).toBeUndefined();
+    for (const name of appPackages) {
       expect(templatePkg.dependencies[name], name).toBe(templatePkg.dependencies["@wwchen/stack"]);
     }
     const workspace = read(
@@ -215,9 +223,10 @@ describe("toolchain", () => {
   });
 
   // Standing rules from the spec: the package reads the environment only in src/env/ (and the CLI entry, which passes it in), and ships no server-action module.
-  it("package source touches process.env only in src/env/ and the CLI entry", () => {
+  it("package source touches process.env only in src/env/ and the CLI entries", () => {
     for (const [file, code] of sourceFiles()) {
-      if (file.startsWith("env/") || file === "cli/index.ts") continue;
+      if (file.startsWith("env/") || file === "cli/index.ts" || file === "@upgrade/index.ts")
+        continue;
       expect(code, file).not.toMatch(/\bprocess\.env\b/);
     }
   });

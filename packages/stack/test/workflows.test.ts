@@ -35,8 +35,10 @@ function runShell(script: string, env: Record<string, string>, cwd?: string) {
   });
 }
 
-/** The packages release.yml publishes, dependencies first: auth depends on notify, the stack on both. */
-const releasedInOrder = ["notify", "auth", "stack"];
+/** The packages release.yml publishes, dependencies first: auth depends on notify and peers on the stack, infra peers on the stack, and notify and the upgrade depend on no package of the suite. */
+const releasedInOrder = ["notify", "stack", "auth", "infra", "upgrade"];
+/** A released package's npm name. */
+const npmName = (name: string) => (name === "stack" ? "@wwchen/stack" : `@wwchen/stack-${name}`);
 
 const workflows = [
   ".github/workflows/ci.yml",
@@ -151,6 +153,37 @@ describe("workflows", () => {
     expect(job).toMatch(/run: pnpm test/);
     const gate = text.slice(text.indexOf("\n  ci-passed:"));
     expect(gate).toMatch(/needs:\s*\[[^\]]*\bpostgres\b[^\]]*\]/);
+  });
+
+  // The example's stack.config.ts imports the workspace's packages: its blocks can be written only once they are built and the example is linked.
+  it("this repository's CI and `pnpm example` build, render, install, then write the example's blocks", () => {
+    const order = [
+      'pnpm --filter "./packages/**" build',
+      "node scripts/render-example.mjs",
+      "pnpm install",
+      "pnpm --dir examples/basic exec stack sync-blocks",
+    ];
+    const example = JSON.parse(read("package.json")).scripts.example as string;
+    expect(example.split(" && ")).toEqual(order);
+
+    const text = read(".github/workflows/ci.yml");
+    const jobs = {
+      check: text.slice(text.indexOf("\n  check:"), text.indexOf("\n  postgres:")),
+      postgres: text.slice(text.indexOf("\n  postgres:"), text.indexOf("\n  actionlint:")),
+    };
+    for (const [name, job] of Object.entries(jobs)) {
+      const runs = [...job.matchAll(/^ {6}- run: (.+)$/gm)].map((m) => m[1]);
+      const at = runs.indexOf(order[0]);
+      expect(runs.slice(at, at + 4), name).toEqual([
+        order[0],
+        order[1],
+        "pnpm install --frozen-lockfile",
+        order[3],
+      ]);
+      const next = name === "check" ? "pnpm lint" : "pnpm test";
+      expect(runs.indexOf(next), name).toBeGreaterThan(at + 3);
+    }
+    expect(text).not.toContain("--no-blocks");
   });
 
   it("the template's renovate.json leaves the stack, its peers and stack-owned workflows alone", () => {
@@ -363,7 +396,7 @@ describe("workflows", () => {
       });
     });
 
-    it("adds none of the suite's packages to an app without them: migrate-suite does", () => {
+    it("adds none of the suite's packages to an app without them: stack-upgrade does", () => {
       expect(bump({ "@wwchen/stack": "0.6.3" })).toEqual({ "@wwchen/stack": "0.9.0" });
     });
   });
@@ -374,6 +407,19 @@ describe("workflows", () => {
     expect(open).toMatch(/WANTED: \$\{\{ steps\.release\.outputs\.wanted \}\}/);
     expect(open).toContain("requires it deployed first");
     expect(open).toContain("follows on the next run");
+  });
+
+  it("copier-update lists in the PR what stack-upgrade leaves to change by hand", () => {
+    const text = read("template/.github/workflows/copier-update.yml");
+    const file = String.raw`\$\{\{ runner\.temp \}\}/stack-upgrade-todo\.txt`;
+    const update = text.slice(text.indexOf("- name: Update from the template"));
+    expect(update.slice(0, update.indexOf("copier update"))).toMatch(
+      new RegExp(`STACK_UPGRADE_TODO_FILE: ${file}`),
+    );
+    const open = text.slice(text.indexOf("- name: Open the PR"));
+    expect(open).toMatch(new RegExp(`TODO_FILE: ${file}`));
+    const body = open.slice(open.indexOf('if [ -s "$TODO_FILE" ]'), open.indexOf("gh pr create"));
+    expect(body).toContain('"$TODO_FILE"');
   });
 
   it("copier-update flags Copier conflicts: a draft PR and a failed run", () => {
@@ -401,6 +447,26 @@ describe("workflows", () => {
       });
       expect(manifest["."]).toBe(JSON.parse(read(`packages/${name}/package.json`)).version);
     }
+  });
+
+  it("releases every package under packages/, each after the suite's packages it depends on or peers on", () => {
+    const dirs = readdirSync(fileURLToPath(new URL("packages/", repoRoot))).sort();
+    expect([...releasedInOrder].sort()).toEqual(dirs);
+    for (const [i, name] of releasedInOrder.entries()) {
+      const pkg = JSON.parse(read(`packages/${name}/package.json`));
+      expect(pkg.name).toBe(npmName(name));
+      const needs = Object.keys({ ...pkg.dependencies, ...pkg.peerDependencies }).filter(
+        (dep) => dep === "@wwchen/stack" || dep.startsWith("@wwchen/stack-"),
+      );
+      const before = releasedInOrder.slice(0, i).map(npmName);
+      for (const dep of needs) expect(before, `${name} needs ${dep}`).toContain(dep);
+    }
+  });
+
+  it("the publish job checks and publishes the packages in release order", () => {
+    const publish = read(".github/workflows/release.yml").split("\n  publish:")[1] ?? "";
+    const loops = [...publish.matchAll(/for name in ([^;]+); do/g)].map((m) => m[1]);
+    expect(loops).toEqual([releasedInOrder.join(" "), releasedInOrder.join(" ")]);
   });
 
   it("before 1.0, a breaking change bumps the minor version, not to 1.0.0", () => {
@@ -492,19 +558,41 @@ describe("workflows", () => {
     expect(publish.indexOf("pnpm -r test")).toBeLessThan(publish.indexOf("- name: Publish"));
   });
 
+  // The example is rendered, never committed: the stack's example test and the upgrade's suite tests read and typecheck it, so the publish job renders, links and syncs it before it tests, with ci.yml's own steps.
+  it("the publish job renders the example before it tests, with ci.yml's steps", () => {
+    const publish = read(".github/workflows/release.yml").split("\n  publish:")[1] ?? "";
+    const ci = read(".github/workflows/ci.yml");
+    const steps = [
+      /- uses: astral-sh\/setup-uv@[0-9a-f]{40} # v[\d.]+\n/,
+      /- run: node scripts\/render-example\.mjs\n/,
+      /- run: pnpm install --frozen-lockfile\n/,
+      /- run: pnpm --dir examples\/basic exec stack sync-blocks\n/,
+    ];
+    const test = publish.indexOf("- run: pnpm -r test");
+    let at = publish.indexOf("- run: pnpm -r build");
+    expect(at).toBeGreaterThan(-1);
+    for (const step of steps) {
+      const line = publish.slice(at).match(step)?.[0];
+      expect(line, String(step)).toBeDefined();
+      // The same line, pin included, as ci.yml runs.
+      expect(ci).toContain(line);
+      at = publish.indexOf(line as string, at);
+      expect(at).toBeLessThan(test);
+    }
+  });
+
   describe("the publish step, run as Actions runs it", () => {
     const script = () =>
       runBlock(read(".github/workflows/release.yml").split("\n  publish:")[1] ?? "", "Publish", 10);
 
-    /** A checkout with the three packages at `version`, and `pnpm` and `npm` stand-ins that log each call. */
+    /** A checkout with the released packages at `version`, and `pnpm` and `npm` stand-ins that log each call. */
     function checkout(version: string) {
       const dir = mkdtempSync(join(tmpdir(), "release-publish-"));
       for (const name of releasedInOrder) {
         mkdirSync(join(dir, "packages", name), { recursive: true });
-        const pkgName = name === "stack" ? "@wwchen/stack" : `@wwchen/stack-${name}`;
         writeFileSync(
           join(dir, "packages", name, "package.json"),
-          JSON.stringify({ name: pkgName, version }),
+          JSON.stringify({ name: npmName(name), version }),
         );
       }
       const bin = join(dir, "bin");
@@ -554,7 +642,7 @@ exit 0
       return { dir, run };
     }
 
-    it("packs each package with pnpm pack and publishes the tarball: notify, then auth, then the stack", () => {
+    it("packs each package with pnpm pack and publishes the tarball, in release order", () => {
       const { dir, run } = checkout("0.7.0");
       try {
         const result = run();
@@ -562,14 +650,20 @@ exit 0
         const packs = result.calls.filter((call) => call.startsWith("pnpm pack"));
         expect(packs.map((call) => call.split(" in ")[1])).toEqual([
           "packages/notify",
-          "packages/auth",
           "packages/stack",
+          "packages/auth",
+          "packages/infra",
+          "packages/upgrade",
         ]);
         const publishes = result.calls.filter((call) => call.startsWith("npm publish"));
-        expect(publishes).toHaveLength(3);
-        const tarballs = ["stack-notify", "stack-auth", "stack"].map(
-          (n) => `wwchen-${n}-0.7.0.tgz`,
-        );
+        expect(publishes).toHaveLength(5);
+        const tarballs = [
+          "stack-notify",
+          "stack",
+          "stack-auth",
+          "stack-infra",
+          "stack-upgrade",
+        ].map((n) => `wwchen-${n}-0.7.0.tgz`);
         for (const [i, tarball] of tarballs.entries()) {
           const [, , path, ...flags] = publishes[i].split(" ");
           expect(path.endsWith(`/${tarball}`), path).toBe(true);
@@ -580,9 +674,13 @@ exit 0
         expect(order.filter((call) => !call.startsWith("npm publish"))).toEqual([
           "npm view @wwchen/stack-notify@0.7.0",
           "pnpm pack --pack-destination",
+          "npm view @wwchen/stack@0.7.0",
+          "pnpm pack --pack-destination",
           "npm view @wwchen/stack-auth@0.7.0",
           "pnpm pack --pack-destination",
-          "npm view @wwchen/stack@0.7.0",
+          "npm view @wwchen/stack-infra@0.7.0",
+          "pnpm pack --pack-destination",
+          "npm view @wwchen/stack-upgrade@0.7.0",
           "pnpm pack --pack-destination",
         ]);
       } finally {
@@ -593,15 +691,22 @@ exit 0
     it("skips a package whose version npm already has, and publishes the rest", () => {
       const { dir, run } = checkout("0.7.0");
       try {
-        const result = run({ PUBLISHED: "@wwchen/stack-notify@0.7.0 @wwchen/stack-auth@0.7.0" });
+        const result = run({
+          PUBLISHED: "@wwchen/stack-notify@0.7.0 @wwchen/stack@0.7.0 @wwchen/stack-auth@0.7.0",
+        });
         expect(result.status, result.stderr).toBe(0);
         expect(result.stdout).toContain("@wwchen/stack-notify@0.7.0 is already on npm");
+        expect(result.stdout).toContain("@wwchen/stack@0.7.0 is already on npm");
         expect(result.stdout).toContain("@wwchen/stack-auth@0.7.0 is already on npm");
         const packs = result.calls.filter((call) => call.startsWith("pnpm pack"));
-        expect(packs.map((call) => call.split(" in ")[1])).toEqual(["packages/stack"]);
+        expect(packs.map((call) => call.split(" in ")[1])).toEqual([
+          "packages/infra",
+          "packages/upgrade",
+        ]);
         const publishes = result.calls.filter((call) => call.startsWith("npm publish"));
-        expect(publishes).toHaveLength(1);
-        expect(publishes[0]).toContain("wwchen-stack-0.7.0.tgz");
+        expect(publishes).toHaveLength(2);
+        expect(publishes[0]).toContain("wwchen-stack-infra-0.7.0.tgz");
+        expect(publishes[1]).toContain("wwchen-stack-upgrade-0.7.0.tgz");
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
@@ -610,11 +715,13 @@ exit 0
     it("stops at the first publish that fails, so a dependent is never published without it", () => {
       const { dir, run } = checkout("0.7.0");
       try {
-        const result = run({ FAIL_PUBLISH: "wwchen-stack-auth-" });
+        const result = run({ FAIL_PUBLISH: "wwchen-stack-0.7.0" });
         expect(result.status).not.toBe(0);
         const publishes = result.calls.filter((call) => call.startsWith("npm publish"));
         expect(publishes).toHaveLength(2);
-        expect(publishes.join("\n")).not.toContain("wwchen-stack-0.7.0.tgz");
+        expect(publishes[1]).toContain("wwchen-stack-0.7.0.tgz");
+        expect(publishes.join("\n")).not.toContain("wwchen-stack-auth-");
+        expect(publishes.join("\n")).not.toContain("wwchen-stack-infra-");
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }

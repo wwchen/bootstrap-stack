@@ -1,6 +1,6 @@
-import type { Session, StackAuth } from "@wwchen/stack-auth";
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { z } from "zod";
+import type { Gate, GateResult } from "../src/index.ts";
 import {
   ApiError,
   apiHandler,
@@ -10,16 +10,12 @@ import {
   requirePathId,
 } from "../src/next/index.ts";
 
-const user = (role: "admin" | "user"): Session => ({
-  user: { id: "u1", email: "a@b.co", name: null, role, createdAt: new Date() },
-  createdAt: new Date(),
-  expiresAt: new Date(Date.now() + 1000),
-});
-
-function authAs(session: Session | null) {
-  const getSession = vi.fn(async (_headers?: Headers) => session);
-  return { auth: { getSession } as unknown as StackAuth, getSession };
-}
+type Principal = { id: string };
+const gate =
+  (r: GateResult<Principal>): Gate<Principal> =>
+  async () =>
+    r;
+const signedIn = gate({ ok: true, principal: { id: "u1" } });
 
 const URL_ = "https://app.test/api/things";
 const json = { "content-type": "application/json", origin: "https://app.test" };
@@ -29,48 +25,69 @@ const post = (headers: Record<string, string> = json, url = URL_) =>
 const ok = async () => Response.json({ fine: true });
 
 describe("apiHandler", () => {
-  it("answers 401 with the envelope when there is no session", async () => {
+  it("answers the gate's 401 as unauthenticated, and never calls the handler", async () => {
     const fn = vi.fn(ok);
-    const res = await apiHandler({ auth: authAs(null).auth, label: "GET /t" }, fn)(
+    const res = await apiHandler({ gate: gate({ ok: false, status: 401 }), label: "GET /t" }, fn)(
       new Request(URL_),
       {},
     );
     expect(res.status).toBe(401);
     expect(await res.json()).toEqual({
-      error: { code: "unauthenticated", message: expect.any(String) },
+      error: { code: "unauthenticated", message: "Sign in to continue." },
     });
     expect(fn).not.toHaveBeenCalled();
   });
 
-  it("reads the session from the request's headers and passes it, the context and the request on", async () => {
-    const { auth, getSession } = authAs(user("user"));
+  it("answers the gate's 404 as not_found, never 403", async () => {
+    const fn = vi.fn(ok);
+    const res = await apiHandler({ gate: gate({ ok: false, status: 404 }), label: "GET /t" }, fn)(
+      new Request(URL_),
+      {},
+    );
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: { code: "not_found", message: "Not found." } });
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("hands the gate the request's headers, and the gate's principal to the handler", async () => {
+    const check = vi.fn(signedIn);
     const fn = vi.fn(ok);
     const req = new Request(URL_, { headers: { cookie: "a=b" } });
     const ctx = { params: Promise.resolve({ id: "1" }) };
-    const res = await apiHandler({ auth, label: "GET /t" }, fn)(req, ctx);
+    const res = await apiHandler({ gate: check, label: "GET /t" }, fn)(req, ctx);
     expect(res.status).toBe(200);
-    expect(getSession).toHaveBeenCalledWith(req.headers);
-    expect(fn).toHaveBeenCalledWith(req, ctx, expect.objectContaining({ user: expect.anything() }));
+    expect(check).toHaveBeenCalledWith(req.headers);
+    expect(fn).toHaveBeenCalledWith(req, ctx, { id: "u1" });
   });
 
-  it("answers 404 to a non-admin on an admin route, and lets an admin in", async () => {
+  it("types the handler's principal from the gate", () => {
+    apiHandler({ gate: signedIn, label: "g" }, async (_req, _ctx, principal) => {
+      expectTypeOf(principal).toEqualTypeOf<Principal>();
+      return ok();
+    });
+  });
+
+  it("answers a gate that throws as a 500 and logs the label", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     const fn = vi.fn(ok);
-    const denied = await apiHandler(
-      { auth: authAs(user("user")).auth, label: "a", admin: true },
-      fn,
-    )(new Request(URL_), {});
-    expect(denied.status).toBe(404);
+    const broken: Gate<Principal> = async () => {
+      throw new Error("session store unreachable");
+    };
+    const res = await apiHandler({ gate: broken, label: "GET /gated" }, fn)(new Request(URL_), {});
+    const text = await res.text();
+    expect(res.status).toBe(500);
+    expect(JSON.parse(text)).toEqual({
+      error: { code: "internal_error", message: expect.any(String) },
+    });
+    expect(text).not.toContain("unreachable");
+    expect(spy.mock.calls[0]?.[0]).toContain("GET /gated");
     expect(fn).not.toHaveBeenCalled();
-    const allowed = await apiHandler(
-      { auth: authAs(user("admin")).auth, label: "a", admin: true },
-      fn,
-    )(new Request(URL_), {});
-    expect(allowed.status).toBe(200);
+    spy.mockRestore();
   });
 
   it("answers 415 to a mutation that is not JSON, such as a form post", async () => {
     const fn = vi.fn(ok);
-    const res = await apiHandler({ auth: authAs(user("user")).auth, label: "p" }, fn)(
+    const res = await apiHandler({ gate: signedIn, label: "p" }, fn)(
       post({ "content-type": "application/x-www-form-urlencoded", origin: "https://app.test" }),
       {},
     );
@@ -82,7 +99,7 @@ describe("apiHandler", () => {
     const del = (headers: Record<string, string>) =>
       new Request(URL_, { method: "DELETE", headers });
     const fn = vi.fn(ok);
-    const handler = apiHandler({ auth: authAs(user("user")).auth, label: "d" }, fn);
+    const handler = apiHandler({ gate: signedIn, label: "d" }, fn);
     expect((await handler(del({ origin: "https://app.test" }), {})).status).toBe(200);
     expect(
       (await handler(del({ origin: "https://app.test", "content-length": "0" }), {})).status,
@@ -104,7 +121,7 @@ describe("apiHandler", () => {
   });
 
   it("accepts JSON with a charset parameter", async () => {
-    const res = await apiHandler({ auth: authAs(user("user")).auth, label: "p" }, ok)(
+    const res = await apiHandler({ gate: signedIn, label: "p" }, ok)(
       post({ "content-type": "application/json; charset=utf-8", origin: "https://app.test" }),
       {},
     );
@@ -113,7 +130,7 @@ describe("apiHandler", () => {
 
   it("answers 403 to a cross-origin mutation", async () => {
     const fn = vi.fn(ok);
-    const handler = apiHandler({ auth: authAs(user("user")).auth, label: "p" }, fn);
+    const handler = apiHandler({ gate: signedIn, label: "p" }, fn);
     const res = await handler(
       post({ "content-type": "application/json", origin: "https://evil.test" }),
       {},
@@ -123,7 +140,7 @@ describe("apiHandler", () => {
   });
 
   it("refuses a mutation with neither Origin nor Sec-Fetch-Site, and accepts Sec-Fetch-Site: same-origin", async () => {
-    const handler = apiHandler({ auth: authAs(user("user")).auth, label: "p" }, ok);
+    const handler = apiHandler({ gate: signedIn, label: "p" }, ok);
     expect((await handler(post({ "content-type": "application/json" }), {})).status).toBe(403);
     const same = { "content-type": "application/json", "sec-fetch-site": "same-origin" };
     expect((await handler(post(same), {})).status).toBe(200);
@@ -132,7 +149,7 @@ describe("apiHandler", () => {
   });
 
   it("judges the Origin against the forwarded host behind a proxy", async () => {
-    const handler = apiHandler({ auth: authAs(user("user")).auth, label: "p" }, ok);
+    const handler = apiHandler({ gate: signedIn, label: "p" }, ok);
     const behind = post(
       { ...json, "x-forwarded-host": "app.test" },
       "http://internal:3000/api/things",
@@ -141,7 +158,7 @@ describe("apiHandler", () => {
   });
 
   it("does not check content type or origin on GET and HEAD", async () => {
-    const handler = apiHandler({ auth: authAs(user("user")).auth, label: "g" }, ok);
+    const handler = apiHandler({ gate: signedIn, label: "g" }, ok);
     for (const method of ["GET", "HEAD"]) {
       const res = await handler(
         new Request(URL_, { method, headers: { origin: "https://evil.test" } }),
@@ -151,9 +168,8 @@ describe("apiHandler", () => {
     }
   });
 
-  it("never accepts the cron or health secrets as a session", async () => {
-    const { auth } = authAs(null);
-    const res = await apiHandler({ auth, label: "g" }, ok)(
+  it("lets no bearer secret past a gate that refuses", async () => {
+    const res = await apiHandler({ gate: gate({ ok: false, status: 401 }), label: "g" }, ok)(
       new Request(URL_, { headers: { authorization: "Bearer cron-secret" } }),
       {},
     );
@@ -162,12 +178,9 @@ describe("apiHandler", () => {
 
   it("maps an unexpected error to a generic 500 that echoes nothing", async () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-    const handler = apiHandler(
-      { auth: authAs(user("user")).auth, label: "GET /boom" },
-      async () => {
-        throw new Error("password=hunter2 at /srv/secret.ts");
-      },
-    );
+    const handler = apiHandler({ gate: signedIn, label: "GET /boom" }, async () => {
+      throw new Error("password=hunter2 at /srv/secret.ts");
+    });
     const res = await handler(new Request(URL_), {});
     const text = await res.text();
     expect(res.status).toBe(500);
@@ -181,7 +194,7 @@ describe("apiHandler", () => {
   });
 
   it("maps an ApiError to its own status, code and message", async () => {
-    const handler = apiHandler({ auth: authAs(user("user")).auth, label: "g" }, async () => {
+    const handler = apiHandler({ gate: signedIn, label: "g" }, async () => {
       throw new ApiError(409, "conflict", "That name is taken.");
     });
     const res = await handler(new Request(URL_), {});
@@ -193,7 +206,7 @@ describe("apiHandler", () => {
 
   it("answers a body readJson's schema rejects with 422 invalid_input, the issues as details", async () => {
     const body = z.object({ name: z.string().min(1), tags: z.array(z.string()) });
-    const handler = apiHandler({ auth: authAs(user("user")).auth, label: "p" }, async (req) => {
+    const handler = apiHandler({ gate: signedIn, label: "p" }, async (req) => {
       const parsed = await readJson(req, body);
       expectTypeOf(parsed).toEqualTypeOf<{ name: string; tags: string[] }>();
       return ok();
@@ -222,7 +235,7 @@ describe("apiHandler", () => {
   });
 
   it("answers a body readJson cannot parse as JSON with 400 invalid_json", async () => {
-    const handler = apiHandler({ auth: authAs(user("user")).auth, label: "p" }, async (req) => {
+    const handler = apiHandler({ gate: signedIn, label: "p" }, async (req) => {
       await readJson(req);
       return ok();
     });
@@ -255,13 +268,10 @@ describe("apiHandler", () => {
     "answers %s from the route's own code with a logged 500 that leaks nothing",
     async (_kind, fail) => {
       const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-      const handler = apiHandler(
-        { auth: authAs(user("user")).auth, label: "GET /own" },
-        async () => {
-          fail();
-          return ok();
-        },
-      );
+      const handler = apiHandler({ gate: signedIn, label: "GET /own" }, async () => {
+        fail();
+        return ok();
+      });
       const res = await handler(new Request(URL_), {});
       const text = await res.text();
       expect(res.status).toBe(500);
@@ -275,11 +285,11 @@ describe("apiHandler", () => {
   );
 
   it("maps a NotFoundError, and a bad path id, to 404", async () => {
-    const missing = apiHandler({ auth: authAs(user("user")).auth, label: "g" }, async () => {
+    const missing = apiHandler({ gate: signedIn, label: "g" }, async () => {
       throw new NotFoundError();
     });
     expect((await missing(new Request(URL_), {})).status).toBe(404);
-    const bad = apiHandler({ auth: authAs(user("user")).auth, label: "g" }, async () => {
+    const bad = apiHandler({ gate: signedIn, label: "g" }, async () => {
       requirePathId("not-a-uuid");
       return ok();
     });

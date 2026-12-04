@@ -9,7 +9,6 @@
 | Local database | Your own Neon dev branch: `stack dev-setup` once, then `stack with-neon <command>` |
 | No Neon at hand | `stack dev --pglite`: PGlite in `.local-db/`, migrated and seeded, then `next dev` |
 | Run an app script | `stack run <script> [args]` (your dev branch and `.env`, like `with-neon`) |
-| Build | `pnpm build` · on Vercel: `stack vercel-build` (migrates the deployment's own database first) |
 | Typecheck | `pnpm typecheck` |
 | Lint / format | `pnpm lint` · `pnpm lint:fix` |
 | Tests | `pnpm test` · one file: `pnpm test tests/unit/<name>.test.ts` |
@@ -17,10 +16,6 @@
 | DB generate / apply migration | `pnpm db:generate <name>` (snake_case, what it does: `add_widgets`) · `pnpm db:migrate` |
 | Seed the shared `seed` branch | `stack neon seed` (runs the app's `db/seed.ts`) |
 | Reset the shared preview branch | `stack neon reset-preview` (`--set-vercel` also writes its URLs into Vercel's Preview variables) |
-| Check the Vercel project's setup | `stack doctor` (read-only; exits 1 on an error) |
-| Add a user / an admin | `stack user:create <email> [--admin]` (on your dev branch; production: the runbook's "First admin") |
-| Sign in on a preview | `stack user:create <your email> --admin --preview` (your own email only; `stack neon reset-preview` drops it) |
-| Change a user's role | `stack user:role <email> <admin\|user>` (keeps at least one admin) |
 | Refresh the stack blocks in this file | `stack sync-blocks` (`--check` in CI) |
 
 **Gate:** `pnpm typecheck && pnpm lint && pnpm test` must pass before any task is marked done. Never mark a task done with a failing gate command.
@@ -29,9 +24,9 @@ Node is pinned in `.nvmrc`; pnpm is installed with `npm install -g pnpm@<version
 
 ## Stack
 
-Next.js (App Router) · TypeScript · Tailwind CSS v4 (layout only) · LDS, product theme (`@lew-ds/lds`) · Postgres on Neon (PGlite in tests) · Drizzle ORM · Better Auth, self-hosted (email magic link through Resend, optional Google for added users) · Vercel · `@wwchen/stack` for the shared code, configs and CLI.
+Next.js (App Router) · TypeScript · Tailwind CSS v4 (layout only) · LDS, product theme (`@lew-ds/lds`) · Postgres on Neon (PGlite in tests) · Drizzle ORM · Vercel · `@wwchen/stack` for the shared code, configs and CLI.
 
-**Local dev runs on a Neon dev branch** (`dev/<os-user>`), cut from `seed`, which holds fake users and fixture data. `stack with-neon` reads the branch's connection strings on every run and refuses the production database. Check the `[neon] <branch>` line it prints before running a database command.
+**Local dev runs on a Neon dev branch** (`dev/<os-user>`), cut from `seed`, which holds fake data. `stack with-neon` reads the branch's connection strings on every run and refuses the production database. Check the `[neon] <branch>` line it prints before running a database command.
 
 **One connection on PGlite.** The tests run on PGlite: a single backend. A script run while another process holds that connection is refused; stop the other process first.
 
@@ -66,19 +61,16 @@ The design system is LDS (Lew Design System), product theme: `@lew-ds/lds`, `@le
 - The app uses `pg` on the pooled `DATABASE_URL`; migrations use `DATABASE_URL_UNPOOLED` when set.
 - Dev and preview branches come from `seed`, never from production, so other people's data stays out of dev and previews. Previews get their own secrets and no production third-party keys.
 - Money, if any, is stored as integer minor units, never floats.
-- Every user has an email: required, unique, lower-cased and trimmed.
 
 ## Security rules
 
 1. `CRON_SECRET` can only trigger scheduled jobs (counts-only responses); admin and data access never accept it.
 2. No free text from URLs is ever rendered; redirects carry short codes.
-3. Sign-in links are single-use and expire; OAuth `state` is signed and bound to the browser that started the flow.
-4. Sessions: HttpOnly, Secure (when https), SameSite=Lax; mutations require JSON and same-origin.
-5. Anti-enumeration on magic links; hashed tokens.
-6. Local tooling refuses the production database unless explicitly opted in.
-7. Connected-account tokens are encrypted at rest (AES-256-GCM); Better Auth never stores third-party API tokens.
-8. Other people's data stays out of dev and previews.
-9. Never commit secrets, `.env` or build output. No deployment's domain, Neon project id or key in the repo: code, docs and this file name variables (`APP_URL`, `EMAIL_FROM`, `NEON_PROJECT_ID`), never a value. `.env.example` is committed and stays in sync; `.env` never is.
+3. Mutations require JSON and same-origin.
+4. Local tooling refuses the production database unless explicitly opted in.
+5. Connected-account tokens are encrypted at rest (AES-256-GCM).
+6. Other people's data stays out of dev and previews.
+7. Never commit secrets, `.env` or build output. No deployment's domain, Neon project id or key in the repo: code, docs and this file name variables (`APP_URL`, `NEON_PROJECT_ID`), never a value. `.env.example` is committed and stays in sync; `.env` never is.
 
 ## Non-negotiable
 

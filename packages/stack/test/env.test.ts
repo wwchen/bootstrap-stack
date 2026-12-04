@@ -1,25 +1,38 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import { z } from "zod";
-import {
-  ConfigError,
-  defineEnv,
-  stackEnv,
-  stackEnvSchema,
-  stackGroups,
-  stackProductionRequired,
-} from "../src/env/index.ts";
+import { connectionsEnv } from "../src/connections/env.ts";
+import { dbEnv } from "../src/db/env.ts";
+import { ConfigError, coreEnv, defineEnv, type EnvSource } from "../src/env/index.ts";
 
 const DEV_DATABASE_URL = "postgres://dev:dev@localhost:5432/dev";
+const PLACEHOLDER_DATABASE_URL = "postgres://unused:unused@127.0.0.1:1/unused";
+
+/** Stands in for a package's fragment: a secret with a development default, two production-only mail settings and an all-or-none pair. */
+const packageEnv = {
+  name: "packageEnv",
+  schema: {
+    SIGNING_SECRET: z.string().min(32).default("dev-only-signing-secret-change-me"),
+    MAIL_KEY: z.string().optional(),
+    MAIL_FROM: z.string().default("App <no-reply@example.invalid>"),
+    PAIR_ID: z.string().optional(),
+    PAIR_SECRET: z.string().optional(),
+  },
+  productionRequired: ["SIGNING_SECRET", "MAIL_KEY", "MAIL_FROM"],
+  groups: { pair: ["PAIR_ID", "PAIR_SECRET"] },
+} as const;
+
+const fragments = [coreEnv, dbEnv, connectionsEnv, packageEnv] as const;
+const appEnv = (source: EnvSource) => defineEnv({ fragments }, source);
 
 const validProd = {
   APP_URL: "https://app.example.invalid",
   DATABASE_URL: "postgres://prod:prod@db.example.invalid/app",
-  BETTER_AUTH_SECRET: "gate-only-better-auth-secret-not-real-00",
-  RESEND_API_KEY: "re_gate_only_not_a_real_key",
-  EMAIL_FROM: "App <signin@example.invalid>",
+  SIGNING_SECRET: "gate-only-signing-secret-not-real-0000",
+  MAIL_KEY: "re_gate_only_not_a_real_key",
+  MAIL_FROM: "App <signin@example.invalid>",
 } as const;
 
 function configError(run: () => unknown): ConfigError {
@@ -34,167 +47,175 @@ function configError(run: () => unknown): ConfigError {
 
 const variablesOf = (error: ConfigError) => error.problems.map((p) => p.variable);
 
-describe("stackEnv", () => {
+describe("the core's fragments", () => {
+  it("coreEnv holds the variables every app shares, and requires APP_URL in production", () => {
+    expect(Object.keys(coreEnv.schema).sort()).toEqual([
+      "APP_URL",
+      "CRON_SECRET",
+      "HEALTH_TOKEN",
+      "LOG_LEVEL",
+      "NODE_ENV",
+      "TRUSTED_PROXY_HOPS",
+    ]);
+    expect([...coreEnv.productionRequired]).toEqual(["APP_URL"]);
+  });
+
+  it("dbEnv holds the database variables, with a build placeholder for DATABASE_URL", () => {
+    expect(Object.keys(dbEnv.schema).sort()).toEqual([
+      "DATABASE_URL",
+      "DATABASE_URL_UNPOOLED",
+      "PRODUCTION_DATABASE_HOST",
+    ]);
+    expect([...dbEnv.productionRequired]).toEqual(["DATABASE_URL"]);
+    expect(dbEnv.buildPlaceholders).toEqual({ DATABASE_URL: PLACEHOLDER_DATABASE_URL });
+  });
+
+  it("connectionsEnv holds TOKEN_ENCRYPTION_KEY", () => {
+    expect(Object.keys(connectionsEnv.schema)).toEqual(["TOKEN_ENCRYPTION_KEY"]);
+  });
+});
+
+describe("defineEnv over fragments", () => {
   it("applies the documented defaults outside production", () => {
-    const env = stackEnv({ DATABASE_URL: DEV_DATABASE_URL });
+    const env = appEnv({ DATABASE_URL: DEV_DATABASE_URL });
 
     expect(env.NODE_ENV).toBe("development");
     expect(env.APP_URL).toBe("http://localhost:3000");
-    expect(env.MAGIC_LINK_SINK_PATH).toBe(".magic-links.log");
+    expect(env.LOG_LEVEL).toBe("info");
     expect(env.TRUSTED_PROXY_HOPS).toBe(0);
-    expect(env.RESEND_API_KEY).toBeUndefined();
-    expect(env.GOOGLE_CLIENT_ID).toBeUndefined();
+    expect(env.MAIL_FROM).toBe("App <no-reply@example.invalid>");
+    expect(env.MAIL_KEY).toBeUndefined();
+    expect(env.PAIR_ID).toBeUndefined();
   });
 
   it("accepts a 32-byte base64 TOKEN_ENCRYPTION_KEY and names any other", () => {
     const key = Buffer.alloc(32, 1).toString("base64");
     expect(
-      stackEnv({ DATABASE_URL: DEV_DATABASE_URL, TOKEN_ENCRYPTION_KEY: key }).TOKEN_ENCRYPTION_KEY,
+      appEnv({ DATABASE_URL: DEV_DATABASE_URL, TOKEN_ENCRYPTION_KEY: key }).TOKEN_ENCRYPTION_KEY,
     ).toBe(key);
-    expect(stackEnv({ DATABASE_URL: DEV_DATABASE_URL }).TOKEN_ENCRYPTION_KEY).toBeUndefined();
+    expect(appEnv({ DATABASE_URL: DEV_DATABASE_URL }).TOKEN_ENCRYPTION_KEY).toBeUndefined();
     const short = Buffer.alloc(16, 1).toString("base64");
     expect(
       variablesOf(
-        configError(() =>
-          stackEnv({ DATABASE_URL: DEV_DATABASE_URL, TOKEN_ENCRYPTION_KEY: short }),
-        ),
+        configError(() => appEnv({ DATABASE_URL: DEV_DATABASE_URL, TOKEN_ENCRYPTION_KEY: short })),
       ),
     ).toEqual(["TOKEN_ENCRYPTION_KEY"]);
   });
 
   it("names DATABASE_URL when it is absent", () => {
-    expect(variablesOf(configError(() => stackEnv({})))).toEqual(["DATABASE_URL"]);
+    expect(variablesOf(configError(() => appEnv({})))).toEqual(["DATABASE_URL"]);
   });
 
   it("accepts a complete production environment", () => {
-    const env = stackEnv({ NODE_ENV: "production", ...validProd });
+    const env = appEnv({ NODE_ENV: "production", ...validProd });
     expect(env.NODE_ENV).toBe("production");
-    expect(env.RESEND_API_KEY).toBe(validProd.RESEND_API_KEY);
+    expect(env.MAIL_KEY).toBe(validProd.MAIL_KEY);
   });
 
   it("blank production secret is reported, not defaulted", () => {
     const error = configError(() =>
-      stackEnv({ NODE_ENV: "production", ...validProd, RESEND_API_KEY: "   " }),
+      appEnv({ NODE_ENV: "production", ...validProd, MAIL_KEY: "   " }),
     );
-    expect(variablesOf(error)).toContain("RESEND_API_KEY");
+    expect(variablesOf(error)).toContain("MAIL_KEY");
   });
 
   it("a development default never satisfies a production requirement", () => {
-    for (const name of ["APP_URL", "BETTER_AUTH_SECRET", "EMAIL_FROM"] as const) {
-      const source: Record<string, string | undefined> = {
-        NODE_ENV: "production",
-        ...validProd,
-        [name]: undefined,
-      };
-      expect(variablesOf(configError(() => stackEnv(source))), name).toEqual([name]);
+    for (const name of ["APP_URL", "SIGNING_SECRET", "MAIL_FROM"] as const) {
+      const source: EnvSource = { NODE_ENV: "production", ...validProd, [name]: undefined };
+      expect(variablesOf(configError(() => appEnv(source))), name).toEqual([name]);
     }
   });
 
   it("lists every bad variable at once", () => {
     const error = configError(() =>
-      stackEnv({
-        NODE_ENV: "production",
-        ...validProd,
-        RESEND_API_KEY: undefined,
-        EMAIL_FROM: undefined,
-      }),
+      appEnv({ NODE_ENV: "production", ...validProd, MAIL_KEY: undefined, MAIL_FROM: undefined }),
     );
     expect(error.problems).toHaveLength(2);
-    expect(variablesOf(error).sort()).toEqual(["EMAIL_FROM", "RESEND_API_KEY"]);
-    expect(error.message).toContain("RESEND_API_KEY");
-    expect(error.message).toContain("EMAIL_FROM");
+    expect(variablesOf(error).sort()).toEqual(["MAIL_FROM", "MAIL_KEY"]);
+    expect(error.message).toContain("MAIL_KEY");
+    expect(error.message).toContain("MAIL_FROM");
   });
 
   it("never puts a variable's value in the message", () => {
     const secret = "leak-me-123";
     const error = configError(() =>
-      stackEnv({
+      appEnv({
         DATABASE_URL: DEV_DATABASE_URL,
         NODE_ENV: secret,
-        BETTER_AUTH_SECRET: secret,
+        SIGNING_SECRET: secret,
         TRUSTED_PROXY_HOPS: secret,
-        GOOGLE_CLIENT_ID: secret,
+        PAIR_ID: secret,
       }),
     );
     expect(variablesOf(error).sort()).toEqual([
-      "BETTER_AUTH_SECRET",
-      "GOOGLE_CLIENT_SECRET",
       "NODE_ENV",
+      "PAIR_SECRET",
+      "SIGNING_SECRET",
       "TRUSTED_PROXY_HOPS",
     ]);
     expect(error.message).not.toContain(secret);
     expect(JSON.stringify(error.problems)).not.toContain(secret);
   });
 
-  it("google group is all-or-none", () => {
-    const onlyId = configError(() =>
-      stackEnv({ DATABASE_URL: DEV_DATABASE_URL, GOOGLE_CLIENT_ID: "id" }),
-    );
-    expect(variablesOf(onlyId)).toEqual(["GOOGLE_CLIENT_SECRET"]);
-    expect(onlyId.message).toContain("google");
+  it("a fragment's group is all-or-none", () => {
+    const onlyId = configError(() => appEnv({ DATABASE_URL: DEV_DATABASE_URL, PAIR_ID: "id" }));
+    expect(variablesOf(onlyId)).toEqual(["PAIR_SECRET"]);
+    expect(onlyId.message).toContain("group pair");
 
     const onlySecret = configError(() =>
-      stackEnv({ DATABASE_URL: DEV_DATABASE_URL, GOOGLE_CLIENT_SECRET: "s" }),
+      appEnv({ DATABASE_URL: DEV_DATABASE_URL, PAIR_SECRET: "s" }),
     );
-    expect(variablesOf(onlySecret)).toEqual(["GOOGLE_CLIENT_ID"]);
+    expect(variablesOf(onlySecret)).toEqual(["PAIR_ID"]);
 
     expect(
-      stackEnv({
-        DATABASE_URL: DEV_DATABASE_URL,
-        GOOGLE_CLIENT_ID: "id",
-        GOOGLE_CLIENT_SECRET: "s",
-      }).GOOGLE_CLIENT_ID,
+      appEnv({ DATABASE_URL: DEV_DATABASE_URL, PAIR_ID: "id", PAIR_SECRET: "s" }).PAIR_ID,
     ).toBe("id");
   });
 
   it("treats a blank group member as absent", () => {
     const error = configError(() =>
-      stackEnv({
-        DATABASE_URL: DEV_DATABASE_URL,
-        GOOGLE_CLIENT_ID: "id",
-        GOOGLE_CLIENT_SECRET: "",
-      }),
+      appEnv({ DATABASE_URL: DEV_DATABASE_URL, PAIR_ID: "id", PAIR_SECRET: "" }),
     );
-    expect(variablesOf(error)).toEqual(["GOOGLE_CLIENT_SECRET"]);
+    expect(variablesOf(error)).toEqual(["PAIR_SECRET"]);
   });
 
-  it("build phase skips validation and supplies a placeholder DATABASE_URL", () => {
-    const env = stackEnv({
+  it("build phase skips validation and supplies the placeholder DATABASE_URL", () => {
+    const env = appEnv({
       NODE_ENV: "production",
       NEXT_PHASE: "phase-production-build",
-      GOOGLE_CLIENT_ID: "half-a-group",
+      PAIR_ID: "half-a-group",
     });
     expect(env.NODE_ENV).toBe("production");
-    expect(env.DATABASE_URL).toBe("postgres://unused:unused@127.0.0.1:1/unused");
-    expect(env.RESEND_API_KEY).toBeUndefined();
+    expect(env.DATABASE_URL).toBe(PLACEHOLDER_DATABASE_URL);
+    expect(env.MAIL_KEY).toBeUndefined();
   });
 
   it("SKIP_ENV_VALIDATION=1 skips validation but still applies defaults", () => {
-    const env = stackEnv({ NODE_ENV: "development", SKIP_ENV_VALIDATION: "1" });
-    expect(env.DATABASE_URL).toBe("postgres://unused:unused@127.0.0.1:1/unused");
+    const env = appEnv({ NODE_ENV: "development", SKIP_ENV_VALIDATION: "1" });
+    expect(env.DATABASE_URL).toBe(PLACEHOLDER_DATABASE_URL);
     expect(env.APP_URL).toBe("http://localhost:3000");
-    expect(env.BETTER_AUTH_SECRET).toBe("dev-only-better-auth-secret-change-me");
+    expect(env.SIGNING_SECRET).toBe("dev-only-signing-secret-change-me");
   });
 
-  // A production server that inherited SKIP_ENV_VALIDATION would otherwise boot signing sessions with the public development BETTER_AUTH_SECRET.
+  // A production server that inherited SKIP_ENV_VALIDATION would otherwise boot signing sessions with a public development secret.
   it("ignores SKIP_ENV_VALIDATION=1 in production outside the build phase", () => {
-    const error = configError(() => stackEnv({ NODE_ENV: "production", SKIP_ENV_VALIDATION: "1" }));
+    const error = configError(() => appEnv({ NODE_ENV: "production", SKIP_ENV_VALIDATION: "1" }));
     expect(variablesOf(error)).toEqual(
-      expect.arrayContaining(["DATABASE_URL", "BETTER_AUTH_SECRET", "RESEND_API_KEY"]),
+      expect.arrayContaining(["DATABASE_URL", "SIGNING_SECRET", "MAIL_KEY"]),
     );
   });
 
   it("honours SKIP_ENV_VALIDATION=1 during a production build", () => {
-    const env = stackEnv({
+    const env = appEnv({
       NODE_ENV: "production",
       NEXT_PHASE: "phase-production-build",
       SKIP_ENV_VALIDATION: "1",
     });
-    expect(env.DATABASE_URL).toBe("postgres://unused:unused@127.0.0.1:1/unused");
+    expect(env.DATABASE_URL).toBe(PLACEHOLDER_DATABASE_URL);
   });
 
   it("keeps a real DATABASE_URL during a build", () => {
-    const env = stackEnv({ SKIP_ENV_VALIDATION: "1", DATABASE_URL: DEV_DATABASE_URL });
+    const env = appEnv({ SKIP_ENV_VALIDATION: "1", DATABASE_URL: DEV_DATABASE_URL });
     expect(env.DATABASE_URL).toBe(DEV_DATABASE_URL);
   });
 
@@ -202,12 +223,12 @@ describe("stackEnv", () => {
     const preview = { VERCEL_ENV: "preview", DATABASE_URL: DEV_DATABASE_URL };
 
     it("derives from VERCEL_URL", () => {
-      const env = stackEnv({ ...preview, VERCEL_URL: "x-y.vercel.app" });
+      const env = appEnv({ ...preview, VERCEL_URL: "x-y.vercel.app" });
       expect(env.APP_URL).toBe("https://x-y.vercel.app");
     });
 
     it("preview APP_URL prefers VERCEL_BRANCH_URL", () => {
-      const env = stackEnv({
+      const env = appEnv({
         ...preview,
         VERCEL_URL: "x-abc123-y.vercel.app",
         VERCEL_BRANCH_URL: "x-git-branch-y.vercel.app",
@@ -216,7 +237,7 @@ describe("stackEnv", () => {
     });
 
     it("an explicit APP_URL wins over the derived one", () => {
-      const env = stackEnv({
+      const env = appEnv({
         ...preview,
         APP_URL: "https://mine.example.invalid",
         VERCEL_URL: "x.vercel.app",
@@ -231,7 +252,7 @@ describe("stackEnv", () => {
         APP_URL: undefined,
         VERCEL_URL: "x.vercel.app",
       };
-      expect(stackEnv({ ...prod, VERCEL_ENV: "preview" }).APP_URL).toBe("https://x.vercel.app");
+      expect(appEnv({ ...prod, VERCEL_ENV: "preview" }).APP_URL).toBe("https://x.vercel.app");
     });
 
     it("derives production's APP_URL from the project's production domain", () => {
@@ -243,8 +264,8 @@ describe("stackEnv", () => {
         VERCEL_URL: "x-abc123-y.vercel.app",
         VERCEL_PROJECT_PRODUCTION_URL: "app.example.invalid",
       };
-      expect(stackEnv(prod).APP_URL).toBe("https://app.example.invalid");
-      expect(stackEnv({ ...prod, APP_URL: "https://mine.example.invalid" }).APP_URL).toBe(
+      expect(appEnv(prod).APP_URL).toBe("https://app.example.invalid");
+      expect(appEnv({ ...prod, APP_URL: "https://mine.example.invalid" }).APP_URL).toBe(
         "https://mine.example.invalid",
       );
     });
@@ -258,9 +279,9 @@ describe("stackEnv", () => {
         VERCEL_URL: "x-abc123-y.vercel.app",
         VERCEL_BRANCH_URL: "x-git-main-y.vercel.app",
       };
-      expect(variablesOf(configError(() => stackEnv(prod)))).toEqual(["APP_URL"]);
+      expect(variablesOf(configError(() => appEnv(prod)))).toEqual(["APP_URL"]);
       expect(
-        variablesOf(configError(() => stackEnv({ ...prod, VERCEL_PROJECT_PRODUCTION_URL: " " }))),
+        variablesOf(configError(() => appEnv({ ...prod, VERCEL_PROJECT_PRODUCTION_URL: " " }))),
       ).toEqual(["APP_URL"]);
     });
 
@@ -271,30 +292,102 @@ describe("stackEnv", () => {
         APP_URL: undefined,
         VERCEL_PROJECT_PRODUCTION_URL: "app.example.invalid",
       };
-      expect(variablesOf(configError(() => stackEnv(prod)))).toEqual(["APP_URL"]);
+      expect(variablesOf(configError(() => appEnv(prod)))).toEqual(["APP_URL"]);
     });
   });
 
   it("accepts TRUSTED_PROXY_HOPS=0 and rejects a negative count", () => {
     expect(
-      stackEnv({ DATABASE_URL: DEV_DATABASE_URL, TRUSTED_PROXY_HOPS: "0" }).TRUSTED_PROXY_HOPS,
+      appEnv({ DATABASE_URL: DEV_DATABASE_URL, TRUSTED_PROXY_HOPS: "0" }).TRUSTED_PROXY_HOPS,
     ).toBe(0);
     expect(
       variablesOf(
-        configError(() => stackEnv({ DATABASE_URL: DEV_DATABASE_URL, TRUSTED_PROXY_HOPS: "-1" })),
+        configError(() => appEnv({ DATABASE_URL: DEV_DATABASE_URL, TRUSTED_PROXY_HOPS: "-1" })),
       ),
     ).toEqual(["TRUSTED_PROXY_HOPS"]);
   });
 
-  it("exports the production-required list and groups for apps to spread", () => {
-    expect([...stackProductionRequired]).toEqual([
-      "APP_URL",
+  it("types the result as every fragment's variables plus the app's", () => {
+    const env = defineEnv(
+      { fragments: [coreEnv, dbEnv], schema: { MY_VAR: z.string() } },
+      { DATABASE_URL: DEV_DATABASE_URL, MY_VAR: "x" },
+    );
+    expectTypeOf(env.NODE_ENV).toEqualTypeOf<"development" | "test" | "production">();
+    expectTypeOf(env.DATABASE_URL_UNPOOLED).toEqualTypeOf<string | undefined>();
+    expectTypeOf(env.MY_VAR).toEqualTypeOf<string>();
+    expectTypeOf(env).not.toHaveProperty("TOKEN_ENCRYPTION_KEY");
+    expect(env.MY_VAR).toBe("x");
+  });
+
+  it("refuses a name two fragments define, naming both", () => {
+    expect(() =>
+      defineEnv(
+        { fragments: [coreEnv, { name: "otherEnv", schema: { APP_URL: z.string() } }] },
+        {},
+      ),
+    ).toThrow(/APP_URL is defined twice: by coreEnv and otherEnv/);
+  });
+
+  it("refuses a name a fragment and the app's schema both define", () => {
+    expect(() =>
+      defineEnv({ fragments: [coreEnv, dbEnv], schema: { APP_URL: z.string() } }, {}),
+    ).toThrow("APP_URL is defined twice: by coreEnv and the app's schema");
+  });
+
+  it("names a fragment from plain JavaScript that has no name by its position", () => {
+    const unnamed = { schema: { APP_URL: z.string() } } as unknown as typeof coreEnv;
+    expect(() => defineEnv({ fragments: [coreEnv, unnamed] }, {})).toThrow(
+      "APP_URL is defined twice: by coreEnv and fragment 2",
+    );
+  });
+
+  it("refuses a production requirement or a group member nothing defines", () => {
+    expect(() => defineEnv({ fragments: [coreEnv], productionRequired: ["MY_VAR"] }, {})).toThrow(
+      /MY_VAR is named by the app's productionRequired, but no fragment or the app's schema defines it/,
+    );
+    expect(() =>
+      defineEnv(
+        { fragments: [{ name: "abEnv", schema: { A: z.string() }, groups: { ab: ["A", "B"] } }] },
+        {},
+      ),
+    ).toThrow(/B is named by abEnv's group ab, but no fragment or the app's schema defines it/);
+  });
+
+  it("takes a fragment's build placeholder only in the build phase", () => {
+    const building = { NEXT_PHASE: "phase-production-build" };
+    expect(defineEnv({ fragments: [dbEnv] }, building).DATABASE_URL).toBe(PLACEHOLDER_DATABASE_URL);
+    expect(variablesOf(configError(() => defineEnv({ fragments: [dbEnv] }, {})))).toEqual([
       "DATABASE_URL",
-      "BETTER_AUTH_SECRET",
-      "RESEND_API_KEY",
-      "EMAIL_FROM",
     ]);
-    expect(stackGroups.google).toEqual(["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"]);
+
+    const apiEnv = {
+      name: "apiEnv",
+      schema: { API_URL: z.string() },
+      buildPlaceholders: { API_URL: "https://unused.invalid" },
+    };
+    expect(defineEnv({ fragments: [apiEnv] }, building).API_URL).toBe("https://unused.invalid");
+    expect(
+      defineEnv({ fragments: [apiEnv] }, { ...building, API_URL: "https://real" }).API_URL,
+    ).toBe("https://real");
+    expect(variablesOf(configError(() => defineEnv({ fragments: [apiEnv] }, {})))).toEqual([
+      "API_URL",
+    ]);
+  });
+
+  it("merges productionRequired and groups from every fragment", () => {
+    const error = configError(() =>
+      defineEnv({ fragments: [coreEnv, dbEnv] }, { NODE_ENV: "production" }),
+    );
+    expect(variablesOf(error).sort()).toEqual(["APP_URL", "DATABASE_URL"]);
+
+    const spec = {
+      fragments: [coreEnv, packageEnv],
+      schema: { OTHER_ID: z.string().optional(), OTHER_SECRET: z.string().optional() },
+      groups: { other: ["OTHER_ID", "OTHER_SECRET"] },
+    };
+    expect(
+      variablesOf(configError(() => defineEnv(spec, { PAIR_ID: "id", OTHER_ID: "id" }))).sort(),
+    ).toEqual(["OTHER_SECRET", "PAIR_SECRET"]);
   });
 });
 
@@ -347,21 +440,16 @@ describe("defineEnv", () => {
   it("a whitespace-only X_FILE does not satisfy a production requirement", () => {
     const path = fileWith("blank-secret", "  \n");
     const error = configError(() =>
-      stackEnv({
-        NODE_ENV: "production",
-        ...validProd,
-        RESEND_API_KEY: undefined,
-        RESEND_API_KEY_FILE: path,
-      }),
+      appEnv({ NODE_ENV: "production", ...validProd, MAIL_KEY: undefined, MAIL_KEY_FILE: path }),
     );
-    expect(variablesOf(error)).toEqual(["RESEND_API_KEY_FILE"]);
+    expect(variablesOf(error)).toEqual(["MAIL_KEY_FILE"]);
   });
 
-  it("an extended schema derives APP_URL on a preview", () => {
+  it("derives APP_URL on a preview when the app adds its own schema", () => {
     const spec = {
-      schema: { ...stackEnvSchema, MY_VAR: z.string() },
-      productionRequired: [...stackProductionRequired, "MY_VAR" as const],
-      groups: stackGroups,
+      fragments,
+      schema: { MY_VAR: z.string() },
+      productionRequired: ["MY_VAR"],
     };
     const env = defineEnv(spec, {
       NODE_ENV: "production",
@@ -387,11 +475,11 @@ describe("defineEnv", () => {
     expect(env.TOKEN).toBe("s3cret");
   });
 
-  it("lets an app extend the stack schema and required list", () => {
+  it("lets an app add its own schema and production requirements to the fragments", () => {
     const spec = {
-      schema: { ...stackEnvSchema, MY_VAR: z.string() },
-      productionRequired: [...stackProductionRequired, "MY_VAR" as const],
-      groups: stackGroups,
+      fragments,
+      schema: { MY_VAR: z.string() },
+      productionRequired: ["MY_VAR"],
     };
     const env = defineEnv(spec, { DATABASE_URL: DEV_DATABASE_URL, MY_VAR: "x" });
     expect(env.MY_VAR).toBe("x");

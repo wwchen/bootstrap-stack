@@ -4,8 +4,9 @@
 //
 // The branch tree: production -> `seed` (the app's migrations and seed rows, no production data) -> `dev/<user>` for each developer and one shared `preview`. Nothing local or preview is ever cut from production, so production's data never leaves it. Production is the project's default branch, whatever it is named (Neon calls a new project's `main`): `defaultBranch`.
 import { endpointOf } from "../db/index.ts";
+import { VERCEL_TARGET } from "../stack/contracts.ts";
+import { linkedProject, listEnvs } from "../vercel/index.ts";
 import { type Cli, CliError, type Env, importApp, loadAppEnv } from "./context.ts";
-import { readHosting } from "./doctor.ts";
 
 export const SEED = "seed";
 export const PREVIEW = "preview";
@@ -26,7 +27,7 @@ export function projectId(env: Env): string {
 }
 
 /**
- * Refuses a dev branch name that is not a dev branch: production (whatever this project calls its default branch, and the name `production` itself), the shared `seed` and `preview`, and `seed-next` (the seed being built, which may briefly hold production's data). One check for every command that uses your dev branch: with-neon, dev-setup and user:create.
+ * Refuses a dev branch name that is not a dev branch: production (whatever this project calls its default branch, and the name `production` itself), the shared `seed` and `preview`, and `seed-next` (the seed being built, which may briefly hold production's data). One check for every command that uses your dev branch: with-neon, dev-setup, and a package's command through `databaseEnv`.
  */
 export function assertDevBranchName(name: string, production: Branch): void {
   const yours = "set NEON_DEV_BRANCH to your own branch (default dev/<os user>)";
@@ -124,7 +125,7 @@ async function recreate(cli: Cli, name: string, parent: string) {
 }
 
 /** The migrations, run against whatever database `env` names, through the direct endpoint. */
-export async function migrate(cli: Cli, env: Env): Promise<number> {
+export async function migrate(cli: Pick<Cli, "exec">, env: Env): Promise<number> {
   return (await cli.exec("pnpm", ["exec", "drizzle-kit", "migrate"], { env, inherit: true })).code;
 }
 
@@ -161,7 +162,7 @@ export async function devBranchEnv(cli: Cli): Promise<Record<string, string>> {
 }
 
 /**
- * The shared `preview` branch's `branchEnv`, for `user:create --preview` and `user:role --preview`: previews hold only `db/seed.ts`'s fake users, so this is how a developer adds their own email to sign in on one. `--preview` names the database, so DATABASE_URL or ENV_FILE set as well is refused rather than overridden, as is a `preview` that is the default branch or answers with production's endpoint.
+ * The shared `preview` branch's `branchEnv`, for a package's command run with `--preview` (`databaseEnv({ preview: true })`): previews hold only `db/seed.ts`'s rows, so this is how a developer changes what one holds. `--preview` names the database, so DATABASE_URL or ENV_FILE set as well is refused rather than overridden, as is a `preview` that is the default branch or answers with production's endpoint.
  */
 export async function previewBranchEnv(cli: Cli): Promise<Record<string, string>> {
   if (cli.env.DATABASE_URL || cli.env.ENV_FILE) {
@@ -187,7 +188,7 @@ export async function previewBranchEnv(cli: Cli): Promise<Record<string, string>
 }
 
 /**
- * `stack dev-setup` — once per developer: makes your Neon dev branch from `seed` (never from production) if it does not exist yet (`dev/<os user>`, or NEON_DEV_BRANCH) and migrates it. Safe to re-run. Sign-in needs nothing on the branch: Better Auth runs in the app, with a development BETTER_AUTH_SECRET and magic links written to the sink file. There is no `.env` to write: `stack with-neon` reads the branch from the Neon CLI on every command.
+ * `stack dev-setup` — once per developer: makes your Neon dev branch from `seed` (never from production) if it does not exist yet (`dev/<os user>`, or NEON_DEV_BRANCH) and migrates it. Safe to re-run. There is no `.env` to write: `stack with-neon` reads the branch from the Neon CLI on every command.
  */
 export async function devSetup(cli: Cli): Promise<number> {
   const name = devBranchName(cli);
@@ -373,14 +374,14 @@ async function deleteOrWarn(cli: Cli, branch: Branch): Promise<void> {
 }
 
 /**
- * Refuses `--set-vercel` when a variable it would replace is one Vercel variable for Preview and another environment. Reads metadata only (`stack doctor`'s reader), never a value.
+ * Refuses `--set-vercel` when a variable it would replace is one Vercel variable for Preview and another environment. Reads metadata only, never a value.
  */
 async function refuseSharedPreviewVariables(cli: Cli): Promise<void> {
-  const { envs } = await readHosting(cli);
+  const { envs } = await listEnvs(cli, linkedProject(cli));
   for (const { name } of PREVIEW_VARIABLES) {
     for (const v of envs) {
-      if (v.key !== name || !v.target.includes("preview")) continue;
-      const others = v.target.filter((t) => t !== "preview");
+      if (v.key !== name || !v.target.includes(VERCEL_TARGET.preview)) continue;
+      const others = v.target.filter((t) => t !== VERCEL_TARGET.preview);
       if (others.length > 0) {
         throw new CliError(
           `${name} is one Vercel variable for Preview and ${others.join(", ")}; --set-vercel would change it there too. In Vercel, take Preview off it (Settings, Environment Variables), then run this again. Nothing was changed.`,
@@ -442,7 +443,16 @@ export async function resetPreview(cli: Cli, args: string[] = []): Promise<numbe
   for (const { name, value } of values) {
     const { code } = await cli.exec(
       "vercel",
-      ["env", "add", name, "--environment", "preview", "--sensitive", "--force", "--yes"],
+      [
+        "env",
+        "add",
+        name,
+        "--environment",
+        VERCEL_TARGET.preview,
+        "--sensitive",
+        "--force",
+        "--yes",
+      ],
       { input: value },
     );
     if (code !== 0) {

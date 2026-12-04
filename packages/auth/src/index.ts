@@ -1,7 +1,9 @@
+import type { Gate } from "@wwchen/stack";
+import { safeNext } from "@wwchen/stack/http";
 import { waitForLink } from "@wwchen/stack-notify";
 import { headers as requestHeaders } from "next/headers.js";
+import { sessionGate } from "./gate.ts";
 import { PASSWORD_ROUTES } from "./password-routes.ts";
-import { safeNext } from "./safe-next.ts";
 import type { AuthProvider, AuthResult, PasswordSetResult, Session } from "./types.ts";
 
 /**
@@ -24,9 +26,13 @@ export type StackAuth = {
    */
   requireSession(nextPath?: string): Promise<Session>;
   /**
-   * An admin's session, or the not-found page: a signed-in user who is not an admin gets the same 404 a missing page does, so admin pages do not announce themselves. Pages only — `notFound()` throws, so API routes check `session.user.role` and answer the envelope instead.
+   * An admin's session, or the not-found page: a signed-in user who is not an admin gets the same 404 a missing page does, so admin pages do not announce themselves. Pages only — `notFound()` throws, so API routes take `gate({ admin: true })` instead.
    */
   requireAdmin(): Promise<Session>;
+  /**
+   * The gate for `apiHandler({ gate: auth.gate(), label }, fn)`: no session is a 401; with `admin`, a user who is not an admin is a 404; otherwise the session is the handler's principal. Reads the session from the headers it is handed.
+   */
+  gate(opts?: { admin?: boolean }): Gate<Session>;
   /**
    * Sends a sign-in link. `{ ok: true }` for every address, known or not (the provider sends nothing to an address nobody added).
    */
@@ -93,6 +99,10 @@ export function createAuth(opts: CreateAuthOptions): StackAuth {
       const current = await requireSession();
       if (current.user.role !== "admin") return (await navigation()).notFound();
       return current;
+    },
+
+    gate(opts) {
+      return sessionGate(getSession, opts);
     },
 
     // The provider passes `next` through as given, so it is made safe here, before any provider sees it.
@@ -190,8 +200,6 @@ function routePath(req: Request): string {
     .replace(/(.)\/$/, "$1");
 }
 
-export { clientIp } from "./http/client-ip.ts";
-export { safeNext } from "./safe-next.ts";
 export type {
   AppUser,
   AuthErrorCode,

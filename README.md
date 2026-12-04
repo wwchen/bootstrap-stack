@@ -9,8 +9,10 @@ A shared stack for small apps: Next.js 16, Neon Postgres, Better Auth (magic lin
   | `@wwchen/stack` | env validation, the database client and migrations check, test databases (PGlite, or Postgres through `TEST_DATABASE_URL`), the Next.js integration, connected accounts, the lew-ds wiring, shared tool configs, and the `stack` CLI |
   | `@wwchen/stack-auth` | sessions and invite-only sign-in: `createAuth`, the Better Auth provider and its tables, the `proxy.ts` helpers |
   | `@wwchen/stack-notify` | sending mail: Resend in production, a sink file everywhere else |
+  | `@wwchen/stack-infra` | hosting on Vercel: `stack vercel-build` (each composed package's build steps, then `next build`) and `stack doctor` (a read-only audit of the Vercel project, with each composed package's checks) |
+  | `@wwchen/stack-upgrade` | moves an app onto a release: run with `pnpm dlx` by Copier's task on `copier update`, never installed in the app |
 
-  The old paths `@wwchen/stack/auth`, `/auth/better-auth`, `/auth/proxy` and `/mail` are gone; `stack migrate-suite` moves an app off them (`docs/upgrading.md`).
+  The old paths `@wwchen/stack/auth`, `/auth/better-auth`, `/auth/proxy` and `/mail` are gone; `@wwchen/stack-upgrade` moves an app off them (`docs/upgrading.md`).
 - **A Copier template** (`template/`, with `copier.yml` at the repository root): a new app, ready to deploy, with a Storybook (built in CI, and deployable as a second Vercel project), plus the CI, Renovate and `copier update` workflows that keep it current.
 
 `examples/basic` is the template rendered: never committed, rendered fresh by this repository's CI and by `pnpm example`, then built and tested, so the template cannot drift from a working app.
@@ -19,13 +21,14 @@ A shared stack for small apps: Next.js 16, Neon Postgres, Better Auth (magic lin
 
 1. **One way to do each thing.** The stack picks GitHub, Vercel, Next.js, Neon, Better Auth, Resend and LDS, and gives each concern one answer. Options are added only where an app genuinely differs (Google sign-in, a cron route).
 2. **The template is the reference app.** CI renders it into `examples/basic`, builds it and runs its tests; there is no second copy to drift.
-3. **Apps stay current by default.** One version covers the packages, template and shared CI. Each app gets one upgrade PR a week; an app that falls behind still upgrades in one step.
-4. **Safe by default, not by discipline.** Local tooling and preview builds refuse the production database; dev and preview data come from a fake `seed` branch; sign-in never creates a user; authorization is checked on every request.
-5. **Agents are first-class contributors.** The rules an agent needs live in the repository, in `CLAUDE.md` and `AGENTS.md` blocks the stack owns and `stack sync-blocks` keeps current. Agents open pull requests and get them green; the owner merges.
-6. **Reproducible.** Node, pnpm and every dependency the stack names are pinned exactly.
-7. **Opinions are written down where they can be checked.** Where a rule can be enforced by a tool, it is; the table below says which rules are only conventions.
+3. **Apps stay current by default.** One version covers the packages, template and shared CI. Each app gets one upgrade PR a week, and a release that changes the shape of the app's own code ships a codemod (`@wwchen/stack-upgrade`) that runs in that PR; an app that falls behind still upgrades in one step.
+4. **A small core; the rest composed.** `@wwchen/stack` is the one required package. An app lists the others it uses in `stack.config.ts`, and each brings its own commands, build steps, `stack doctor` checks, environment variables and agent rules; the core imports none of them.
+5. **Safe by default, not by discipline.** Local tooling and preview builds refuse the production database; dev and preview data come from a fake `seed` branch; sign-in never creates a user; authorization is checked on every request.
+6. **Agents are first-class contributors.** The rules an agent needs live in the repository, in `CLAUDE.md` and `AGENTS.md` blocks the stack's packages own and `stack sync-blocks` keeps current. Agents open pull requests and get them green; the owner merges.
+7. **Reproducible.** Node, pnpm and every dependency the stack names are pinned exactly.
+8. **Opinions are written down where they can be checked.** Where a rule can be enforced by a tool, it is; the table below says which rules are only conventions.
 
-Where it is going: a suite of `@wwchen/stack-*` packages, with a required core and Vercel infra and optional packages for the database, auth, email, frontend and connected accounts (`docs/superpowers/specs/2026-12-03-suite-roadmap.md`). Today it is three: the stack, auth and notify.
+Where it is going: a suite of `@wwchen/stack-*` packages, with a required core and Vercel infra and optional packages for the database, auth, email, frontend and connected accounts (`docs/superpowers/specs/2026-12-03-suite-roadmap.md`). Today it is five: the stack, auth, notify, infra and the upgrade.
 
 ## Design choices
 
@@ -39,7 +42,7 @@ Where it is going: a suite of `@wwchen/stack-*` packages, with a required core a
 | Frontend | LDS through the stack; Tailwind for layout only; container queries; theme from a cookie | One design system, correct on the first render, no hand-rolled controls |
 | Scheduled jobs | Vercel Cron behind `CRON_SECRET`; routes answer counts only | The secret can trigger jobs and nothing else |
 | Secrets and config | Variables named in `.env.example`, values only in Vercel and local `.env`; no deployment domain or project id in the repo | A public repository leaks nothing |
-| Upgrades | Copier for template files, npm for code, one weekly PR; Renovate for everything else | One reviewable change per release |
+| Upgrades | Copier for template files, npm for code, a codemod for the app's own code, one weekly PR; Renovate for everything else | One reviewable change per release |
 | Releases | release-please from conventional commits; npm trusted publishing with provenance | No long-lived npm token |
 
 ## Code hygiene
@@ -75,7 +78,7 @@ Copier asks for the app's name, whether to offer Google sign-in, and whether to 
 
 ## Keep an app current
 
-A release publishes the packages, tags `vX.Y.Z`, and moves the template and the shared CI workflow to that tag. Each app's weekly `copier-update` workflow then opens one PR with the whole upgrade: the packages and their peers, the workflow ref, `copier update` and `stack sync-blocks`. Renovate keeps the app's other dependencies. See `docs/upgrading.md`.
+A release publishes the packages, tags `vX.Y.Z`, and moves the template and the shared CI workflow to that tag. Each app's weekly `copier-update` workflow then opens one PR with the whole upgrade: the packages and their peers, the workflow ref, `copier update` (whose task runs the release's codemod, `@wwchen/stack-upgrade`) and `stack sync-blocks`. Renovate keeps the app's other dependencies. See `docs/upgrading.md`.
 
 ## Work on this repository
 
@@ -93,7 +96,7 @@ To move a pinned version (a dependency or peer of the stack: `next`, `react`, th
 
 | Path | What it is |
 |---|---|
-| `packages/stack`, `packages/auth`, `packages/notify` | `@wwchen/stack`, `@wwchen/stack-auth`, `@wwchen/stack-notify`, each built with `tsc` |
+| `packages/stack`, `packages/auth`, `packages/notify`, `packages/infra`, `packages/upgrade` | `@wwchen/stack`, `@wwchen/stack-auth`, `@wwchen/stack-notify`, `@wwchen/stack-infra`, `@wwchen/stack-upgrade`, each built with `tsc` |
 | `template/`, `copier.yml` | the Copier template |
 | `examples/basic` | the template rendered by `pnpm example` (git-ignored) |
 | `.github/workflows/app-ci.yml` | the CI apps call (`ci-passed` is the one required check) |
@@ -101,4 +104,4 @@ To move a pinned version (a dependency or peer of the stack: `next`, `react`, th
 
 ## Release
 
-One version covers the packages, template and workflow. Merge the release-please PR on `main`: it tags `vX.Y.Z` and the release workflow publishes notify, auth and the stack to npm, in that order, with provenance. A package's first publish is a step by hand; see the runbook.
+One version covers the packages, template and workflow. Merge the release-please PR on `main`: it tags `vX.Y.Z` and the release workflow publishes notify, the stack, auth, infra and the upgrade to npm, in that order (each after what it depends on), with provenance. A package's first publish is a step by hand; see the runbook.

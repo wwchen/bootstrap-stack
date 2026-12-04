@@ -1,13 +1,22 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { builtinPackage } from "../src/cli/builtin.ts";
+import { resolveDeps } from "../src/cli/context.ts";
 import { runCli } from "../src/cli/index.ts";
-import { syncBlocks } from "../src/cli/sync-blocks.ts";
+import { syncBlocks as sync } from "../src/cli/sync-blocks.ts";
+import type { StackPackage } from "../src/stack/contracts.ts";
+import { fakeCli } from "./helpers/fake-cli.ts";
 
 const MD = ["<!-- BEGIN:stack -->", "<!-- END:stack -->"] as const;
 const HASH = ["# BEGIN:stack", "# END:stack"] as const;
 const TARGETS = ["AGENTS.md", "CLAUDE.md", ".gitignore", ".env.example"] as const;
+
+/** The built-in package alone: an app with no `stack.config.ts`. */
+const CORE = [builtinPackage(resolveDeps(fakeCli().deps))];
+const syncBlocks = (cwd: string, opts?: { check?: boolean }) => sync(cwd, CORE, opts);
 
 let dir: string;
 const write = (name: string, text: string) => writeFileSync(join(dir, name), text);
@@ -142,6 +151,196 @@ describe("syncBlocks", () => {
   });
 });
 
+type Target = NonNullable<StackPackage["blocks"]>[number]["file"];
+const SOURCE: Record<Target, string> = {
+  "AGENTS.md": "AGENTS.md",
+  "CLAUDE.md": "CLAUDE.md",
+  ".gitignore": "gitignore",
+  ".env.example": "env.example",
+};
+
+/** A package named `name` whose blocks hold `texts`, written as block files under `dir`. */
+function blockPackage(name: string, texts: Partial<Record<Target, string>>): StackPackage {
+  const root = join(dir, "packages", name);
+  mkdirSync(root, { recursive: true });
+  return {
+    name,
+    blocks: Object.entries(texts).map(([file, text]) => {
+      const path = join(root, SOURCE[file as Target]);
+      writeFileSync(path, text);
+      return { file: file as Target, source: pathToFileURL(path) };
+    }),
+  };
+}
+
+/** Each marker line's name, in file order. */
+const markers = (text: string) =>
+  [...text.matchAll(/^(?:<!--|#) (BEGIN|END):(\S+)(?: -->)?$/gm)].map((m) => `${m[1]}:${m[2]}`);
+
+describe("syncBlocks with composed packages", () => {
+  const one = () =>
+    blockPackage("@test/one", { "CLAUDE.md": "one rules\n", ".env.example": "ONE=\n" });
+  const two = () =>
+    blockPackage("@test/two", { "CLAUDE.md": "two rules\n", ".gitignore": "two.log\n" });
+
+  test("writes each package's block under its own markers, in config order", async () => {
+    await sync(dir, [...CORE, one(), two()]);
+    expect(markers(read("CLAUDE.md"))).toEqual([
+      "BEGIN:stack",
+      "END:stack",
+      "BEGIN:@test/one",
+      "END:@test/one",
+      "BEGIN:@test/two",
+      "END:@test/two",
+    ]);
+    expect(read("CLAUDE.md")).toContain(
+      "<!-- BEGIN:@test/one -->\none rules\n<!-- END:@test/one -->\n",
+    );
+    expect(markers(read(".env.example"))).toEqual([
+      "BEGIN:stack",
+      "END:stack",
+      "BEGIN:@test/one",
+      "END:@test/one",
+    ]);
+    expect(read(".env.example")).toContain("# BEGIN:@test/one\nONE=\n# END:@test/one\n");
+    expect(markers(read(".gitignore"))).toEqual([
+      "BEGIN:stack",
+      "END:stack",
+      "BEGIN:@test/two",
+      "END:@test/two",
+    ]);
+    expect(markers(read("AGENTS.md"))).toEqual(["BEGIN:stack", "END:stack"]);
+    expect((await sync(dir, [...CORE, one(), two()])).changed).toEqual([]);
+  });
+
+  test("appends a new block after the last block, ahead of the app's text below it", async () => {
+    write("CLAUDE.md", "# App\n\n<!-- BEGIN:stack -->\n<!-- END:stack -->\n\nmine below\n");
+    await sync(dir, [...CORE, one()]);
+    const out = read("CLAUDE.md");
+    expect(out.startsWith("# App\n\n<!-- BEGIN:stack -->\n")).toBe(true);
+    expect(
+      out.endsWith(
+        "<!-- END:stack -->\n\n<!-- BEGIN:@test/one -->\none rules\n<!-- END:@test/one -->\n\nmine below\n",
+      ),
+    ).toBe(true);
+  });
+
+  test("removes a block for a package the app no longer composes", async () => {
+    write("CLAUDE.md", "# App\n");
+    const fresh = mkdtempSync(join(tmpdir(), "sync-blocks-fresh-"));
+    try {
+      writeFileSync(join(fresh, "CLAUDE.md"), "# App\n");
+      await sync(fresh, [...CORE, two()]);
+
+      await sync(dir, [...CORE, one(), two()]);
+      const { changed } = await sync(dir, [...CORE, two()]);
+      expect(changed.sort()).toEqual([".env.example", "CLAUDE.md"]);
+      expect(read("CLAUDE.md")).not.toContain("BEGIN:@test/one");
+      expect(read(".env.example")).not.toContain("@test/one");
+      // Exactly what syncing without it from the start writes: no blank line is left behind.
+      expect(read("CLAUDE.md")).toBe(readFileSync(join(fresh, "CLAUDE.md"), "utf8"));
+      expect(read(".env.example")).toBe(readFileSync(join(fresh, ".env.example"), "utf8"));
+    } finally {
+      rmSync(fresh, { recursive: true, force: true });
+    }
+  });
+
+  test("--check fails on a missing, stale or orphaned package block", async () => {
+    await sync(dir, [...CORE, one()]);
+    const before = snapshot();
+    const missing = await sync(dir, [...CORE, one(), two()], { check: true });
+    const orphaned = await sync(dir, CORE, { check: true });
+    const stale = await sync(
+      dir,
+      [
+        ...CORE,
+        blockPackage("@test/one", {
+          "CLAUDE.md": "one rules, revised\n",
+          ".env.example": "ONE=\n",
+        }),
+      ],
+      { check: true },
+    );
+    expect(missing.changed.sort()).toEqual([".gitignore", "CLAUDE.md"]);
+    expect(orphaned.changed.sort()).toEqual([".env.example", "CLAUDE.md"]);
+    expect(stale.changed).toEqual(["CLAUDE.md"]);
+    expect(snapshot()).toEqual(before);
+  });
+
+  test("leaves an app's own text between blocks untouched", async () => {
+    const mine = "\nmine, between the blocks ✓\n\n";
+    write(
+      "CLAUDE.md",
+      `# App\n<!-- BEGIN:stack -->\nold\n<!-- END:stack -->\n${mine}<!-- BEGIN:@test/one -->\nold\n<!-- END:@test/one -->\nafter\n`,
+    );
+    await sync(dir, [...CORE, one()]);
+    const out = read("CLAUDE.md");
+    expect(out).toContain(`<!-- END:stack -->\n${mine}<!-- BEGIN:@test/one -->\none rules\n`);
+    expect(out.endsWith("<!-- END:@test/one -->\nafter\n")).toBe(true);
+
+    await sync(dir, CORE);
+    expect(read("CLAUDE.md")).toContain(`<!-- END:stack -->\n${mine.trimEnd()}\nafter\n`);
+  });
+
+  test("never touches another tool's marked block, composed or not", async () => {
+    const next = "<!-- BEGIN:nextjs-agent-rules -->\nNext's own\n<!-- END:nextjs-agent-rules -->\n";
+    write("AGENTS.md", `<!-- BEGIN:stack -->\n<!-- END:stack -->\n\n${next}`);
+    await sync(dir, [...CORE, blockPackage("@test/three", { "AGENTS.md": "three\n" })]);
+    expect(read("AGENTS.md").endsWith(`<!-- END:@test/three -->\n\n${next}`)).toBe(true);
+    await sync(dir, CORE);
+    expect(read("AGENTS.md").endsWith(`<!-- END:stack -->\n\n${next}`)).toBe(true);
+  });
+
+  test("refuses a package that writes blocks under an unscoped name, and changes nothing", async () => {
+    const before = snapshot();
+    await expect(
+      sync(dir, [...CORE, blockPackage("plain", { "CLAUDE.md": "x\n" })]),
+    ).rejects.toThrow(/plain/);
+    expect(snapshot()).toEqual(before);
+  });
+
+  test("refuses a package block source that does not exist, naming the package", async () => {
+    const pkg: StackPackage = {
+      name: "@test/gone",
+      blocks: [{ file: "CLAUDE.md", source: pathToFileURL(join(dir, "nowhere.md")) }],
+    };
+    await expect(sync(dir, [...CORE, pkg])).rejects.toThrow(/@test\/gone/);
+  });
+
+  test.each([
+    [
+      "two BEGIN markers for one package",
+      `${MD[0]}\n${MD[1]}\n<!-- BEGIN:@test/one -->\n<!-- END:@test/one -->\n<!-- BEGIN:@test/one -->\n<!-- END:@test/one -->\n`,
+    ],
+    ["an orphan without its END", `${MD[0]}\n${MD[1]}\n<!-- BEGIN:@test/old -->\nold\n`],
+    [
+      "overlapping blocks",
+      `<!-- BEGIN:stack -->\n<!-- BEGIN:@test/one -->\n<!-- END:stack -->\n<!-- END:@test/one -->\n`,
+    ],
+    [
+      "an indented package marker",
+      `${MD[0]}\n${MD[1]}\n  <!-- BEGIN:@test/one -->\n<!-- END:@test/one -->\n`,
+    ],
+  ])("malformed package markers (%s) refuse and change nothing", async (_n, text) => {
+    write("CLAUDE.md", text);
+    const before = snapshot();
+    await expect(sync(dir, [...CORE, one()])).rejects.toThrow(/CLAUDE\.md/);
+    expect(snapshot()).toEqual(before);
+  });
+});
+
+describe("the core's blocks", () => {
+  test("name no sign-in or mail variable", async () => {
+    await syncBlocks(dir);
+    for (const t of TARGETS) {
+      expect(read(t), t).not.toMatch(
+        /BETTER_AUTH_SECRET|GOOGLE_CLIENT_|RESEND_API_KEY|EMAIL_FROM|MAGIC_LINK_SINK_PATH/,
+      );
+      expect(read(t), t).not.toMatch(/Better Auth|Resend|magic link|user:create|user:role/i);
+    }
+  });
+});
+
 describe("stack sync-blocks", () => {
   const run = async (args: string[]) => {
     const out: string[] = [];
@@ -166,6 +365,47 @@ describe("stack sync-blocks", () => {
     expect(r.code).toBe(1);
     expect(r.err.join("\n")).toContain("AGENTS.md");
     expect(tryRead("AGENTS.md")).toBeNull();
+  });
+
+  test("writes the blocks of the packages stack.config.ts composes", async () => {
+    const t = fakeCli();
+    t.deps.cwd = dir;
+    const composed = blockPackage("@test/one", { "CLAUDE.md": "one rules\n" });
+    writeFileSync(join(dir, "stack.config.ts"), "");
+    t.deps.importModule = async () => ({ default: { packages: [composed] } });
+    expect(await runCli(["sync-blocks"], t.deps)).toBe(0);
+    expect(markers(read("CLAUDE.md"))).toEqual([
+      "BEGIN:stack",
+      "END:stack",
+      "BEGIN:@test/one",
+      "END:@test/one",
+    ]);
+    expect(await runCli(["sync-blocks", "--check"], t.deps)).toBe(0);
+  });
+
+  test("says each block it removes, with the package and the file", async () => {
+    const t = fakeCli();
+    t.deps.cwd = dir;
+    const composed = blockPackage("@test/one", {
+      "CLAUDE.md": "one rules\n",
+      ".gitignore": "one.log\n",
+    });
+    writeFileSync(join(dir, "stack.config.ts"), "");
+    let packages: StackPackage[] = [composed];
+    t.deps.importModule = async () => ({ default: { packages } });
+    expect(await runCli(["sync-blocks"], t.deps)).toBe(0);
+    expect(t.out.filter((line) => line.startsWith("removed"))).toEqual([]);
+
+    packages = [];
+    t.out.length = 0;
+    expect(await runCli(["sync-blocks"], t.deps)).toBe(0);
+    expect(t.out).toEqual([
+      "removed @test/one's block from CLAUDE.md",
+      "removed @test/one's block from .gitignore",
+      "updated CLAUDE.md",
+      "updated .gitignore",
+    ]);
+    expect(read("CLAUDE.md")).not.toContain("@test/one");
   });
 
   test("malformed markers exit 1 with the file name", async () => {

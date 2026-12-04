@@ -1,3 +1,5 @@
+import { NODE_ENVS } from "../stack/contracts.ts";
+
 /** True only when `connectionString` parses and its host is this machine. Unparseable is not local. */
 export function isLoopbackUrl(connectionString: string | undefined): boolean {
   if (!connectionString) return false;
@@ -52,7 +54,7 @@ export function assertDevDatabase(
   connectionString: string | undefined,
   { nodeEnv, allowRemote, envFile, productionHost }: DatabaseTargetOptions,
 ): void {
-  if (nodeEnv === "production") return;
+  if (nodeEnv === NODE_ENVS.production) return;
   if (isLoopbackUrl(connectionString)) return;
   if (allowRemote === "1") return;
   if ((envFile ?? "").trim() !== "") return;

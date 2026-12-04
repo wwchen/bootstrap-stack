@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -21,9 +21,16 @@ function packedPaths(packageDir: string): string[] {
 // Each published package carries the same guarantees.
 const packages = [
   { dir: "packages/stack", extra: ["configs/", "blocks/"], bin: true },
-  { dir: "packages/notify", extra: [], bin: false },
-  { dir: "packages/auth", extra: [], bin: false },
+  { dir: "packages/notify", extra: ["blocks/"], bin: false },
+  { dir: "packages/auth", extra: ["blocks/"], bin: false },
+  { dir: "packages/infra", extra: ["blocks/"], bin: false },
+  { dir: "packages/upgrade", extra: [], bin: true },
 ];
+
+it("checks the tarball of every package under packages/", () => {
+  const dirs = readdirSync(`${repoRoot}/packages`).map((name) => `packages/${name}`);
+  expect(packages.map((p) => p.dir).sort()).toEqual(dirs.sort());
+});
 
 describe.each(packages)("published tarball: $dir", ({ dir, extra, bin }) => {
   const packageDir = `${repoRoot}/${dir}`;
@@ -38,6 +45,7 @@ describe.each(packages)("published tarball: $dir", ({ dir, extra, bin }) => {
     expect(paths).toContain("README.md");
     expect(paths).toContain("package.json");
     if (bin) {
+      expect(Object.values(pkg.bin ?? {}).length).toBeGreaterThan(0);
       for (const entry of Object.values(pkg.bin ?? {})) {
         expect(paths).toContain(entry.replace(/^\.\//, ""));
       }

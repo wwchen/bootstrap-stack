@@ -1,0 +1,18 @@
+// The app's files and directories the upgrade reads or writes by name, each written once.
+
+export const PACKAGE_JSON = "package.json";
+export const WORKSPACE = "pnpm-workspace.yaml";
+export const STACK_CONFIG = "stack.config.ts";
+export const VITEST_CONFIG = "vitest.config.ts";
+/** The app's auth object, which `stack.config.ts`'s `authCommands` loads. */
+export const AUTH_FILE = "src/lib/auth.ts";
+export const NODE_MODULES = "node_modules";
+
+/** The files the stack's marked blocks go in, as Copier renders them. */
+export const BLOCK_FILES = {
+  agents: "AGENTS.md",
+  claude: "CLAUDE.md",
+  gitignore: ".gitignore",
+  envExample: ".env.example",
+} as const;
+export type BlockFile = (typeof BLOCK_FILES)[keyof typeof BLOCK_FILES];

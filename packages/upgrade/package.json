@@ -1,0 +1,33 @@
+{
+  "name": "@wwchen/stack-upgrade",
+  "version": "0.9.1",
+  "description": "Moves an app on @wwchen/stack onto a release: run as `pnpm dlx @wwchen/stack-upgrade@<version>` in the app, never installed in it.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wwchen/bootstrap-stack.git",
+    "directory": "packages/upgrade"
+  },
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "files": [
+    "dist"
+  ],
+  "bin": {
+    "stack-upgrade": "dist/index.js"
+  },
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "typescript": "~6.0.3"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "vitest": "5.0.5"
+  }
+}

@@ -45,16 +45,14 @@ describe("shared configs", () => {
 });
 
 describe("stackVitestConfig", () => {
-  it("runs setup files, forks and a fixed test-only secret", () => {
+  it("runs setup files and forks, and sets only TZ", () => {
     const { test } = stackVitestConfig();
     expect(test?.setupFiles).toContain("@wwchen/stack/db/testing/isolate");
     expect(test?.environment).toBe("node");
     expect(test?.pool).toBe("forks");
     expect(test?.testTimeout).toBe(60000);
     expect(test?.hookTimeout).toBe(60000);
-    expect(test?.env?.TZ).toBe("UTC");
-    expect(test?.env?.BETTER_AUTH_SECRET).toContain("test-only");
-    expect(String(test?.env?.BETTER_AUTH_SECRET).length).toBeGreaterThanOrEqual(32);
+    expect(test?.env).toEqual({ TZ: "UTC" });
   });
 
   it("merges overrides instead of replacing setupFiles, env and include", () => {
@@ -69,11 +67,7 @@ describe("stackVitestConfig", () => {
       },
     });
     expect(test?.setupFiles).toEqual(["@wwchen/stack/db/testing/isolate", "tests/setup.ts"]);
-    expect(test?.env).toMatchObject({
-      EXTRA: "1",
-      TZ: "Europe/Paris",
-      BETTER_AUTH_SECRET: base?.env?.BETTER_AUTH_SECRET,
-    });
+    expect(test?.env).toEqual({ EXTRA: "1", TZ: "Europe/Paris" });
     expect(test?.include).toEqual([...(base?.include ?? []), "custom/**/*.test.ts"]);
     expect(test?.testTimeout).toBe(5000);
     expect(resolve?.alias).toMatchObject({ "~": "/app/src" });

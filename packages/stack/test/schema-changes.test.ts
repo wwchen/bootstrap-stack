@@ -2,13 +2,12 @@ import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { authTables } from "@wwchen/stack-auth/better-auth";
 import { pgSchema, pgTable, text } from "drizzle-orm/pg-core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runCli } from "../src/cli/index.ts";
 import { contractStatements, pendingStatements } from "../src/db/schema-changes.ts";
 import * as schema from "./fixtures/schema.ts";
-import { fakeCli } from "./helpers/fake-cli.ts";
+import { fakeCli, NO_CONFIG_NOTE } from "./helpers/fake-cli.ts";
 
 const fixtureMigrations = fileURLToPath(new URL("./fixtures/drizzle", import.meta.url));
 const templateMigrations = fileURLToPath(new URL("../../../template/drizzle", import.meta.url));
@@ -196,11 +195,6 @@ describe("the template's migration history", () => {
       newest === undefined ? undefined : TEMPLATE_CONTRACTIONS[newest]?.requiresDeployed;
     expect(stackPackage.stack?.requiresDeployed).toBe(required);
   });
-
-  // A new app's `drizzle/` is the template's, so `stack db:check` passes on it from the start.
-  it("has a migration for every auth table", async () => {
-    expect(await pendingStatements(authTables(), templateMigrations)).toEqual([]);
-  });
 });
 
 /** A fake app: the CLI imports `schemaModule` as its `src/db/schema.ts`, and its `drizzle/` is the fixture migrations. */
@@ -216,11 +210,11 @@ function app(schemaModule: Record<string, unknown>) {
 }
 
 describe("stack db:check", () => {
-  it("exits 0 and prints nothing when the migrations match the schema", async () => {
+  it("exits 0 and prints nothing of its own when the migrations match the schema", async () => {
     const t = app(schema);
     expect(await runCli(["db:check"], t.deps)).toBe(0);
     expect(t.imported).toEqual([`file://${t.deps.cwd}/src/db/schema.ts`]);
-    expect([...t.out, ...t.err]).toEqual([]);
+    expect([...t.out, ...t.err]).toEqual([NO_CONFIG_NOTE]);
   });
 
   it("exits 1 and prints each pending statement", async () => {
@@ -307,11 +301,11 @@ describe("stack db:upgrade", () => {
     ]);
   });
 
-  it("runs nothing and prints nothing when the migrations match the schema", async () => {
+  it("runs nothing and prints nothing of its own when the migrations match the schema", async () => {
     const t = app(schema);
     expect(await runCli(["db:upgrade"], t.deps)).toBe(0);
     expect(t.calls).toEqual([]);
-    expect([...t.out, ...t.err]).toEqual([]);
+    expect([...t.out, ...t.err]).toEqual([NO_CONFIG_NOTE]);
   });
 
   it("fails when drizzle-kit generate fails", async () => {
