@@ -52,6 +52,10 @@ const changed = (before: Record<string, string>, after: Record<string, string>) 
     .filter((path) => before[path] !== after[path])
     .sort();
 
+/** An expected file's text. The upgrade adds packages at the stack's version, which each release bumps, so an expected file names it `<stack version>`. */
+const expectedText = (dir: string, path: string) =>
+  read(dir, path).replaceAll("<stack version>", stackVersion);
+
 /** A block file's own text: every marked block taken out, and runs of blank lines made one. */
 const outsideBlocks = (text: string) =>
   text
@@ -78,7 +82,7 @@ describe("this release's edits", () => {
       const expected = join(fixtures, "expected", fixture);
       const edited = changed(before, snapshot(root));
       expect(edited).toEqual(filesIn(expected));
-      for (const path of edited) expect(read(root, path), path).toBe(read(expected, path));
+      for (const path of edited) expect(read(root, path), path).toBe(expectedText(expected, path));
       expect(pnpm.at(-1)).toEqual(["--dir", root, "install", "--no-frozen-lockfile"]);
     });
   }
@@ -124,6 +128,20 @@ describe("this release's edits", () => {
       "fragments: [coreEnv, dbEnv, connectionsEnv, authEnv, notifyEnv]",
     );
   });
+
+  // The core's env defined TOKEN_ENCRYPTION_KEY before this release, so an app may read it without importing connections.
+  for (const [name, file] of [
+    ["reads", 'import { env } from "./env.ts";\n\nexport const key = env.TOKEN_ENCRYPTION_KEY;\n'],
+    ["requires in production", 'export const required = ["TOKEN_ENCRYPTION_KEY"];\n'],
+  ]) {
+    it(`lists connectionsEnv where a file ${name} TOKEN_ENCRYPTION_KEY, and no import of connections`, async () => {
+      const root = app("template-shaped", { extra: { "src/lib/key.ts": file } });
+      expect((await upgrade(root)).code).toBe(0);
+      expect(read(root, "src/lib/env.ts")).toContain(
+        "fragments: [coreEnv, dbEnv, connectionsEnv, authEnv, notifyEnv]",
+      );
+    });
+  }
 
   it("changes nothing on an app already upgraded, and installs nothing", async () => {
     const root = app("already-upgraded");
@@ -533,6 +551,19 @@ export const env = defineEnv({ schema: { ...stackEnvSchema } });
       ]);
     });
 
+    it("prints a line for the app's own wording wrapped across its lines", async () => {
+      const root = app("already-upgraded", {
+        extra: {
+          "src/lib/env.ts": env("/**\n * Our variables, outside the\n * stack block.\n */"),
+        },
+      });
+      const { code: exit, out } = await upgrade(root);
+      expect(exit).toBe(0);
+      expect(out.split("\n").filter((line) => line.includes("reword this comment"))).toEqual([
+        "stack-upgrade: src/lib/env.ts:7: reword this comment: each package gives its own variables (a fragment) and its own `.env.example` block",
+      ]);
+    });
+
     // Both calls climb to the one statement, which carries one comment: one edit of it, one line.
     it("rewrites two calls in one statement under one comment, and prints its line once", async () => {
       const twice = (comment: string) => `import { stackEnv } from "@wwchen/stack/env";
@@ -685,7 +716,7 @@ export const env = defineEnv({ fragments: [coreEnv, dbEnv, connectionsEnv, authE
     const { code: exit, out } = await upgrade(root);
     expect(exit).toBe(0);
     expect(out).toContain(
-      "stack-upgrade: src/lib/env.ts:13: EMAIL_FROM is also defined by notifyEnv; keep one",
+      "stack-upgrade: src/lib/env.ts:13: EMAIL_FROM is defined by notifyEnv: remove the app's own, and set its value in the environment",
     );
     expect(read(root, "src/lib/env.ts").split("\n")[12]).toBe("    EMAIL_FROM: z.string().min(3),");
   });

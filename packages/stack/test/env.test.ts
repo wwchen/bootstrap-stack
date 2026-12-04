@@ -331,7 +331,9 @@ describe("defineEnv over fragments", () => {
   it("refuses a name a fragment and the app's schema both define", () => {
     expect(() =>
       defineEnv({ fragments: [coreEnv, dbEnv], schema: { APP_URL: z.string() } }, {}),
-    ).toThrow("APP_URL is defined twice: by coreEnv and the app's schema");
+    ).toThrow(
+      "APP_URL is defined by coreEnv: remove it from the app's schema, and set its value in the environment",
+    );
   });
 
   it("names a fragment from plain JavaScript that has no name by its position", () => {

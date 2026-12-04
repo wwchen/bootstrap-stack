@@ -110,7 +110,7 @@ type Merged = {
 };
 
 /**
- * Merges the fragments and the app's own schema into one. A fragment is named by its `name` (`coreEnv`). A variable defined twice, or a requirement or group member that nothing defines, is a mistake in the app's code, not its environment, so it throws a plain `Error` naming each one.
+ * Merges the fragments and the app's own schema into one. A fragment is named by its `name` (`coreEnv`). A package's variable is the package's, its default included: the app sets its value in the environment and never defines it again. A variable defined twice, or a requirement or group member that nothing defines, is a mistake in the app's code, not its environment, so it throws a plain `Error` naming each one.
  */
 function merge(spec: EnvSpec<readonly EnvFragment[], z.ZodRawShape>): Merged {
   const app: EnvFragment = {
@@ -138,7 +138,11 @@ function merge(spec: EnvSpec<readonly EnvFragment[], z.ZodRawShape>): Merged {
         definedBy.set(name, label);
         merged.shape[name] = type;
       } else {
-        mistakes.push(`${name} is defined twice: by ${first} and ${label}`);
+        mistakes.push(
+          fragment === app
+            ? `${name} is defined by ${first}: remove it from the app's schema, and set its value in the environment`
+            : `${name} is defined twice: by ${first} and ${label}`,
+        );
       }
     }
     merged.productionRequired.push(...(fragment.productionRequired ?? []));

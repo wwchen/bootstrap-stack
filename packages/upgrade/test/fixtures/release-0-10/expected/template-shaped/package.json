@@ -27,7 +27,7 @@
     "@lew-ds/open-icons": "1.1.0",
     "@wwchen/stack": "0.9.1",
     "@wwchen/stack-auth": "0.9.1",
-    "@wwchen/stack-infra": "0.9.1",
+    "@wwchen/stack-infra": "<stack version>",
     "@wwchen/stack-notify": "0.9.1",
     "drizzle-orm": "0.45.4",
     "next": "16.4.6",

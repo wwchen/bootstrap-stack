@@ -247,7 +247,8 @@ export function envEdit(fragments: Fragment[]) {
             todos.push(
               todo(
                 field,
-                (line) => `${path}:${line}: ${name} is also defined by ${by.name}; keep one`,
+                (line) =>
+                  `${path}:${line}: ${name} is defined by ${by.name}: remove the app's own, and set its value in the environment`,
               ),
             );
         }
