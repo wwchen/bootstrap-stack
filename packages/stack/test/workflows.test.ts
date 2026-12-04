@@ -74,15 +74,16 @@ describe("workflows", () => {
     expect(job).toMatch(/needs:\s*\[\s*gate,\s*integration\s*\]/);
     expect(text).toMatch(/postgres:18/);
     expect(text).toMatch(/TEST_DATABASE_URL/);
-    expect(text).toMatch(/stack sync --check/);
+    expect(text).toMatch(/stack check/);
   });
 
-  // An app whose schema has a change drizzle/ lacks (its own, or a stack table's after an upgrade) would deploy without the table.
-  it("app-ci.yml's gate checks the schema against drizzle/, after the typecheck", () => {
+  // One step runs `stack sync --check` and every composed package's checks (the database's migrations check among them), so an app without a package has no such step.
+  it("app-ci.yml's gate runs `stack check` once, after the typecheck, and no separate sync or db step", () => {
     const text = read(".github/workflows/app-ci.yml");
     const gate = text.slice(text.indexOf("\n  gate:"), text.indexOf("\n  integration:"));
-    expect(gate).toContain("- run: pnpm exec stack db:check\n");
-    expect(gate.indexOf("pnpm exec stack db:check")).toBeGreaterThan(
+    expect(gate.match(/- run: pnpm exec stack check\n/g)).toHaveLength(1);
+    expect(gate).not.toMatch(/- run: .*stack (db:check|sync)/);
+    expect(gate.indexOf("pnpm exec stack check")).toBeGreaterThan(
       gate.indexOf("- run: pnpm typecheck"),
     );
   });

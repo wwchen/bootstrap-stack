@@ -1,6 +1,6 @@
 # Upgrading an app
 
-A stack release (`vX.Y.Z`) moves four things together: the `@wwchen/stack` package, the exact versions of its peers (`next`, `react`, `react-dom`, `drizzle-orm`, the lew-ds packages), the shared CI workflow (`app-ci.yml@vX.Y.Z`) and the Copier template's files. CI runs `stack sync --check` and the template's tests against the package, so an app takes all four in **one PR per release**, opened by its `copier-update` workflow.
+A stack release (`vX.Y.Z`) moves four things together: the `@wwchen/stack` package, the exact versions of its peers (`next`, `react`, `react-dom`, `drizzle-orm`, the lew-ds packages), the shared CI workflow (`app-ci.yml@vX.Y.Z`) and the Copier template's files. CI runs `stack check` and the template's tests against the package, so an app takes all four in **one PR per release**, opened by its `copier-update` workflow.
 
 1. **Let `copier-update` open the PR.** Weekly (Monday 06:00 UTC), or now from the Actions tab (`workflow_dispatch`, optionally with a `version`), it moves the app to the latest release:
    - sets `@wwchen/stack` in `package.json` to the exact version, with the suite's other packages the app has (`@wwchen/stack-auth`, `@wwchen/stack-db`, `@wwchen/stack-infra`, `@wwchen/stack-notify`), and the stack's peers to the exact versions that release names;
@@ -38,7 +38,7 @@ It reads the code's syntax tree, never searches text, and formats each file it r
 
 ## A change to the stack's tables
 
-An app's `drizzle/` is its own migration history: `copier update` never writes into it. When a release changes a table the stack owns, the Copier task `stack db:upgrade` generates the migration into `drizzle/` as `stack_<version>`, and it lands in the upgrade PR; review it there. App CI runs `stack db:check`, which fails while `src/db/schema.ts` has a change `drizzle/` has no migration for. The Vercel build applies the migration before the new code serves, so merge it with the upgrade, never after.
+An app's `drizzle/` is its own migration history: `copier update` never writes into it. When a release changes a table the stack owns, the Copier task `stack db:upgrade` generates the migration into `drizzle/` as `stack_<version>`, and it lands in the upgrade PR; review it there. App CI runs `stack check`, whose database check fails while `src/db/schema.ts` has a change `drizzle/` has no migration for. The Vercel build applies the migration before the new code serves, so merge it with the upgrade, never after.
 
 **Releasing the stack:** a release that changes a package's tables says so under a **Database** heading in its release notes, naming the tables and what changed, so an app's owner knows the upgrade PR carries a migration to review. release-please writes the notes from commit subjects only, so the owner adds the heading to the release-please PR before merging it.
 

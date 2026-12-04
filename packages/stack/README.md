@@ -50,6 +50,7 @@ The callback lands on `next` with `?connection=<provider>&result=<code>`, where 
 
 | Command | Does |
 |---|---|
+| `stack check` | runs `stack sync --check`, then every composed package's checks in package order (the database package's `db:check` among them), all of them even after a failure; names each failure as `<package>: <check>: <message>` and exits 1 if any failed; app CI runs it |
 | `stack sync [--check]` | writes each composed package's marked block (`stack` first, then the packages in the order `package.json`'s dependencies need) in `AGENTS.md`, `CLAUDE.md`, `.gitignore`, `.env.example`, and removes the block of a package the app no longer composes, saying each one it removes; `--check` exits 1 when any block is missing, stale or orphaned |
 
 Each stack package the app's `package.json` lists adds its own commands: `@wwchen/stack-db` gives the Neon branch and migration commands (`stack with-neon`, `stack dev`, `stack dev-setup`, `stack run`, `stack neon`, `stack db:check`, `stack db:generate`, `stack db:upgrade`), `@wwchen/stack-auth` gives `stack user:create` and `stack user:role`, and `@wwchen/stack-infra` gives `stack vercel-build` and `stack doctor` (their READMEs). When two composed packages give one command, `stack` runs nothing and names both; so too for a package whose `./stack` entry's default export is not a factory, or whose factory throws or returns something other than a package named as its `package.json`.

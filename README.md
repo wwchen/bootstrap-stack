@@ -58,7 +58,7 @@ Where it is going: a suite of `@wwchen/stack-*` packages, with a required core a
 | Conventional-commit PR titles | `pr-title` workflow | yes | no |
 | Dependencies pinned exactly; the template agrees with the package | `toolchain.test.ts`, `pnpm sync-pins` | yes | through the upgrade PR |
 | Package code reads `process.env` only in `src/env/`; no `"use server"` module in the package | `toolchain.test.ts` | yes | not applicable |
-| Agent rules blocks match the stack | `stack sync --check` | — | yes |
+| Agent rules blocks match the stack | `stack check` (runs `stack sync --check`) | — | yes |
 | Every story builds | Storybook build in CI | — | yes |
 | Relative imports carry `.ts`; `@/` only in `src/app`, `src/components`, `tests` | Convention (code that runs as plain Node fails at run time without it) | yes | yes |
 | Route handlers validate input with zod first; another user's row answers 404 | Convention; `readJson` and `apiHandler` make it the easy path | — | yes |

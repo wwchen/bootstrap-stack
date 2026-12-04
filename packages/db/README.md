@@ -26,7 +26,7 @@ Listing `@wwchen/stack-db` in the app's `package.json` composes it: `@wwchen/sta
 | `stack run <script> [args]` | runs an app script with Node (type stripping) and the app's database and `.env`; `ENV_FILE` opts in to another |
 | `stack neon seed` | rebuilds the `seed` branch (fake data) and runs the app's `db/seed.ts` |
 | `stack neon reset-preview [--set-vercel]` | re-cuts the shared `preview` branch from `seed`; `--set-vercel` writes its URLs as Vercel's sensitive Preview `DATABASE_URL`/`DATABASE_URL_UNPOOLED` |
-| `stack db:check` | fails when the app's `src/db/schema.ts` has changes `drizzle/` has no migration for; app CI runs it |
+| `stack db:check` | fails when the app's `src/db/schema.ts` has changes `drizzle/` has no migration for; app CI runs it through `stack check` |
 | `stack db:generate <name> [drizzle-kit flags]` | the app's `pnpm db:generate`: drizzle-kit generate under a snake_case name that says what the migration does (`stack_` names are the upgrade's) |
 | `stack db:upgrade` | generates the migration for the suite's tables' changes into `drizzle/` as `stack_<version>`; Copier's task runs it after the upgrade |
 

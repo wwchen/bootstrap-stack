@@ -112,9 +112,9 @@ describe("the core's boundary", () => {
     expect(names.filter((name) => name === "./db" || name.startsWith("./db/"))).toEqual([]);
   });
 
-  it("gives, as the built-in package, sync, its blocks and the check of its own secrets", () => {
+  it("gives, as the built-in package, sync, check, its blocks and the check of its own secrets", () => {
     const builtin = builtinPackage();
-    expect(Object.keys(builtin.commands ?? {})).toEqual(["sync"]);
+    expect(Object.keys(builtin.commands ?? {})).toEqual(["sync", "check"]);
     expect(builtin.doctorChecks?.map((check) => check.name)).toEqual(["previewOwnSecrets"]);
     expect(builtin.checks).toBeUndefined();
     expect(builtin.blocks?.length).toBeGreaterThan(0);

@@ -36,8 +36,8 @@ jobs:
 
       - run: pnpm typecheck
 
-      # Fails when src/db/schema.ts has a change drizzle/ has no migration for: the app's own, or a stack table's after an upgrade.
-      - run: pnpm exec stack db:check
+      # `stack sync --check` and every composed package's checks: fails when a stack block or file lags the stack, and, with the database package, when src/db/schema.ts has a change drizzle/ has no migration for.
+      - run: pnpm exec stack check
 
       - run: pnpm test
 
@@ -49,9 +49,6 @@ jobs:
           else
             echo "No storybook:build script: skipping Storybook."
           fi
-
-      # Fails when AGENTS.md, CLAUDE.md, .gitignore or .env.example lag the stack blocks.
-      - run: pnpm exec stack sync --check
 
   integration:
     runs-on: ubuntu-latest
