@@ -35,8 +35,8 @@ function runShell(script: string, env: Record<string, string>, cwd?: string) {
   });
 }
 
-/** The packages release.yml publishes, dependencies first: auth depends on notify and peers on the stack, infra peers on the stack, and notify and the upgrade depend on no package of the suite. */
-const releasedInOrder = ["notify", "stack", "auth", "infra", "upgrade"];
+/** The packages release.yml publishes, dependencies first: db and infra peer on the stack, auth peers on the stack, db and notify, and notify and the upgrade depend on no package of the suite. */
+const releasedInOrder = ["notify", "stack", "db", "auth", "infra", "upgrade"];
 /** A released package's npm name. */
 const npmName = (name: string) => (name === "stack" ? "@wwchen/stack" : `@wwchen/stack-${name}`);
 
@@ -651,15 +651,17 @@ exit 0
         expect(packs.map((call) => call.split(" in ")[1])).toEqual([
           "packages/notify",
           "packages/stack",
+          "packages/db",
           "packages/auth",
           "packages/infra",
           "packages/upgrade",
         ]);
         const publishes = result.calls.filter((call) => call.startsWith("npm publish"));
-        expect(publishes).toHaveLength(5);
+        expect(publishes).toHaveLength(6);
         const tarballs = [
           "stack-notify",
           "stack",
+          "stack-db",
           "stack-auth",
           "stack-infra",
           "stack-upgrade",
@@ -675,6 +677,8 @@ exit 0
           "npm view @wwchen/stack-notify@0.7.0",
           "pnpm pack --pack-destination",
           "npm view @wwchen/stack@0.7.0",
+          "pnpm pack --pack-destination",
+          "npm view @wwchen/stack-db@0.7.0",
           "pnpm pack --pack-destination",
           "npm view @wwchen/stack-auth@0.7.0",
           "pnpm pack --pack-destination",
@@ -692,11 +696,13 @@ exit 0
       const { dir, run } = checkout("0.7.0");
       try {
         const result = run({
-          PUBLISHED: "@wwchen/stack-notify@0.7.0 @wwchen/stack@0.7.0 @wwchen/stack-auth@0.7.0",
+          PUBLISHED:
+            "@wwchen/stack-notify@0.7.0 @wwchen/stack@0.7.0 @wwchen/stack-db@0.7.0 @wwchen/stack-auth@0.7.0",
         });
         expect(result.status, result.stderr).toBe(0);
         expect(result.stdout).toContain("@wwchen/stack-notify@0.7.0 is already on npm");
         expect(result.stdout).toContain("@wwchen/stack@0.7.0 is already on npm");
+        expect(result.stdout).toContain("@wwchen/stack-db@0.7.0 is already on npm");
         expect(result.stdout).toContain("@wwchen/stack-auth@0.7.0 is already on npm");
         const packs = result.calls.filter((call) => call.startsWith("pnpm pack"));
         expect(packs.map((call) => call.split(" in ")[1])).toEqual([
@@ -720,6 +726,7 @@ exit 0
         const publishes = result.calls.filter((call) => call.startsWith("npm publish"));
         expect(publishes).toHaveLength(2);
         expect(publishes[1]).toContain("wwchen-stack-0.7.0.tgz");
+        expect(publishes.join("\n")).not.toContain("wwchen-stack-db-");
         expect(publishes.join("\n")).not.toContain("wwchen-stack-auth-");
         expect(publishes.join("\n")).not.toContain("wwchen-stack-infra-");
       } finally {

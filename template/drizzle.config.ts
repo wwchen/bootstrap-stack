@@ -1,5 +1,5 @@
-import { assertDevDatabase, explicitSslMode, isLoopbackUrl } from "@wwchen/stack/db";
 import { loadEnvFile } from "@wwchen/stack/env";
+import { assertDevDatabase, explicitSslMode, isLoopbackUrl } from "@wwchen/stack-db";
 import { defineConfig } from "drizzle-kit";
 
 // drizzle-kit is a standalone CLI: nothing else loads `.env` for it. Real variables (the ones `stack with-neon` and `stack vercel-build` set) always win over the file.

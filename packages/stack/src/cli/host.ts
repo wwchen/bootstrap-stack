@@ -87,7 +87,7 @@ export async function loadPackages(cli: Cli): Promise<StackPackage[]> {
   const problems = [...settings.keys()]
     .filter((name) => !installed.some((p) => p.name === name))
     .map((name) => `${STACK_CONFIG_FILE}: settings for ${name}, which package.json does not list.`);
-  const packages: StackPackage[] = [builtinPackage(cli)];
+  const packages: StackPackage[] = [builtinPackage()];
   for (const { name, entry } of installed) {
     try {
       const factory = (await cli.importModule(pathToFileURL(entry).href)).default;

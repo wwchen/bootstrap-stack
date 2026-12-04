@@ -4,11 +4,22 @@ import { join } from "node:path";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { z } from "zod";
 import { connectionsEnv } from "../src/connections/env.ts";
-import { dbEnv } from "../src/db/env.ts";
 import { ConfigError, coreEnv, defineEnv, type EnvSource } from "../src/env/index.ts";
 
 const DEV_DATABASE_URL = "postgres://dev:dev@localhost:5432/dev";
 const PLACEHOLDER_DATABASE_URL = "postgres://unused:unused@127.0.0.1:1/unused";
+
+/** Stands in for a database package's fragment: a connection string required in production, with a build placeholder, and two optional variables. */
+const dbEnv = {
+  name: "dbEnv",
+  schema: {
+    DATABASE_URL: z.string().min(1),
+    DATABASE_URL_UNPOOLED: z.string().optional(),
+    PRODUCTION_DATABASE_HOST: z.string().optional(),
+  },
+  productionRequired: ["DATABASE_URL"],
+  buildPlaceholders: { DATABASE_URL: PLACEHOLDER_DATABASE_URL },
+} as const;
 
 /** Stands in for a package's fragment: a secret with a development default, two production-only mail settings and an all-or-none pair. */
 const packageEnv = {
@@ -58,16 +69,6 @@ describe("the core's fragments", () => {
       "TRUSTED_PROXY_HOPS",
     ]);
     expect([...coreEnv.productionRequired]).toEqual(["APP_URL"]);
-  });
-
-  it("dbEnv holds the database variables, with a build placeholder for DATABASE_URL", () => {
-    expect(Object.keys(dbEnv.schema).sort()).toEqual([
-      "DATABASE_URL",
-      "DATABASE_URL_UNPOOLED",
-      "PRODUCTION_DATABASE_HOST",
-    ]);
-    expect([...dbEnv.productionRequired]).toEqual(["DATABASE_URL"]);
-    expect(dbEnv.buildPlaceholders).toEqual({ DATABASE_URL: PLACEHOLDER_DATABASE_URL });
   });
 
   it("connectionsEnv holds TOKEN_ENCRYPTION_KEY", () => {

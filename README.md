@@ -6,7 +6,8 @@ A shared stack for small apps: Next.js 16, Neon Postgres, Better Auth (magic lin
 
   | Package | For |
   |---|---|
-  | `@wwchen/stack` | env validation, the database client and migrations check, test databases (PGlite, or Postgres through `TEST_DATABASE_URL`), the Next.js integration, connected accounts, the lew-ds wiring, shared tool configs, and the `stack` CLI |
+  | `@wwchen/stack` | env validation, the Next.js integration, connected accounts, the lew-ds wiring, shared tool configs, and the `stack` CLI |
+  | `@wwchen/stack-db` | the database: its client and variables, the migrations check, test databases (PGlite, or Postgres through `TEST_DATABASE_URL`), and the Neon branch and migration commands (`stack with-neon`, `stack dev`, `stack neon`, `stack db:check`, …) |
   | `@wwchen/stack-auth` | sessions and invite-only sign-in: `createAuth`, the Better Auth provider and its tables, the `proxy.ts` helpers |
   | `@wwchen/stack-notify` | sending mail: Resend in production, a sink file everywhere else |
   | `@wwchen/stack-infra` | hosting on Vercel: `stack vercel-build` (each composed package's build steps, then `next build`) and `stack doctor` (a read-only audit of the Vercel project, with each composed package's checks) |
@@ -92,11 +93,11 @@ Commits follow conventional-commit style: release-please reads them to choose th
 
 Prose is never hard-wrapped: each paragraph or list item in a comment or a Markdown file is one line. `pnpm lint` fails on a wrapped one, and `node scripts/check-wraps.mjs --fix` joins it.
 
-To move a pinned version (a dependency or peer of the stack: `next`, `react`, the lew-ds packages, …), edit it in `packages/stack/package.json` only, then run `pnpm sync-pins`: it writes the version into the template, renders the example again and updates the lockfile. The toolchain test fails while they disagree.
+To move a pinned version (a dependency or peer of a package: `next`, `react`, the lew-ds packages, `drizzle-orm`, …), edit it in the `packages/*/package.json` that names it (in each, when several do), then run `pnpm sync-pins`: it writes the version into the template, renders the example again and updates the lockfile. The toolchain test fails while they disagree.
 
 | Path | What it is |
 |---|---|
-| `packages/stack`, `packages/auth`, `packages/notify`, `packages/infra`, `packages/upgrade` | `@wwchen/stack`, `@wwchen/stack-auth`, `@wwchen/stack-notify`, `@wwchen/stack-infra`, `@wwchen/stack-upgrade`, each built with `tsc` |
+| `packages/stack`, `packages/db`, `packages/auth`, `packages/notify`, `packages/infra`, `packages/upgrade` | `@wwchen/stack`, `@wwchen/stack-db`, `@wwchen/stack-auth`, `@wwchen/stack-notify`, `@wwchen/stack-infra`, `@wwchen/stack-upgrade`, each built with `tsc` |
 | `template/`, `copier.yml` | the Copier template |
 | `examples/basic` | the template rendered by `pnpm example` (git-ignored) |
 | `.github/workflows/app-ci.yml` | the CI apps call (`ci-passed` is the one required check) |
@@ -104,4 +105,4 @@ To move a pinned version (a dependency or peer of the stack: `next`, `react`, th
 
 ## Release
 
-One version covers the packages, template and workflow. Merge the release-please PR on `main`: it tags `vX.Y.Z` and the release workflow publishes notify, the stack, auth, infra and the upgrade to npm, in that order (each after what it depends on), with provenance. A package's first publish is a step by hand; see the runbook.
+One version covers the packages, template and workflow. Merge the release-please PR on `main`: it tags `vX.Y.Z` and the release workflow publishes notify, the stack, db, auth, infra and the upgrade to npm, in that order (each after what it depends on), with provenance. A package's first publish is a step by hand; see the runbook.

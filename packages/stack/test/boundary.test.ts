@@ -1,7 +1,8 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { builtinPackage } from "../src/cli/builtin.ts";
 
 // The core knows no other package: packages depend on it, never the reverse.
 
@@ -26,6 +27,9 @@ function specifiers(text: string): string[] {
   }
   return found;
 }
+
+/** A source file's path under src/, with `/` separators. */
+const underSrc = (file: string) => relative(src, file).split(sep).join("/");
 
 const sourceFiles = (): string[] =>
   readdirSync(src, { recursive: true, encoding: "utf8" })
@@ -80,7 +84,7 @@ describe("the core's boundary", () => {
     expect(entry.match(/^import\b/gm)).toBeNull();
   });
 
-  // `@wwchen/stack/vercel` is for packages' `stack` commands: it loads nothing but Node's own modules and the contracts, which import types only, and nothing in `@wwchen/stack/db`'s runtime graph reaches it.
+  // `@wwchen/stack/vercel` is for packages' `stack` commands: it loads nothing but Node's own modules and the contracts, which import types only.
   it("keeps @wwchen/stack/vercel light", () => {
     const entry = join(src, "vercel", "index.ts");
     const specs = specifiers(readFileSync(entry, "utf8"));
@@ -89,23 +93,31 @@ describe("the core's boundary", () => {
     expect(contracts.match(/^import\b.*$/gm)).toEqual(['import type { z } from "zod";']);
   });
 
-  // `@wwchen/stack/db` is bundled into the app's runtime; the CLI reads the package's package.json at load and reaches the PGlite helpers, so nothing under src/cli/ may be in its graph. `@wwchen/stack/db/branches` is the CLI's own export.
-  it("keeps src/cli/ and src/vercel/ out of @wwchen/stack/db's import graph", () => {
-    const seen = new Set<string>();
-    const walk = (file: string): void => {
-      if (seen.has(file)) return;
-      seen.add(file);
-      for (const specifier of specifiers(readFileSync(file, "utf8"))) {
-        if (!specifier.startsWith(".")) continue;
-        const target = resolve(dirname(file), specifier);
-        expect(existsSync(target), `${relative(root, file)} imports ${specifier}`).toBe(true);
-        walk(target);
-      }
-    };
-    walk(join(src, "db", "index.ts"));
-    expect(seen.size).toBeGreaterThan(1);
-    expect(
-      [...seen].map((f) => relative(src, f)).filter((f) => /^(?:cli|vercel)\//.test(f)),
-    ).toEqual([]);
+  // The database is `@wwchen/stack-db`'s: the core loads no driver, migration tool or PGlite, and drizzle-orm only for connected accounts' table and queries.
+  it("imports no pg, drizzle-kit or @electric-sql/* in src/, and drizzle-orm only under src/connections/", () => {
+    const database = /^(?:pg|drizzle-kit|@electric-sql\/[^/]+)(?:\/|$)/;
+    const orm = /^drizzle-orm(?:\/|$)/;
+    const hits = sourceFiles().flatMap((file) =>
+      specifiers(readFileSync(file, "utf8"))
+        .filter(
+          (s) => database.test(s) || (orm.test(s) && !underSrc(file).startsWith("connections/")),
+        )
+        .map((s) => `${underSrc(file)}: ${s}`),
+    );
+    expect(hits).toEqual([]);
+  });
+
+  it("exports nothing named ./db or ./db/*", () => {
+    const names = Object.keys(pkg.exports ?? {});
+    expect(names.filter((name) => name === "./db" || name.startsWith("./db/"))).toEqual([]);
+  });
+
+  it("gives, as the built-in package, sync and its blocks, and nothing of the database", () => {
+    const builtin = builtinPackage();
+    expect(Object.keys(builtin.commands ?? {})).toEqual(["sync"]);
+    expect(builtin.buildSteps).toBeUndefined();
+    expect(builtin.doctorChecks).toBeUndefined();
+    expect(builtin.checks).toBeUndefined();
+    expect(builtin.blocks?.length).toBeGreaterThan(0);
   });
 });

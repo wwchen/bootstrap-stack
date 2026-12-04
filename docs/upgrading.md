@@ -3,7 +3,7 @@
 A stack release (`vX.Y.Z`) moves four things together: the `@wwchen/stack` package, the exact versions of its peers (`next`, `react`, `react-dom`, `drizzle-orm`, the lew-ds packages), the shared CI workflow (`app-ci.yml@vX.Y.Z`) and the Copier template's files. CI runs `stack sync --check` and the template's tests against the package, so an app takes all four in **one PR per release**, opened by its `copier-update` workflow.
 
 1. **Let `copier-update` open the PR.** Weekly (Monday 06:00 UTC), or now from the Actions tab (`workflow_dispatch`, optionally with a `version`), it moves the app to the latest release:
-   - sets `@wwchen/stack` in `package.json` to the exact version, with the suite's other packages the app has (`@wwchen/stack-auth`, `@wwchen/stack-infra`, `@wwchen/stack-notify`), and the stack's peers to the exact versions that release names;
+   - sets `@wwchen/stack` in `package.json` to the exact version, with the suite's other packages the app has (`@wwchen/stack-auth`, `@wwchen/stack-db`, `@wwchen/stack-infra`, `@wwchen/stack-notify`), and the stack's peers to the exact versions that release names;
    - points `.github/workflows/ci.yml` at `app-ci.yml@vX.Y.Z`;
    - runs `pnpm install`, then `copier update --vcs-ref vX.Y.Z`, whose tasks run, in order, `pnpm install`, the release's upgrade (`pnpm dlx @wwchen/stack-upgrade@X.Y.Z`, below), `stack db:upgrade` (below) and `stack sync`; then the workflow runs `stack sync` again;
    - commits and opens `stack/vX.Y.Z`, listing in its description every line the upgrade left to change by hand (except the 0.10 PR, whose lines are on the workflow run's page: see [the lines it leaves to change by hand](#the-lines-it-leaves-to-change-by-hand)).

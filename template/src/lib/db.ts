@@ -1,5 +1,5 @@
 // Imported by the CLI with Node's type stripping: relative `.ts` imports only.
-import { assertDevDatabase, createDb, isLoopbackUrl } from "@wwchen/stack/db";
+import { assertDevDatabase, createDb, isLoopbackUrl } from "@wwchen/stack-db";
 import * as schema from "../db/schema.ts";
 import { env } from "./env.ts";
 

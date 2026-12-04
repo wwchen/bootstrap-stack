@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { startTestDatabase, type TestDatabase } from "@wwchen/stack/db/testing";
+import { startTestDatabase, type TestDatabase } from "@wwchen/stack-db/testing";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as schema from "@/db/schema";

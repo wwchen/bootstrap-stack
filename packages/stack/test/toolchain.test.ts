@@ -13,11 +13,25 @@ const templatePkg = JSON.parse(
     .replaceAll("{{ app_slug }}", "app")
     .replaceAll("{{ stack_version }}", "0.0.0"),
 );
-/** The suite's other packages, each a directory under `packages/` (`@wwchen/stack-auth`, …). The stack depends on none of them. */
-const suitePackages = readdirSync(fileURLToPath(new URL("packages/", repoRoot)))
-  .map((dir) => JSON.parse(read(`packages/${dir}/package.json`)).name as string)
+type PackageJson = {
+  name: string;
+  dependencies?: Record<string, string>;
+  peerDependencies?: Record<string, string>;
+};
+/** Every package of the suite, one directory under `packages/` each, by directory. */
+const packageJsons: [dir: string, pkg: PackageJson][] = readdirSync(
+  fileURLToPath(new URL("packages/", repoRoot)),
+).map((dir) => [dir, JSON.parse(read(`packages/${dir}/package.json`)) as PackageJson]);
+/** The suite's other packages (`@wwchen/stack-auth`, …). The stack depends on none of them. */
+const suitePackages = packageJsons
+  .map(([, pkg]) => pkg.name)
   .filter((name) => name.startsWith("@wwchen/stack-"))
   .sort();
+/** Each version the suite's packages pin, by name: their dependencies and peers, but the suite's own packages, which are linked by `workspace:*` and published at the suite's version. */
+const pinsOf = (pkg: PackageJson): [name: string, version: string][] =>
+  Object.entries({ ...pkg.dependencies, ...pkg.peerDependencies }).filter(
+    ([name]) => !name.startsWith("@wwchen/"),
+  );
 /** The upgrade, which an app runs with `pnpm dlx` and never installs. */
 const UPGRADE = "@wwchen/stack-upgrade";
 /** The suite's packages an app depends on: every one but the upgrade. */
@@ -27,11 +41,12 @@ const appPackages = suitePackages.filter((name) => name !== UPGRADE);
 const sourceRoots: [prefix: string, dir: string][] = [
   ["", "packages/stack/src/"],
   ["@auth/", "packages/auth/src/"],
+  ["@db/", "packages/db/src/"],
   ["@infra/", "packages/infra/src/"],
   ["@upgrade/", "packages/upgrade/src/"],
 ];
 
-/** Every package source file as [path under src/, code with comments removed]; the other packages' paths start with their prefix (`@auth/`, `@infra/`, `@upgrade/`). */
+/** Every package source file as [path under src/, code with comments removed]; the other packages' paths start with their prefix (`@auth/`, `@db/`, `@infra/`, `@upgrade/`). */
 function sourceFiles(): [string, string][] {
   return sourceRoots.flatMap(([prefix, dir]) => {
     const src = fileURLToPath(new URL(dir, repoRoot));
@@ -53,16 +68,13 @@ describe("toolchain", () => {
     expect(stackPkg.engines.node).toBe("24.x");
   });
 
-  it("the stack names its dependencies and peers at exact versions", () => {
-    expect(Object.keys(stackPkg.dependencies).sort()).toEqual(["@vercel/functions", "pg", "zod"]);
+  it("the stack depends on zod alone, with these peers", () => {
+    expect(Object.keys(stackPkg.dependencies).sort()).toEqual(["zod"]);
     expect(Object.keys(stackPkg.peerDependencies).sort()).toEqual([
-      "@electric-sql/pglite",
-      "@electric-sql/pglite-socket",
       "@lew-ds/lds",
       "@lew-ds/lds-react",
       "@lew-ds/open-icons",
       "@storybook/nextjs-vite",
-      "drizzle-kit",
       "drizzle-orm",
       "next",
       "react",
@@ -70,27 +82,37 @@ describe("toolchain", () => {
       "storybook",
       "typescript",
     ]);
-    for (const [name, version] of Object.entries({
-      ...stackPkg.dependencies,
-      ...stackPkg.peerDependencies,
-    })) {
-      // Workspace packages are linked by `workspace:*` and published at the stack's version.
-      if (name.startsWith("@wwchen/")) expect(version, name).toBe("workspace:*");
-      // TypeScript's patch releases carry no breaking change, so the repository and the template take them with `~`.
-      else if (name === "typescript") expect(version, name).toMatch(/^~\d+\.\d+\.\d+$/);
-      else expect(version, name).toMatch(/^\d+\.\d+\.\d+$/);
+  });
+
+  // The connected accounts' table and queries are the core's only use of drizzle-orm, so an app without them installs none of it.
+  it("drizzle-orm is an optional peer of the stack, for connected accounts", () => {
+    expect(stackPkg.peerDependenciesMeta["drizzle-orm"]).toEqual({ optional: true });
+  });
+
+  it("every package names its dependencies and peers at exact versions, and no two pin one name apart", () => {
+    const seen = new Map<string, string>();
+    for (const [dir, pkg] of packageJsons) {
+      for (const [name, version] of Object.entries({
+        ...pkg.dependencies,
+        ...pkg.peerDependencies,
+      })) {
+        // Workspace packages are linked by `workspace:*` and published at the stack's version.
+        if (name.startsWith("@wwchen/")) expect(version, `${dir}: ${name}`).toBe("workspace:*");
+        // TypeScript's patch releases carry no breaking change, so the repository and the template take them with `~`.
+        else if (name === "typescript") expect(version, name).toMatch(/^~\d+\.\d+\.\d+$/);
+        else expect(version, `${dir}: ${name}`).toMatch(/^\d+\.\d+\.\d+$/);
+      }
+      for (const [name, version] of pinsOf(pkg)) {
+        expect(seen.get(name) ?? version, `${dir}: ${name}`).toBe(version);
+        seen.set(name, version);
+      }
     }
   });
 
-  // The stack's package.json is the one place these versions are edited; `pnpm sync-pins` writes them into the template.
-  it("the template pins every package it shares with the stack at the stack's version", () => {
+  // Each package's package.json is the one place its versions are edited; `pnpm sync-pins` writes them into the template.
+  it("the template pins every package it shares with the suite's packages at their version", () => {
     const pins: Record<string, string> = Object.fromEntries(
-      (
-        Object.entries({ ...stackPkg.dependencies, ...stackPkg.peerDependencies }) as [
-          string,
-          string,
-        ][]
-      ).filter(([name]) => !name.startsWith("@wwchen/")),
+      packageJsons.flatMap(([, pkg]) => pinsOf(pkg)),
     );
     const installed: Record<string, string> = {
       ...templatePkg.dependencies,
@@ -110,29 +132,34 @@ describe("toolchain", () => {
     expect(templatePkg.scripts["storybook:build"]).toBe("storybook build");
   });
 
-  // `stack db:check` and `stack db:upgrade` diff the schema through `drizzle-kit/api`; nothing else in the stack loads it.
-  it("drizzle-kit is an optional peer the template installs", () => {
-    expect(stackPkg.peerDependenciesMeta["drizzle-kit"]).toEqual({ optional: true });
-    expect(templatePkg.devDependencies["drizzle-kit"]).toBe(
-      stackPkg.peerDependencies["drizzle-kit"],
-    );
+  // `stack db:check` and `stack db:upgrade` diff the schema through `drizzle-kit/api`, and `stack vercel-build` migrates with it: the database's peer, which the template installs.
+  it("drizzle-kit is a peer of @wwchen/stack-db the template installs", () => {
+    const db = JSON.parse(read("packages/db/package.json"));
+    expect(db.peerDependencies["drizzle-kit"]).toBeDefined();
+    expect(db.peerDependenciesMeta?.["drizzle-kit"]).toBeUndefined();
+    expect(templatePkg.devDependencies["drizzle-kit"]).toBe(db.peerDependencies["drizzle-kit"]);
   });
 
-  // An app's Renovate leaves the stack's packages and its peers to the copier-update PR, so the list names exactly those.
-  it("the template's Renovate leaves exactly the stack's packages and its peers to copier-update", () => {
+  // An app's Renovate leaves the stack's packages and their peers to the copier-update PR, so the list names exactly those.
+  it("the template's Renovate leaves exactly the stack's packages and their peers to copier-update", () => {
     const renovate = JSON.parse(read("template/renovate.json"));
     const rule = renovate.packageRules.find((r: { description: string }) =>
       r.description.includes("copier-update"),
     );
+    const peers = packageJsons
+      .filter(([, pkg]) => pkg.name === "@wwchen/stack" || appPackages.includes(pkg.name))
+      .flatMap(([, pkg]) => Object.keys(pkg.peerDependencies ?? {}))
+      .filter((name) => !name.startsWith("@wwchen/"));
     expect([...rule.matchPackageNames].sort()).toEqual(
-      ["@wwchen/stack", ...appPackages, ...Object.keys(stackPkg.peerDependencies)].sort(),
+      [...new Set(["@wwchen/stack", ...appPackages, ...peers])].sort(),
     );
   });
 
-  // The app imports auth, infra and notify itself, so it depends on them at the stack's version; the app's release-age hold, where it sets one, would stop the copier-update PR installing a release on the day it ships. The upgrade, which Copier's task runs with `pnpm dlx` (out of that hold's reach), is listed with them so the list names the whole suite, for an app that also installs it.
+  // The app imports auth, db, infra and notify itself, so it depends on them at the stack's version; the app's release-age hold, where it sets one, would stop the copier-update PR installing a release on the day it ships. The upgrade, which Copier's task runs with `pnpm dlx` (out of that hold's reach), is listed with them so the list names the whole suite, for an app that also installs it.
   it("the template depends on the suite's packages at the stack's version, exempt from pnpm's release-age hold with the upgrade", () => {
     expect(appPackages).toEqual([
       "@wwchen/stack-auth",
+      "@wwchen/stack-db",
       "@wwchen/stack-infra",
       "@wwchen/stack-notify",
     ]);
@@ -222,10 +249,15 @@ describe("toolchain", () => {
     );
   });
 
-  // Standing rules from the spec: the package reads the environment only in src/env/ (and the CLI entry, which passes it in), and ships no server-action module.
+  // Standing rules from the spec: the package reads the environment only in src/env/ (and the CLI entry, which passes it in; the database's test helpers read theirs in one module of their own), and ships no server-action module.
   it("package source touches process.env only in src/env/ and the CLI entries", () => {
     for (const [file, code] of sourceFiles()) {
-      if (file.startsWith("env/") || file === "cli/index.ts" || file === "@upgrade/index.ts")
+      if (
+        file.startsWith("env/") ||
+        file === "cli/index.ts" ||
+        file === "@db/testing/env.ts" ||
+        file === "@upgrade/index.ts"
+      )
         continue;
       expect(code, file).not.toMatch(/\bprocess\.env\b/);
     }

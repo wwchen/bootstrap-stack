@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { builtinPackage } from "../src/cli/builtin.ts";
-import { resolveDeps, STACK_PACKAGE } from "../src/cli/context.ts";
+import { STACK_PACKAGE } from "../src/cli/context.ts";
 import { runCli } from "../src/cli/index.ts";
 import { ownedOutputs, ownerOf, syncBlocks as sync, syncCommand } from "../src/cli/sync.ts";
 import {
@@ -29,7 +29,7 @@ const HASH = ["# BEGIN:stack", "# END:stack"] as const;
 const TARGETS = ["AGENTS.md", "CLAUDE.md", ".gitignore", ".env.example"] as const;
 
 /** The built-in package alone: an app with no `stack.config.ts`. */
-const CORE = [builtinPackage(resolveDeps(fakeCli().deps))];
+const CORE = [builtinPackage()];
 const syncBlocks = (cwd: string, opts?: { check?: boolean }) => sync(cwd, CORE, opts);
 
 let dir: string;

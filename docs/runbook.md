@@ -147,7 +147,7 @@ Apps on one Vercel Hobby account draw on the same allowances (daily cron schedul
 
 ## 8. Releases
 
-One version covers the packages (`@wwchen/stack`, `@wwchen/stack-auth`, `@wwchen/stack-notify`, `@wwchen/stack-infra`, `@wwchen/stack-upgrade`), the template and the shared workflow: release-please opens a release PR on `main`, merging it tags `vX.Y.Z`, and `release.yml` builds and tests every package, then publishes `@wwchen/stack-notify`, `@wwchen/stack`, `@wwchen/stack-auth`, `@wwchen/stack-infra` and `@wwchen/stack-upgrade`, in that order (dependencies first: auth depends on notify and peers on the stack, infra peers on the stack, and the upgrade depends on no package of the suite), through npm trusted publishing (OIDC, no stored token). Each is packed with `pnpm pack`, which turns `workspace:*` into the exact version, and the tarball goes out with `npm publish <tarball> --provenance --access public`. `copier.yml`'s `stack_version` default is bumped in the same PR, so the template, `@v{{stack_version}}` workflow pin and `copier update`'s `v${version}` ref all agree. Apps pick a release up through their `copier-update` workflow, one PR per release (`docs/upgrading.md`).
+One version covers the packages (`@wwchen/stack`, `@wwchen/stack-db`, `@wwchen/stack-auth`, `@wwchen/stack-notify`, `@wwchen/stack-infra`, `@wwchen/stack-upgrade`), the template and the shared workflow: release-please opens a release PR on `main`, merging it tags `vX.Y.Z`, and `release.yml` builds and tests every package, then publishes `@wwchen/stack-notify`, `@wwchen/stack`, `@wwchen/stack-db`, `@wwchen/stack-auth`, `@wwchen/stack-infra` and `@wwchen/stack-upgrade`, in that order (dependencies first: db and infra peer on the stack, auth depends on notify and peers on the stack and db, and the upgrade depends on no package of the suite), through npm trusted publishing (OIDC, no stored token). Each is packed with `pnpm pack`, which turns `workspace:*` into the exact version, and the tarball goes out with `npm publish <tarball> --provenance --access public`. `copier.yml`'s `stack_version` default is bumped in the same PR, so the template, `@v{{stack_version}}` workflow pin and `copier update`'s `v${version}` ref all agree. Apps pick a release up through their `copier-update` workflow, one PR per release (`docs/upgrading.md`).
 
 - **PR titles are conventional commits** (`fix(auth): …`, `feat(template): …`), checked by `pr-title.yml`: a squash merge commits the title to `main`, and release-please reads only conventional commits.
 - **Release runs go one at a time**, and `publish` checks out the release's tag and refuses it when any package's version is not the tag's.
@@ -175,14 +175,14 @@ Trusted publishing can only be configured on a package that already exists, so t
 
 ### A new package in the release (one-time, by the owner)
 
-npm configures a trusted publisher only on a package that exists, so a name the release has never published needs a hand-published placeholder first. Without it the first CI publish of that name fails, and the packages after it in the order are not published either. Every package in the release needs this once, before the first release that carries it. `@wwchen/stack-auth` and `@wwchen/stack-notify` have theirs. `@wwchen/stack-infra` and `@wwchen/stack-upgrade` need theirs before the release that first carries them is tagged; without them that release's publish puts out notify, the stack and auth, then stops at infra. A package added to the release later needs one too.
+npm configures a trusted publisher only on a package that exists, so a name the release has never published needs a hand-published placeholder first. Without it the first CI publish of that name fails, and the packages after it in the order are not published either. Every package in the release needs this once, before the first release that carries it. `@wwchen/stack-auth` and `@wwchen/stack-notify` have theirs. `@wwchen/stack-db`, `@wwchen/stack-infra` and `@wwchen/stack-upgrade` need theirs before the release that first carries them is tagged; without one, that release's publish stops at the first package that lacks it and publishes none after it. A package added to the release later needs one too.
 
 Do it right before merging that release's release-please PR: the trusted publisher must be used by a publish within two days of being added, or it has to be added again.
 
-1. Publish a `0.0.0` placeholder of each new name by hand, from an empty folder outside the repository (the loop names infra and the upgrade):
+1. Publish a `0.0.0` placeholder of each new name by hand, from an empty folder outside the repository (the loop names db, infra and the upgrade; leave out any name npm already has):
    ```sh
    npm login
-   for name in stack-infra stack-upgrade; do
+   for name in stack-db stack-infra stack-upgrade; do
      mkdir "$name" && printf '{ "name": "@wwchen/%s", "version": "0.0.0" }\n' "$name" > "$name/package.json"
      (cd "$name" && npm publish --access public)
    done

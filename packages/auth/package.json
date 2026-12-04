@@ -49,6 +49,7 @@
   },
   "peerDependencies": {
     "@wwchen/stack": "workspace:*",
+    "@wwchen/stack-db": "workspace:*",
     "@wwchen/stack-notify": "workspace:*",
     "drizzle-orm": "0.45.4",
     "next": "16.4.6"
@@ -59,6 +60,7 @@
     "@types/node": "^24.19.2",
     "@types/pg": "^8.23.1",
     "@wwchen/stack": "workspace:*",
+    "@wwchen/stack-db": "workspace:*",
     "@wwchen/stack-notify": "workspace:*",
     "drizzle-kit": "0.31.11",
     "pg": "8.23.1",

@@ -4,9 +4,9 @@
 //
 // Where: like `stack with-neon`, your Neon dev branch unless DATABASE_URL or ENV_FILE says otherwise. Production is a deliberate `ENV_FILE=<production env file>` (docs/runbook.md). `--preview` is the shared `preview` branch, where a developer adds only their own email so they can sign in on a preview deployment; `stack neon reset-preview` drops it.
 //
-// The `stack` CLI loads this module only when one of these commands runs, so it may load the core's database helpers.
+// The `stack` CLI loads this module only when one of these commands runs, so it may load the database package's branch helpers.
 import type { CommandContext } from "@wwchen/stack";
-import { databaseEnv, loadAppEnv } from "@wwchen/stack/db/branches";
+import { databaseEnv, loadAppEnv } from "@wwchen/stack-db/branches";
 import type { StackAuth } from "../index.ts";
 import type { AppUser, Role } from "../types.ts";
 

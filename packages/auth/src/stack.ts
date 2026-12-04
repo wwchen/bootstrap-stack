@@ -1,4 +1,4 @@
-// Sign-in's `./stack` entry, which the `stack` CLI loads for an app whose package.json lists sign-in. Every `stack` command loads this module, so at load it imports nothing but the core's contracts: the user commands' module (and through it the core's database helpers and the app's auth object, Better Auth and Next) loads only when one of them runs, and `@wwchen/stack/vercel` only when `stack doctor` runs the check.
+// Sign-in's `./stack` entry, which the `stack` CLI loads for an app whose package.json lists sign-in. Every `stack` command loads this module, so at load it imports nothing but the core's contracts: the user commands' module (and through it the database package's branch helpers and the app's auth object, Better Auth and Next) loads only when one of them runs, and `@wwchen/stack/vercel` only when `stack doctor` runs the check.
 import {
   BLOCK_FILES,
   type Command,

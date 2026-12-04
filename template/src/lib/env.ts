@@ -1,7 +1,8 @@
 // The app's one validated config. Imported by the CLI with Node's type stripping, so imports here are relative and carry `.ts` (no `@/`).
-import { dbEnv } from "@wwchen/stack/db/env";
+
 import { coreEnv, defineEnv } from "@wwchen/stack/env";
 import { authEnv } from "@wwchen/stack-auth/env";
+import { dbEnv } from "@wwchen/stack-db/env";
 import { notifyEnv } from "@wwchen/stack-notify";
 import { z } from "zod";
 

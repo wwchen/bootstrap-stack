@@ -38,17 +38,25 @@ describe("package boundary", () => {
     expect(names("dependencies")).not.toContain("@wwchen/stack-notify");
   });
 
-  it("names no other @wwchen/stack-* package than @wwchen/stack-notify", () => {
+  // The user commands reach the app's database through the database package's branches, which the app lists itself.
+  it("takes @wwchen/stack-db as a peer and a devDependency, never a dependency", () => {
+    expect(pkg.peerDependencies?.["@wwchen/stack-db"]).toBe("workspace:*");
+    expect(pkg.devDependencies?.["@wwchen/stack-db"]).toBe("workspace:*");
+    expect(names("dependencies")).not.toContain("@wwchen/stack-db");
+  });
+
+  it("names no other @wwchen/stack-* package than @wwchen/stack-notify and @wwchen/stack-db", () => {
+    const peers = ["@wwchen/stack-notify", "@wwchen/stack-db"];
     for (const section of SECTIONS) {
       const others = names(section).filter(
-        (name) => name.startsWith("@wwchen/stack-") && name !== "@wwchen/stack-notify",
+        (name) => name.startsWith("@wwchen/stack-") && !peers.includes(name),
       );
       expect(others, section).toEqual([]);
     }
     const imported = readdirSync(src, { recursive: true, encoding: "utf8" })
       .filter((f) => /\.tsx?$/.test(f))
       .flatMap((f) => specifiers(readFileSync(join(src, f), "utf8")).map((s) => `${f}: ${s}`))
-      .filter((line) => /: @wwchen\/stack-(?!notify(?:\/|$))/.test(line));
+      .filter((line) => /: @wwchen\/stack-(?!(?:notify|db)(?:\/|$))/.test(line));
     expect(imported).toEqual([]);
   });
 });
