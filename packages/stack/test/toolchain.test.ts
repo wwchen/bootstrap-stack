@@ -249,6 +249,14 @@ describe("toolchain", () => {
     expect(config).toContain("{ fragments }");
   });
 
+  // The core's Biome config comes first, then the front end's, which adds what only UI code needs.
+  it("the template's biome.json extends the core's config, then fe's", () => {
+    expect(JSON.parse(read("template/biome.json")).extends).toEqual([
+      "@wwchen/stack/configs/biome.json",
+      "@wwchen/stack-fe/configs/biome.json",
+    ]);
+  });
+
   // Storybook's Vite runs Tailwind as a Vite plugin (`.storybook/main.ts`), at the version of `tailwindcss` the template installs.
   it("the template's Storybook runs Tailwind's Vite plugin, at the template's Tailwind version", () => {
     const template = read("template/package.json.jinja");
