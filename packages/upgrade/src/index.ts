@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// `stack-upgrade`: moves the app in the working directory onto this release of `@wwchen/stack`. Run as `pnpm dlx @wwchen/stack-upgrade@<version>` (Copier's task on `copier update`, or by hand), never installed in the app. It refuses unless the app has that version of the stack installed, then runs the suite move, 0.10's step and 0.11's, so an app on 0.9 or 0.10 arrives in one run. Every edit is worked out, and every file it rewrites formatted, before any file is written; each edit is a no-op on an app already moved, and whatever it cannot rewrite is printed as `<file>:<line>: <what to do>`, with exit 0.
+// `stack-upgrade`: moves the app in the working directory onto this release of `@wwchen/stack`. Run as `pnpm dlx @wwchen/stack-upgrade@<version>` (Copier's task on `copier update`, or by hand), never installed in the app. It refuses unless the app has that version of the stack installed, then runs the suite move, 0.10's step, 0.11's and 0.12's, so an app on 0.9, 0.10 or 0.11 arrives in one run. Every edit is worked out, and every file it rewrites formatted, before any file is written; each edit is a no-op on an app already moved, and whatever it cannot rewrite is printed as `<file>:<line>: <what to do>`, with exit 0.
 import { spawn } from "node:child_process";
 import { appendFileSync, realpathSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -33,6 +33,7 @@ import {
   scriptsEdit,
   stackConfigStep,
 } from "./release-0-11/index.ts";
+import { ADDED as ADDED_0_12, cssImportsEdit, feImportsEdit } from "./release-0-12/index.ts";
 import { relocate } from "./relocate.ts";
 import {
   addPackages,
@@ -59,6 +60,7 @@ export type { UpgradeDeps };
 /** Where the lines to do by hand are also written, when set: the copier-update workflow lists them in the upgrade PR. */
 export const TODO_FILE_VARIABLE = "STACK_UPGRADE_TODO_FILE";
 const SOURCE = /\.(ts|tsx|mts)$/;
+const STYLESHEET = /\.css$/;
 
 /** The testable entry: every outside effect arrives through `deps`; the exit code comes back. */
 export async function runUpgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
@@ -110,7 +112,11 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
     lists: (name) => listedBefore(name) || suite.includes(name),
     drizzleConfig: files.read(DRIZZLE_CONFIG) !== undefined,
   });
-  const packages = addPackages(pkgText, [...suite, ...ADDED, ...(db ? [DB] : [])], version);
+  const packages = addPackages(
+    pkgText,
+    [...suite, ...ADDED, ...ADDED_0_12, ...(db ? [DB] : [])],
+    version,
+  );
   const scripts = scriptsEdit(packages.text);
   files.write(PACKAGE_JSON, scripts.text);
   if (packages.added.length > 0) {
@@ -157,7 +163,7 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
       ts,
       path,
       text,
-      [moveImports, dbImportsEdit],
+      [moveImports, dbImportsEdit, feImportsEdit],
       [...fileEdits0_10(facts, envByHand), ...fileEdits0_11(lists, path)],
     );
     files.write(path, file.text);
@@ -166,6 +172,19 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
     if (file.todos.length > 0) {
       todoLines.push(() => sayTodos(ts, path, file, files.read(path) as string, changing));
     }
+  }
+  // The app's stylesheets: only their `@import` rules name a module.
+  for (const path of await sourceFiles(deps, STYLESHEET)) {
+    if (owned.owned.has(path)) continue;
+    const text = files.read(path) as string;
+    if (hasConflictMarkers(text)) {
+      todoLines.push(() => [`${path}: resolve the merge conflict, then run the upgrade again`]);
+      continue;
+    }
+    const css = cssImportsEdit(path, text);
+    files.write(path, css.text);
+    if (css.text !== text) moved.push(path);
+    if (css.todos.length > 0) todoLines.push(() => css.todos);
   }
   if (moved.length > 0) lines.push(listed(moved, "imports moved to the suite's packages in"));
 

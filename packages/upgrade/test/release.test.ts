@@ -45,6 +45,9 @@ const outsideBlocks = (text: string) =>
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 
+/** The template's greeting component and its stories. */
+const GREETING = ["src/components/welcome.tsx", "src/components/welcome.stories.tsx"];
+
 /** A file's import declarations, one per line. */
 const imports = (text: string) =>
   [...text.matchAll(/^import [\s\S]*?;$/gm)].map(([decl]) => decl.replace(/\s+/g, " ")).join("\n");
@@ -77,8 +80,8 @@ describe("this release's edits", () => {
     const expected = join(fixtures, "expected", "template-shaped");
     expect(read(expected, "stack.config.ts")).toBe(read(join(repo, "template"), "stack.config.ts"));
     for (const path of filesIn(expected).filter((path) => /\.tsx?$/.test(path))) {
-      // The upgrade moves a test's imports; what a template test checks arrives with `copier update`.
-      const own = path.startsWith("tests/") ? imports : code;
+      // The upgrade moves a test's imports; what a template test checks arrives with `copier update`. So does what the greeting shows: the fixture's is 0.9's, which takes `email` and `admin`.
+      const own = path.startsWith("tests/") || GREETING.includes(path) ? imports : code;
       expect(own(read(expected, path)), path).toBe(own(read(example, path)));
     }
     for (const { file } of BLOCK_FILE_COMMENTS) {
@@ -96,18 +99,24 @@ describe("this release's edits", () => {
     const template = await upgrade(app("template-shaped"));
     expect(template.out).toBe(
       [
-        `stack-upgrade: package.json: added @wwchen/stack-db ${stackVersion}, @wwchen/stack-infra ${stackVersion}`,
+        `stack-upgrade: package.json: added @wwchen/stack-db ${stackVersion}, @wwchen/stack-fe ${stackVersion}, @wwchen/stack-infra ${stackVersion}`,
         "stack-upgrade: stack.files.json: recorded, for `stack sync` to write, 5 files:",
         "  next.config.ts",
         "  src/app/(auth)/actions.ts",
         "  src/app/api/auth/[...all]/route.ts",
         "  src/app/api/health/route.ts",
         "  src/proxy.ts",
-        "stack-upgrade: imports moved to the suite's packages in 4 files:",
+        "stack-upgrade: imports moved to the suite's packages in 10 files:",
         "  drizzle.config.ts",
+        "  src/app/(app)/layout.tsx",
+        "  src/app/(auth)/sign-in/page.tsx",
+        "  src/app/layout.tsx",
+        "  src/components/welcome.stories.tsx",
+        "  src/components/welcome.tsx",
         "  src/lib/db.ts",
         "  tests/integration/routes.test.ts",
         "  tests/integration/user-create.test.ts",
+        "  tests/unit/icons.test.ts",
         "stack-upgrade: stack.config.ts: written, with @wwchen/stack-auth's settings",
         `stack-upgrade: rewritten for @wwchen/stack ${stackVersion} in 3 files:`,
         "  src/app/(auth)/sign-in/page.tsx",

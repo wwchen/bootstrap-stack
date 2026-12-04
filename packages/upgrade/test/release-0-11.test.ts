@@ -96,25 +96,26 @@ describe("0.11's step", () => {
     expect(out).toContain(`stack-upgrade: package.json: added @wwchen/stack-db ${stackVersion}`);
 
     const importsIt = bare({
-      "package.json": pkg("@wwchen/stack", "@wwchen/stack-infra"),
+      "package.json": pkg("@wwchen/stack", "@wwchen/stack-fe", "@wwchen/stack-infra"),
       "src/lib/db.ts": 'export { createDb } from "@wwchen/stack/db";\n',
     });
     await upgrade(importsIt);
     expect(Object.keys(dependencies(importsIt))).toEqual([
       "@wwchen/stack",
       "@wwchen/stack-db",
+      "@wwchen/stack-fe",
       "@wwchen/stack-infra",
     ]);
 
     const drizzle = bare({
-      "package.json": pkg("@wwchen/stack", "@wwchen/stack-infra"),
+      "package.json": pkg("@wwchen/stack", "@wwchen/stack-fe", "@wwchen/stack-infra"),
       "drizzle.config.ts": "export default {};\n",
     });
     await upgrade(drizzle);
     expect(dependencies(drizzle)["@wwchen/stack-db"]).toBe(stackVersion);
 
     const none = bare({
-      "package.json": pkg("@wwchen/stack", "@wwchen/stack-infra"),
+      "package.json": pkg("@wwchen/stack", "@wwchen/stack-fe", "@wwchen/stack-infra"),
       "src/app/page.tsx": "export default function Page() {\n  return null;\n}\n",
       // A comment is not a use.
       "src/lib/notes.ts": "// No @wwchen/stack/db here.\nexport {};\n",
@@ -229,7 +230,12 @@ describe("0.11's step", () => {
       "",
     ].join("\n");
     const root = bare({
-      "package.json": pkg("@wwchen/stack", "@wwchen/stack-infra", "@wwchen/stack-notify"),
+      "package.json": pkg(
+        "@wwchen/stack",
+        "@wwchen/stack-fe",
+        "@wwchen/stack-infra",
+        "@wwchen/stack-notify",
+      ),
       "stack.config.ts": config,
     });
     const { code, out } = await upgrade(root);
@@ -246,7 +252,12 @@ describe("0.11's step", () => {
       "export const ci = process.env.CI;\n\nexport default",
     );
     const kept = bare({
-      "package.json": pkg("@wwchen/stack", "@wwchen/stack-infra", "@wwchen/stack-notify"),
+      "package.json": pkg(
+        "@wwchen/stack",
+        "@wwchen/stack-fe",
+        "@wwchen/stack-infra",
+        "@wwchen/stack-notify",
+      ),
       "stack.config.ts": own,
     });
     const left = await upgrade(kept);

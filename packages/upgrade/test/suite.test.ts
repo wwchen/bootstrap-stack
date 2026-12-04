@@ -25,10 +25,16 @@ const templateWorkspace = read(
   "{% if stack_version != 'workspace:*' %}pnpm-workspace.yaml{% endif %}",
 );
 
-/** The template's files that import an old path, and the one line each import becomes. */
-const templateImports: [path: string, from: string, to: string][] = [
-  ["src/app/(auth)/sign-in/page.tsx", '"@wwchen/stack/auth"', '"@wwchen/stack/http"'],
-  ["tests/unit/proxy.test.ts", '"@wwchen/stack/auth/proxy"', '"@wwchen/stack-auth/proxy"'],
+/** The template's files that import an old path, and what each such specifier becomes. */
+const templateImports: [path: string, moves: [from: string, to: string][]][] = [
+  [
+    "src/app/(auth)/sign-in/page.tsx",
+    [
+      ['"@wwchen/stack/auth"', '"@wwchen/stack/http"'],
+      ['"@wwchen/stack/ui"', '"@wwchen/stack-fe"'],
+    ],
+  ],
+  ["tests/unit/proxy.test.ts", [['"@wwchen/stack/auth/proxy"', '"@wwchen/stack-auth/proxy"']]],
 ];
 /** The template's files that auth owns, which `stack sync` writes whole: recorded for it, and left as they are. */
 const ownedByAuth = ["src/app/(auth)/actions.ts", "src/proxy.ts"];
@@ -46,6 +52,7 @@ describe("the suite move: an app with the template's shape", () => {
     const added = [
       "@wwchen/stack-auth",
       "@wwchen/stack-db",
+      "@wwchen/stack-fe",
       "@wwchen/stack-infra",
       "@wwchen/stack-notify",
     ];
@@ -68,8 +75,12 @@ describe("the suite move: an app with the template's shape", () => {
     ]) {
       expect(read(root, path), path).toBe(fixtureFile("already-migrated", path));
     }
-    for (const [path, from, to] of templateImports) {
-      expect(read(root, path), path).toBe((before[path] as string).replace(from, to));
+    for (const [path, moves] of templateImports) {
+      const moved = moves.reduce(
+        (text, [from, to]) => text.replace(from, to),
+        before[path] as string,
+      );
+      expect(read(root, path), path).toBe(moved);
     }
     for (const path of [...ownedByAuth, "tsconfig.json"]) {
       expect(read(root, path), path).toBe(before[path]);
@@ -162,17 +173,17 @@ describe("the suite move: an app with the template's shape", () => {
     ]);
     expect(read(root, "src/lib/sink.ts")).toBe(
       [
-        'import { Banner } from "@wwchen/stack/ui";',
         'import { waitForMagicLink } from "@wwchen/stack-auth";',
+        'import { Banner } from "@wwchen/stack-fe";',
         'import { countSinkLines } from "@wwchen/stack-notify";',
         "",
         "export const sink = { Banner, countSinkLines, waitForMagicLink };",
         "",
       ].join("\n"),
     );
-    // The sign-in page's import of safeNext sorts before the stack's ui.
+    // The sign-in page's import of safeNext sorts before fe's.
     expect(read(root, "src/app/(auth)/sign-in/page.tsx")).toMatch(
-      /^import \{ safeNext \} from "@wwchen\/stack\/http";\nimport \{ Banner, Button, TextField \} from "@wwchen\/stack\/ui";\n/,
+      /^import \{ safeNext \} from "@wwchen\/stack\/http";\nimport \{ Banner, Button, TextField \} from "@wwchen\/stack-fe";\n/,
     );
     const ci = runBiome(root, ["ci", "--colors=off", ...written]);
     expect(`${ci.stdout}${ci.stderr}`).not.toMatch(/organizeImports|format|error/i);
@@ -190,6 +201,7 @@ describe("the suite move: an app with the template's shape", () => {
     const added = [
       "@wwchen/stack-auth",
       "@wwchen/stack-db",
+      "@wwchen/stack-fe",
       "@wwchen/stack-infra",
       "@wwchen/stack-notify",
     ];

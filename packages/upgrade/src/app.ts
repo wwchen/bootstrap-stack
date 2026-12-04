@@ -16,10 +16,10 @@ const installed = (root: string, name: string) => join(root, NODE_MODULES, name,
 export const pnpm = (deps: UpgradeDeps, args: string[], options?: ExecOptions) =>
   deps.exec("pnpm", ["--dir", deps.cwd, ...args], options);
 
-/** The app's TypeScript files, relative to its root: those git tracks, or, outside a repository, every one outside dependencies and build output. */
-export async function sourceFiles(deps: UpgradeDeps): Promise<string[]> {
+/** The app's files whose paths match `pattern` (TypeScript unless given), relative to its root: those git tracks, or, outside a repository, every one outside dependencies and build output. */
+export async function sourceFiles(deps: UpgradeDeps, pattern: RegExp = SOURCE): Promise<string[]> {
   const isSource = (path: string) =>
-    SOURCE.test(path) &&
+    pattern.test(path) &&
     !path.split("/").includes(NODE_MODULES) &&
     existsSync(join(deps.cwd, path));
   if (!insideGit(deps.cwd)) return walk(deps.cwd).filter(isSource);
@@ -57,7 +57,7 @@ export const hasBiome = (root: string) => existsSync(installed(root, BIOME));
 const REASON_LINES = 3;
 
 /**
- * One file's text as the app's own Biome formats it, its linter off: a moved specifier can sort differently (`@wwchen/stack/http` before `@wwchen/stack/ui`), an edited call can outgrow its line, and the app's lint checks both. The text goes through stdin, so nothing is written before every file is worked out. When Biome fails on it, the first lines it said instead.
+ * One file's text as the app's own Biome formats it, its linter off: a moved specifier can sort differently (`@wwchen/stack/http` before `@wwchen/stack-fe`), an edited call can outgrow its line, and the app's lint checks both. The text goes through stdin, so nothing is written before every file is worked out. When Biome fails on it, the first lines it said instead.
  */
 export async function format(
   deps: UpgradeDeps,
