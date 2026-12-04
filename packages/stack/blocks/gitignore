@@ -7,12 +7,6 @@ next-env.d.ts
 .vercel
 storybook-static
 
-# Local state
-.neon
-.pglite/
-.pglite.lock
-.local-db/
-
 # Secrets: only the example is committed. No pattern after these may match `.env.example`.
 .env*
 !.env.example

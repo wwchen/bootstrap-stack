@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { afterAll, describe, expect, it } from "vitest";
-import "@wwchen/stack/testing/isolate";
 import { emptyDatabase } from "../src/cli/neon.ts";
 import { startTestDatabase } from "../src/testing/index.ts";
 import * as schema from "./fixtures/schema.ts";

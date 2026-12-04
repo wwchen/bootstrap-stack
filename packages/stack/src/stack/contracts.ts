@@ -168,7 +168,7 @@ export type GateResult<P> = { ok: true; principal: P } | { ok: false; status: 40
 export type Gate<P> = (headers: Headers) => Promise<GateResult<P>>;
 /** A health probe; its fields join the health response. */
 export type HealthCheck = { name: string; check(): Promise<Record<string, string>> };
-/** A fragment's variable names: a name checked against them (`"DATABASE_URL" satisfies VariableOf<typeof dbEnv>`) fails the typecheck when the fragment drops it. */
+/** A fragment's variable names: a name checked against them (`"SOME_NAME" satisfies VariableOf<typeof someEnv>`) fails the typecheck when the fragment drops it. */
 export type VariableOf<F extends EnvFragment> = keyof F["schema"] & string;
 /** A package's share of the app's env schema, which the app merges in `defineEnv({ fragments })`. */
 export type EnvFragment<S extends z.ZodRawShape = z.ZodRawShape> = {

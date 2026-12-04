@@ -107,6 +107,29 @@ describe("the core's boundary", () => {
     expect(hits).toEqual([]);
   });
 
+  // Every text the core ships (sources, blocks, configs, owned files) names no database variable and no database tooling.
+  it("names no DATABASE_URL in src/, blocks/, configs/ or files/", () => {
+    const hits = ["src", "blocks", "configs", "files"].flatMap((dir) =>
+      readdirSync(join(root, dir), { recursive: true, encoding: "utf8" })
+        .map((f) => join(root, dir, f))
+        .filter((file) => statSync(file).isFile())
+        .filter((file) => readFileSync(file, "utf8").includes("DATABASE_URL"))
+        .map((file) => relative(root, file)),
+    );
+    expect(hits).toEqual([]);
+  });
+
+  it("carries no PGlite, Neon, migration or .local-db text in its blocks", () => {
+    const database = /pglite|neon|migration|\.local-db/i;
+    const hits = readdirSync(join(root, "blocks")).flatMap((file) =>
+      readFileSync(join(root, "blocks", file), "utf8")
+        .split("\n")
+        .filter((line) => database.test(line))
+        .map((line) => `${file}: ${line}`),
+    );
+    expect(hits).toEqual([]);
+  });
+
   it("exports nothing named ./db or ./db/*", () => {
     const names = Object.keys(pkg.exports ?? {});
     expect(names.filter((name) => name === "./db" || name.startsWith("./db/"))).toEqual([]);

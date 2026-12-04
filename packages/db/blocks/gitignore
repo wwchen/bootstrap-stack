@@ -1,0 +1,5 @@
+# Local database state
+.neon
+.pglite/
+.pglite.lock
+.local-db/

@@ -6,16 +6,10 @@
 |---|---|
 | Install | `pnpm install --frozen-lockfile` |
 | Dev server | `pnpm dev` (http://localhost:3000) |
-| Local database | Your own Neon dev branch: `stack dev-setup` once, then `stack with-neon <command>` |
-| No Neon at hand | `stack dev --pglite`: PGlite in `.local-db/`, migrated and seeded, then `next dev` |
-| Run an app script | `stack run <script> [args]` (your dev branch and `.env`, like `with-neon`) |
 | Typecheck | `pnpm typecheck` |
 | Lint / format | `pnpm lint` · `pnpm lint:fix` |
 | Tests | `pnpm test` · one file: `pnpm test tests/unit/<name>.test.ts` |
 | Storybook | `pnpm storybook` (http://localhost:6006) · every story built, as CI does: `pnpm storybook:build` |
-| DB generate / apply migration | `pnpm db:generate <name>` (snake_case, what it does: `add_widgets`) · `pnpm db:migrate` |
-| Seed the shared `seed` branch | `stack neon seed` (runs the app's `db/seed.ts`) |
-| Reset the shared preview branch | `stack neon reset-preview` (`--set-vercel` also writes its URLs into Vercel's Preview variables) |
 | Refresh what the stack writes: its blocks in this file, the files it owns and its generated modules (recorded in `stack.files.json`) | `stack sync` |
 | Check the app against the stack: `stack sync --check`, then every package's checks (what CI runs) | `stack check` |
 
@@ -25,15 +19,11 @@ Node is pinned in `.nvmrc`; pnpm is installed with `npm install -g pnpm@<version
 
 ## Stack
 
-Next.js (App Router) · TypeScript · Tailwind CSS v4 (layout only) · LDS, product theme (`@lew-ds/lds`) · Postgres on Neon (PGlite in tests) · Drizzle ORM · Vercel · `@wwchen/stack` for the shared code, configs and CLI.
-
-**Local dev runs on a Neon dev branch** (`dev/<os-user>`), cut from `seed`, which holds fake data. `stack with-neon` reads the branch's connection strings on every run and refuses the production database. Check the `[neon] <branch>` line it prints before running a database command.
-
-**One connection on PGlite.** The tests run on PGlite: a single backend. A script run while another process holds that connection is refused; stop the other process first.
+Next.js (App Router) · TypeScript · Tailwind CSS v4 (layout only) · LDS, product theme (`@lew-ds/lds`) · Vercel · `@wwchen/stack` for the shared code, configs and CLI.
 
 ## Code rules
 
-1. Relative imports carry `.ts`. The `@/` alias is allowed only in `src/app/**`, `src/components/**` and `tests/**`; in `src/lib/**`, `src/db/**`, `db/seed.ts` and `scripts/**` it is forbidden, because those files also run as plain Node.
+1. Relative imports carry `.ts`. The `@/` alias is allowed only in `src/app/**`, `src/components/**` and `tests/**`; in `src/lib/**` and `scripts/**` it is forbidden, because those files also run as plain Node.
 2. Server components by default. `"use client"` only for state, effects or event handlers, on the smallest leaf. Never on a layout.
 3. Validate at the edge: every route handler reads its body with `readJson(req, schema)` (a zod schema) before any logic. It answers a failed parse with 422 `invalid_input` and a `details` array, and a body that is not JSON with 400 `invalid_json`. A parse error anywhere else is a bug: `apiHandler` logs it and answers 500.
 4. Authorization is server-side on every request. A hidden button is not a permission. Another user's row answers 404, never 403.
@@ -55,26 +45,17 @@ The design system is LDS (Lew Design System), product theme: `@lew-ds/lds`, `@le
 - A design change lands in the component and its stories (narrow and wide) in the same change, and carries to every component that shows the same thing.
 - Stories live beside their component as `*.stories.tsx` and render the real components from fixture data; a story never hand-builds a look. `PHONE` (390px) and `SMALL_PHONE` (320px) from `@wwchen/stack/storybook` open a story narrow, and the toolbar switches light and dark.
 
-## Database rules
-
-- Drizzle schema and migrations: generate with `pnpm db:generate <name>`, review the SQL, never edit a generated migration by hand. Every migration is expand-then-contract, because the old deployment serves while the build migrates.
-- Migrations run in the Vercel build (`stack vercel-build`) or as an explicit command, never on app boot. A preview build migrates its own Neon branch and refuses production's endpoint; a production build migrates production's database before building.
-- The app uses `pg` on the pooled `DATABASE_URL`; migrations use `DATABASE_URL_UNPOOLED` when set.
-- Dev and preview branches come from `seed`, never from production, so other people's data stays out of dev and previews. Previews get their own secrets and no production third-party keys.
-- Money, if any, is stored as integer minor units, never floats.
-
 ## Security rules
 
 1. `CRON_SECRET` can only trigger scheduled jobs (counts-only responses); admin and data access never accept it.
 2. No free text from URLs is ever rendered; redirects carry short codes.
 3. Mutations require JSON and same-origin.
-4. Local tooling refuses the production database unless explicitly opted in.
-5. Connected-account tokens are encrypted at rest (AES-256-GCM).
-6. Other people's data stays out of dev and previews.
-7. Never commit secrets, `.env` or build output. No deployment's domain, Neon project id or key in the repo: code, docs and this file name variables (`APP_URL`, `NEON_PROJECT_ID`), never a value. `.env.example` is committed and stays in sync; `.env` never is.
+4. Connected-account tokens are encrypted at rest (AES-256-GCM).
+5. Previews get their own secrets and no production third-party keys.
+6. Never commit secrets, `.env` or build output. No deployment's domain or key in the repo: code, docs and this file name variables (`APP_URL`), never a value. `.env.example` is committed and stays in sync; `.env` never is.
 
 ## Non-negotiable
 
-1. Never commit secrets or `.env`. Never edit a generated migration by hand.
+1. Never commit secrets or `.env`.
 2. Never mark a task done with a failing gate command.
 3. Never merge a pull request into `main` for the owner. Open the PR, get its checks green, and stop; the owner merges.

@@ -14,6 +14,11 @@ export const dbEnv = {
     ENV_FILE: z.string().optional(),
   },
   productionRequired: ["DATABASE_URL"],
+  // A closed-port URL and a blank direct URL, so a suite never reaches a real database: Vitest sets `test.env` before anything loads `.env`, and an env loader never overrides a variable that is already set. A test that needs a database starts its own.
+  testValues: {
+    DATABASE_URL: "postgres://unused:unused@127.0.0.1:1/unused",
+    DATABASE_URL_UNPOOLED: "",
+  },
   // Stands in for a connection string during a build, which never opens a connection.
   buildPlaceholders: { DATABASE_URL: "postgres://unused:unused@127.0.0.1:1/unused" },
 } as const;

@@ -1,6 +1,5 @@
 import { sql } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
-import "@wwchen/stack/testing/isolate";
 import { startTestDatabase } from "../src/testing/index.ts";
 import { startPgliteServer } from "../src/testing/pglite.ts";
 import * as schema from "./fixtures/schema.ts";

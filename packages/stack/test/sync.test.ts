@@ -134,8 +134,9 @@ describe("syncBlocks", () => {
     const assignments = read(".env.example")
       .split("\n")
       .filter((l) => /^[A-Z_]+=/.test(l));
-    expect(assignments).toContain("DATABASE_URL=");
-    expect(assignments.length).toBeGreaterThan(5);
+    expect(assignments).toContain("CRON_SECRET=");
+    expect(assignments).not.toContain("DATABASE_URL=");
+    expect(assignments.length).toBeGreaterThan(3);
     for (const l of assignments) expect(l).toMatch(/=$/);
   });
 

@@ -176,10 +176,10 @@ describe("stack dev", () => {
   });
 });
 
-// `stack dev --pglite` keeps its database in `.local-db/`, which the core's `.gitignore` block ignores.
-describe("the core's .gitignore block", () => {
+// `stack dev --pglite` keeps its database in `.local-db/`, which the database's `.gitignore` block ignores.
+describe("the database's .gitignore block", () => {
   it("ignores .local-db", () => {
-    const block = readFileSync(new URL("../../stack/blocks/gitignore", import.meta.url), "utf8");
+    const block = readFileSync(new URL("../blocks/gitignore", import.meta.url), "utf8");
     expect(block.split("\n")).toContain(".local-db/");
   });
 });

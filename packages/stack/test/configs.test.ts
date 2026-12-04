@@ -47,7 +47,7 @@ describe("shared configs", () => {
 describe("stackVitestConfig", () => {
   it("runs setup files and forks, and sets only TZ", () => {
     const { test } = stackVitestConfig();
-    expect(test?.setupFiles).toContain("@wwchen/stack/testing/isolate");
+    expect(test?.setupFiles).toEqual([]);
     expect(test?.environment).toBe("node");
     expect(test?.pool).toBe("forks");
     expect(test?.testTimeout).toBe(60000);
@@ -91,7 +91,7 @@ describe("stackVitestConfig", () => {
         testTimeout: 5000,
       },
     });
-    expect(test?.setupFiles).toEqual(["@wwchen/stack/testing/isolate", "tests/setup.ts"]);
+    expect(test?.setupFiles).toEqual(["tests/setup.ts"]);
     expect(test?.env).toEqual({ EXTRA: "1", TZ: "Europe/Paris" });
     expect(test?.include).toEqual([...(base?.include ?? []), "custom/**/*.test.ts"]);
     expect(test?.testTimeout).toBe(5000);
@@ -115,6 +115,6 @@ describe("stackVitestConfig", () => {
 
   it("accepts a single-string setupFiles override", () => {
     const { test } = stackVitestConfig({ test: { setupFiles: "tests/setup.ts" } });
-    expect(test?.setupFiles).toEqual(["@wwchen/stack/testing/isolate", "tests/setup.ts"]);
+    expect(test?.setupFiles).toEqual(["tests/setup.ts"]);
   });
 });

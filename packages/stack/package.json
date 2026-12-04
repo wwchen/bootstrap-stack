@@ -77,10 +77,6 @@
       "types": "./dist/configs/vitest.d.ts",
       "default": "./dist/configs/vitest.js"
     },
-    "./testing/isolate": {
-      "types": "./dist/testing/isolate.d.ts",
-      "default": "./dist/testing/isolate.js"
-    },
     "./testing/next": {
       "types": "./dist/testing/next.d.ts",
       "default": "./dist/testing/next.js"

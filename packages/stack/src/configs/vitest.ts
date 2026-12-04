@@ -35,8 +35,7 @@ export function stackVitestConfig(
       testTimeout: 60000,
       hookTimeout: 60000,
       ...appTestRest,
-      // Runs before anything loads `.env`, so a test can never reach a real database.
-      setupFiles: ["@wwchen/stack/testing/isolate", ...toArray(setupFiles)],
+      setupFiles: toArray(setupFiles),
       include: [
         "tests/unit/**/*.test.{ts,tsx}",
         "tests/integration/**/*.test.{ts,tsx}",

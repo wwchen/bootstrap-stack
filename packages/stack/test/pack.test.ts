@@ -21,7 +21,7 @@ function packedPaths(packageDir: string): string[] {
 // Each published package carries the same guarantees.
 const packages = [
   { dir: "packages/stack", extra: ["configs/", "blocks/", "files/"], bin: true },
-  { dir: "packages/db", extra: ["files/"], bin: false },
+  { dir: "packages/db", extra: ["blocks/", "files/"], bin: false },
   { dir: "packages/notify", extra: ["blocks/"], bin: false },
   { dir: "packages/auth", extra: ["blocks/", "files/"], bin: false },
   { dir: "packages/infra", extra: ["blocks/"], bin: false },
