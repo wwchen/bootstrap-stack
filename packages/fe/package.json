@@ -13,7 +13,10 @@
     "node": "24.x"
   },
   "files": [
-    "dist"
+    "dist",
+    "blocks",
+    "files",
+    "configs"
   ],
   "exports": {
     ".": {
@@ -29,7 +32,12 @@
     "./storybook": {
       "types": "./dist/storybook/index.d.ts",
       "default": "./dist/storybook/index.js"
-    }
+    },
+    "./stack": {
+      "types": "./dist/stack.d.ts",
+      "default": "./dist/stack.js"
+    },
+    "./configs/biome.json": "./configs/biome.json"
   },
   "scripts": {
     "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json && node scripts/copy-css.mjs",

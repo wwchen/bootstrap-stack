@@ -1,4 +1,4 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.5.15/schema.json",
-  "extends": ["@wwchen/stack/configs/biome.json"]
+  "extends": ["@wwchen/stack/configs/biome.json", "@wwchen/stack-fe/configs/biome.json"]
 }

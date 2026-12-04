@@ -10,7 +10,6 @@
 | Typecheck | `pnpm typecheck` |
 | Lint / format | `pnpm lint` · `pnpm lint:fix` |
 | Tests | `pnpm test` · one file: `pnpm test tests/unit/<name>.test.ts` |
-| Storybook | `pnpm storybook` (http://localhost:6006) · every story built, as CI does: `pnpm storybook:build` |
 | Refresh what the stack writes: its blocks in this file, the files it owns and its generated modules (recorded in `stack.files.json`) | `stack sync` |
 | Check the app against the stack: `stack sync --check`, then every package's checks (what CI runs) | `stack check` |
 
@@ -27,17 +26,6 @@
 ## Next.js notes
 
 The request hook is `src/proxy.ts`, not `middleware.ts`. Next's own agent rules block (written by `next dev`) lives outside this block; leave it alone.
-
-## Design system
-
-The design system is LDS (Lew Design System), product theme: `@lew-ds/lds`, `@lew-ds/lds-react` and `@lew-ds/open-icons`, pinned exactly in `package.json`.
-
-- Components come from `@lew-ds/lds-react`, imported through `@wwchen/stack/ui`, which routes `Button`, `Link` and `Row` hrefs through `next/link`. An icon-only action is `IconButton`.
-- Never hand-roll a pill, button, input, table or banner. If LDS lacks something, fix it upstream in LDS, never at a call site.
-- LDS paints through its own class names; the app never restyles them. The app's own `app.css` is the only place it fills a gap.
-- Tailwind is for layout only. Its colour, type, radius and shadow utilities resolve to LDS roles through the stack's `globals.css`. No raw hex or px in a component.
-- A design change lands in the component and its stories (narrow and wide) in the same change, and carries to every component that shows the same thing.
-- Stories live beside their component as `*.stories.tsx` and render the real components from fixture data; a story never hand-builds a look. `PHONE` (390px) and `SMALL_PHONE` (320px) from `@wwchen/stack/storybook` open a story narrow, and the toolbar switches light and dark.
 
 ## Security
 

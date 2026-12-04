@@ -159,6 +159,19 @@ describe("the core's boundary", () => {
     expect(hits).toEqual([]);
   });
 
+  it("names no LDS, Tailwind or Storybook in blocks/, files/ or configs/", () => {
+    const ui = /\b(?:lds|lew-ds|tailwind(?:css)?|storybook)\b/i;
+    const hits = ["blocks", "files", "configs"].flatMap((dir) =>
+      readdirSync(join(root, dir), { recursive: true, encoding: "utf8" })
+        .map((f) => join(root, dir, f))
+        .filter((file) => statSync(file).isFile())
+        .filter((file) => ui.test(readFileSync(file, "utf8")))
+        .map((file) => relative(root, file)),
+    );
+    expect(hits).toEqual([]);
+    expect(ui.test("holds")).toBe(false);
+  });
+
   it("exports nothing named ./db or ./db/*", () => {
     const names = Object.keys(pkg.exports ?? {});
     expect(names.filter((name) => name === "./db" || name.startsWith("./db/"))).toEqual([]);

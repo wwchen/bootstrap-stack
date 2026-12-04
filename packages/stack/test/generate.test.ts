@@ -83,11 +83,10 @@ describe("the built-in package", () => {
     expect(builtin.runtime).toEqual({ env: { from: "@wwchen/stack/env", name: "coreEnv" } });
   });
 
-  it("owns next.config.ts, the health route and its UI rules, from files the package ships", () => {
+  it("owns next.config.ts and the health route, from files the package ships", () => {
     expect(builtin.files?.map((f) => f.path)).toEqual([
       "next.config.ts",
       "src/app/api/health/route.ts",
-      ".claude/rules/stack-ui.md",
     ]);
     for (const { path, source } of builtin.files ?? []) {
       expect(existsSync(fileURLToPath(source)), path).toBe(true);

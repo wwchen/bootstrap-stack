@@ -105,4 +105,4 @@ To move a pinned version (a dependency or peer of a package: `next`, `react`, th
 
 ## Release
 
-One version covers the packages, template and workflow. Merge the release-please PR on `main`: it tags `vX.Y.Z` and the release workflow publishes notify, the stack, db, auth, infra and the upgrade to npm, in that order (each after what it depends on), with provenance. A package's first publish is a step by hand; see the runbook.
+One version covers the packages, template and workflow. Merge the release-please PR on `main`: it tags `vX.Y.Z` and the release workflow publishes notify, the stack, fe, db, auth, infra and the upgrade to npm, in that order (each after what it depends on), with provenance. A package's first publish is a step by hand; see the runbook.

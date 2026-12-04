@@ -11,7 +11,7 @@ import { htmlClassName, type Theme } from "../theme.ts";
 /**
  * An app's Storybook, set up the way its root layout sets up a page: the same classes on `<html>` (theme, mode and font), the same inline icon sprite, and a router for `useRouter()`. An app's `.storybook/preview.tsx` imports its own stylesheet and font and spreads `stackPreview(...)`.
  *
- * Storybook's packages are optional peers: only an app's Storybook imports this module.
+ * Only an app's Storybook imports this module: it is built on Storybook's API.
  */
 export type StackPreviewOptions = {
   /** The app's `APP_ICONS`: the glyphs its components name, inlined as the root layout does. */

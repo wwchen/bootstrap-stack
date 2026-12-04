@@ -694,6 +694,18 @@ describe("stack sync owned files", () => {
     expect(record()).toEqual({ "src/x.ts": "@test/a" });
   });
 
+  test("hands a path recorded to @wwchen/stack to the package that claims it now", async () => {
+    mkdirSync(join(dir, ".claude/rules"), { recursive: true });
+    write(".claude/rules/stack-ui.md", "the old text\n");
+    write(FILES_RECORD, recordText({ ".claude/rules/stack-ui.md": CORE_PACKAGE }));
+    const r = await run([
+      owning("@wwchen/stack-fe", { ".claude/rules/stack-ui.md": "the new text\n" }),
+    ]);
+    expect(r.code).toBe(0);
+    expect(read(".claude/rules/stack-ui.md")).toBe("the new text\n");
+    expect(record()).toEqual({ ".claude/rules/stack-ui.md": "@wwchen/stack-fe" });
+  });
+
   test("deletes a recorded file its package no longer ships", async () => {
     await run([owning("@test/a", { "keep.ts": "k\n", "drop.ts": "d\n" })]);
     const r = await run([owning("@test/a", { "keep.ts": "k\n" })]);

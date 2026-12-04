@@ -203,11 +203,8 @@ describe("toolchain", () => {
           .filter(([d]) => d === dir)
           .map(([, path]) => path)
           .sort();
-      expect(by("stack")).toEqual([
-        ".claude/rules/stack-ui.md",
-        "next.config.ts",
-        "src/app/api/health/route.ts",
-      ]);
+      expect(by("stack")).toEqual(["next.config.ts", "src/app/api/health/route.ts"]);
+      expect(by("fe")).toEqual([".claude/rules/stack-ui.md"]);
       expect(by("db")).toEqual([".claude/rules/stack-database.md"]);
       expect(by("auth")).toEqual([
         "src/app/(auth)/actions.ts",
