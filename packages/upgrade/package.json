@@ -1,6 +1,6 @@
 {
   "name": "@wwchen/stack-upgrade",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "description": "Moves an app on @wwchen/stack onto a release: run as `pnpm dlx @wwchen/stack-upgrade@<version>` in the app, never installed in it.",
   "license": "MIT",
   "repository": {

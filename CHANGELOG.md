@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.1](https://github.com/wwchen/bootstrap-stack/compare/v0.10.0...v0.10.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* keep the app's lockfile on copier update, and correct the 0.10 upgrade's env checks and messages ([#55](https://github.com/wwchen/bootstrap-stack/issues/55)) ([a5e67a1](https://github.com/wwchen/bootstrap-stack/commit/a5e67a1755b7594d68dbbf285d8a89d3559c9c5e))
+
 ## [0.10.0](https://github.com/wwchen/bootstrap-stack/compare/v0.9.1...v0.10.0) (2026-12-04)
 
 
