@@ -1,5 +1,7 @@
+import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { STACK_PACKAGE } from "../src/cli/context.ts";
 import { runCli } from "../src/cli/index.ts";
@@ -193,6 +195,48 @@ describe("the stack CLI host", () => {
       "stack.config.ts: its default export lists packages, which come from package.json: export `defineStack({ settings })`. `pnpm dlx @wwchen/stack-upgrade` rewrites it.",
     ]);
     expect(t.out).toEqual([]);
+  });
+
+  it("points a 0.10 stack.config.ts at the upgrade when its factory import does not link", async () => {
+    const t = composing(
+      {},
+      {
+        config: () => {
+          throw new SyntaxError(
+            "The requested module '@wwchen/stack-infra/stack' does not provide an export named 'infra'",
+          );
+        },
+      },
+    );
+    expect(await runCli(["sync-blocks"], t.deps)).toBe(1);
+    expect(t.err).toEqual([
+      "stack.config.ts: it imports infra from @wwchen/stack-infra/stack, which exports only its factory as the default, and lists packages, which come from package.json: export `defineStack({ settings })`. `pnpm dlx @wwchen/stack-upgrade` rewrites it.",
+    ]);
+  });
+
+  // Vitest transforms `import()`, so the link error is taken from a real Node process and handed to the host.
+  it("points a real 0.10 stack.config.ts at the upgrade, with the error Node itself throws", async () => {
+    const root = layout([{ name: "@wwchen/stack-infra", version: STACK_PACKAGE.version }]);
+    writeFileSync(
+      join(root, "stack.config.ts"),
+      'import { infra } from "@wwchen/stack-infra/stack";\nexport default { packages: [infra()] };\n',
+    );
+    const file = pathToFileURL(join(root, "stack.config.ts")).href;
+    const script = `import(${JSON.stringify(file)}).catch((e) => { process.stdout.write(e.message); });`;
+    const message = execFileSync(process.execPath, ["-e", script], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    expect(message).toContain("does not provide an export named 'infra'");
+    const t = fakeCli();
+    t.deps.cwd = root;
+    t.deps.importModule = async () => {
+      throw new SyntaxError(message);
+    };
+    expect(await runCli(["sync-blocks"], t.deps)).toBe(1);
+    expect(t.err).toHaveLength(1);
+    expect(t.err[0]).toContain("pnpm dlx @wwchen/stack-upgrade");
+    expect(t.err[0]).toContain("infra from @wwchen/stack-infra/stack");
   });
 
   it("reports a settings entry its package's helper did not make", async () => {

@@ -18,6 +18,12 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 const describeValue = (value: unknown) =>
   value === null ? "null" : `${/^[aeiou]/.test(typeof value) ? "an" : "a"} ${typeof value}`;
 
+const REWRITE = `export \`defineStack({ settings })\`. \`pnpm dlx @wwchen/stack-upgrade\` rewrites it.`;
+
+/** Node's link-time refusal of `import { infra } from "@wwchen/stack-infra/stack"`: the suite's `/stack` entries export only their factory as the default. */
+const OLD_FACTORY_IMPORT =
+  /The requested module '(@wwchen\/stack[\w-]*\/stack)' does not provide an export named '([^']+)'/;
+
 /** The settings `stack.config.ts` gives, by package; empty when the app has no such file. */
 async function readSettings(cli: Cli): Promise<Map<string, unknown>> {
   const settings = new Map<string, unknown>();
@@ -27,6 +33,12 @@ async function readSettings(cli: Cli): Promise<Map<string, unknown>> {
     config = (await importApp(cli, STACK_CONFIG_FILE)).default;
   } catch (error) {
     const message = messageOf(error);
+    const old = OLD_FACTORY_IMPORT.exec(message);
+    if (old) {
+      throw new CliError(
+        `${STACK_CONFIG_FILE}: it imports ${old[2]} from ${old[1]}, which exports only its factory as the default, and lists packages, which come from package.json: ${REWRITE}`,
+      );
+    }
     throw new CliError(
       message.startsWith(`${STACK_CONFIG_FILE}:`) ? message : `${STACK_CONFIG_FILE}: ${message}`,
     );
@@ -36,7 +48,7 @@ async function readSettings(cli: Cli): Promise<Map<string, unknown>> {
     const listsPackages = Array.isArray((config as { packages?: unknown } | null)?.packages);
     throw new CliError(
       listsPackages
-        ? `${STACK_CONFIG_FILE}: its default export lists packages, which come from package.json: export \`defineStack({ settings })\`. \`pnpm dlx @wwchen/stack-upgrade\` rewrites it.`
+        ? `${STACK_CONFIG_FILE}: its default export lists packages, which come from package.json: ${REWRITE}`
         : `${STACK_CONFIG_FILE}: its default export is not a composition: export \`defineStack({ settings })\` as its default.`,
     );
   }
