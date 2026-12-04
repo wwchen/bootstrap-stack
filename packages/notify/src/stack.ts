@@ -1,4 +1,4 @@
-// Mail's entry for the app's `stack.config.ts`. Every `stack` command loads this module, so it imports nothing at load. This package imports no stack package, so the core's names it uses (its block files, a finding's severities, Vercel's targets) are written out here, each once.
+// Mail's `./stack` entry, which the `stack` CLI loads for an app whose package.json lists mail. Every `stack` command loads this module, so it imports nothing at load. This package imports no stack package, so the core's names it uses (its block files, a finding's severities, Vercel's targets) are written out here, each once.
 import type { notifyEnv } from "./env.ts";
 
 /** The files `stack sync-blocks` writes mail's blocks into: the core's `BLOCK_FILES`. */
@@ -38,9 +38,9 @@ const block = (file: Block["file"]): Block => ({
 });
 
 /**
- * Mail's package for the app's `stack.config.ts`: its check for `stack doctor`, and its agent rules, `.gitignore` entries and `.env.example` variables, written by `stack sync-blocks`. Its shape is the stack's `StackPackage`, written out here because this package imports no stack package.
+ * Mail's package, which takes no settings: its check for `stack doctor`, and its agent rules, `.gitignore` entries and `.env.example` variables, written by `stack sync-blocks`. Its shape is the stack's `StackPackage`, written out here because this package imports no stack package.
  */
-export function notify(): {
+export default function notify(): {
   name: string;
   doctorChecks: ((facts: Facts) => Promise<Finding[]>)[];
   blocks: Block[];

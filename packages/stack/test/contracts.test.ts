@@ -2,6 +2,7 @@ import { describe, expect, expectTypeOf, it } from "vitest";
 import {
   type Check,
   CORE_PACKAGE,
+  defineStack,
   type Export,
   FILES_RECORD,
   GENERATED,
@@ -37,6 +38,32 @@ describe("contract types", () => {
     // @ts-expect-error runtime.env is an Export, not a string
     const bad: StackPackage = { name: "p", runtime: { env: "dbEnv" } };
     expect(bad.name).toBe("p");
+  });
+});
+
+describe("defineStack", () => {
+  it("returns the config it is given", () => {
+    const settings = [
+      { package: "a", settings: 1 },
+      { package: "b", settings: 2 },
+    ];
+    expect(defineStack({ settings })).toEqual({ settings });
+  });
+
+  it("refuses two settings for one package", () => {
+    expect(() =>
+      defineStack({
+        settings: [
+          { package: "a", settings: 1 },
+          { package: "a", settings: 2 },
+        ],
+      }),
+    ).toThrow("stack.config.ts: two settings for a");
+  });
+
+  it("makes listing packages a type error, and leaves refusing it to the CLI", () => {
+    // @ts-expect-error A composition has settings; its packages come from package.json.
+    expect(() => defineStack({ packages: [] })).not.toThrow();
   });
 });
 

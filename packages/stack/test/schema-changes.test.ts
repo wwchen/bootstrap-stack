@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { runCli } from "../src/cli/index.ts";
 import { contractStatements, pendingStatements } from "../src/db/schema-changes.ts";
 import * as schema from "./fixtures/schema.ts";
-import { fakeCli, NO_CONFIG_NOTE } from "./helpers/fake-cli.ts";
+import { fakeCli } from "./helpers/fake-cli.ts";
 
 const fixtureMigrations = fileURLToPath(new URL("./fixtures/drizzle", import.meta.url));
 const templateMigrations = fileURLToPath(new URL("../../../template/drizzle", import.meta.url));
@@ -214,7 +214,7 @@ describe("stack db:check", () => {
     const t = app(schema);
     expect(await runCli(["db:check"], t.deps)).toBe(0);
     expect(t.imported).toEqual([`file://${t.deps.cwd}/src/db/schema.ts`]);
-    expect([...t.out, ...t.err]).toEqual([NO_CONFIG_NOTE]);
+    expect([...t.out, ...t.err]).toEqual([]);
   });
 
   it("exits 1 and prints each pending statement", async () => {
@@ -305,7 +305,7 @@ describe("stack db:upgrade", () => {
     const t = app(schema);
     expect(await runCli(["db:upgrade"], t.deps)).toBe(0);
     expect(t.calls).toEqual([]);
-    expect([...t.out, ...t.err]).toEqual([NO_CONFIG_NOTE]);
+    expect([...t.out, ...t.err]).toEqual([]);
   });
 
   it("fails when drizzle-kit generate fails", async () => {

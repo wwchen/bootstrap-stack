@@ -4,14 +4,7 @@ Hosting on Vercel for an app on [`@wwchen/stack`](../stack): Vercel's build comm
 
 Peer: [`@wwchen/stack`](../stack), at this package's version.
 
-`@wwchen/stack-infra/stack` exports `infra()` for the app's `stack.config.ts`, with its agent rules, written by `stack sync-blocks`:
-
-```ts
-import { defineStack } from "@wwchen/stack";
-import { infra } from "@wwchen/stack-infra/stack";
-
-export default defineStack({ packages: [infra() /* , the app's other packages */] });
-```
+Listing `@wwchen/stack-infra` in the app's `package.json` composes it: `@wwchen/stack-infra/stack`'s default export is its factory, and it takes no settings. Its agent rules are written by `stack sync-blocks`.
 
 ## Commands
 

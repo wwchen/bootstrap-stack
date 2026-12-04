@@ -4,24 +4,39 @@ import { fileURLToPath } from "node:url";
 import type { DoctorFacts } from "@wwchen/stack";
 import { describe, expect, it } from "vitest";
 import { authEnv } from "../src/env.ts";
-import { authCommands } from "../src/stack.ts";
+import auth, { authSettings } from "../src/stack.ts";
 
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
+  name: string;
   files: string[];
   exports: Record<string, unknown>;
 };
 
-describe("authCommands()", () => {
+describe("authSettings", () => {
+  it("tags the settings with the package they are for", () => {
+    const settings = { auth: async () => ({}) as never };
+    expect(authSettings(settings)).toEqual({ package: "@wwchen/stack-auth", settings });
+    expect(authSettings(settings).package).toBe(pkg.name);
+  });
+});
+
+describe("the auth factory", () => {
   let loaded = false;
-  const composed = authCommands({
+  const composed = auth({
     auth: async () => {
       loaded = true;
       throw new Error("the app's auth object is not loaded here");
     },
   });
 
+  it("refuses to build without its settings, saying what to write", () => {
+    expect(() => auth(undefined)).toThrow(
+      'needs its settings in stack.config.ts: `defineStack({ settings: [authSettings({ auth: () => import("./src/lib/auth.ts").then((m) => m.auth) })] })`',
+    );
+  });
+
   it("is named for the package, gives its commands and blocks, and does not load the app's auth object", async () => {
-    expect(composed.name).toBe("@wwchen/stack-auth");
+    expect(composed.name).toBe(pkg.name);
     expect(Object.keys(composed.commands)).toEqual(["user:create", "user:role"]);
     expect(composed.blocks.map((b) => b.file)).toEqual(["AGENTS.md", "CLAUDE.md", ".env.example"]);
     // Loading a command loads its module, not the app's auth object: only running it does.

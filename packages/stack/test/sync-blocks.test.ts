@@ -4,11 +4,12 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { builtinPackage } from "../src/cli/builtin.ts";
-import { resolveDeps } from "../src/cli/context.ts";
+import { resolveDeps, STACK_PACKAGE } from "../src/cli/context.ts";
 import { runCli } from "../src/cli/index.ts";
 import { syncBlocks as sync } from "../src/cli/sync-blocks.ts";
 import type { StackPackage } from "../src/stack/contracts.ts";
 import { fakeCli } from "./helpers/fake-cli.ts";
+import { layout, removeLayouts } from "./helpers/layout.ts";
 
 const MD = ["<!-- BEGIN:stack -->", "<!-- END:stack -->"] as const;
 const HASH = ["# BEGIN:stack", "# END:stack"] as const;
@@ -33,7 +34,10 @@ function tryRead(name: string): string | null {
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "sync-blocks-"));
 });
-afterEach(() => rmSync(dir, { recursive: true, force: true }));
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+  removeLayouts();
+});
 
 describe("syncBlocks", () => {
   test("text outside markers is preserved byte-for-byte", async () => {
@@ -367,14 +371,20 @@ describe("stack sync-blocks", () => {
     expect(tryRead("AGENTS.md")).toBeNull();
   });
 
-  test("writes the blocks of the packages stack.config.ts composes", async () => {
+  /** An app, in a folder of its own, that lists the package `@test/one` (its factory gives `composed`). */
+  function listing(composed: StackPackage) {
+    const root = layout([{ name: composed.name, version: STACK_PACKAGE.version }]);
     const t = fakeCli();
-    t.deps.cwd = dir;
-    const composed = blockPackage("@test/one", { "CLAUDE.md": "one rules\n" });
-    writeFileSync(join(dir, "stack.config.ts"), "");
-    t.deps.importModule = async () => ({ default: { packages: [composed] } });
+    t.deps.cwd = root;
+    t.deps.importModule = async () => ({ default: () => composed });
+    const text = (name: string) => readFileSync(join(root, name), "utf8");
+    return { ...t, root, text };
+  }
+
+  test("writes the blocks of the packages package.json lists", async () => {
+    const t = listing(blockPackage("@test/one", { "CLAUDE.md": "one rules\n" }));
     expect(await runCli(["sync-blocks"], t.deps)).toBe(0);
-    expect(markers(read("CLAUDE.md"))).toEqual([
+    expect(markers(t.text("CLAUDE.md"))).toEqual([
       "BEGIN:stack",
       "END:stack",
       "BEGIN:@test/one",
@@ -384,19 +394,13 @@ describe("stack sync-blocks", () => {
   });
 
   test("says each block it removes, with the package and the file", async () => {
-    const t = fakeCli();
-    t.deps.cwd = dir;
-    const composed = blockPackage("@test/one", {
-      "CLAUDE.md": "one rules\n",
-      ".gitignore": "one.log\n",
-    });
-    writeFileSync(join(dir, "stack.config.ts"), "");
-    let packages: StackPackage[] = [composed];
-    t.deps.importModule = async () => ({ default: { packages } });
+    const t = listing(
+      blockPackage("@test/one", { "CLAUDE.md": "one rules\n", ".gitignore": "one.log\n" }),
+    );
     expect(await runCli(["sync-blocks"], t.deps)).toBe(0);
     expect(t.out.filter((line) => line.startsWith("removed"))).toEqual([]);
 
-    packages = [];
+    writeFileSync(join(t.root, "package.json"), JSON.stringify({ dependencies: {} }));
     t.out.length = 0;
     expect(await runCli(["sync-blocks"], t.deps)).toBe(0);
     expect(t.out).toEqual([
@@ -405,7 +409,7 @@ describe("stack sync-blocks", () => {
       "updated CLAUDE.md",
       "updated .gitignore",
     ]);
-    expect(read("CLAUDE.md")).not.toContain("@test/one");
+    expect(t.text("CLAUDE.md")).not.toContain("@test/one");
   });
 
   test("malformed markers exit 1 with the file name", async () => {

@@ -1,59 +1,50 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { STACK_PACKAGE } from "../src/cli/context.ts";
 import { runCli } from "../src/cli/index.ts";
 import type { Command, CommandContext, StackPackage } from "../src/stack/contracts.ts";
 import { defineStack } from "../src/stack/contracts.ts";
-import { fakeCli, NO_CONFIG_NOTE } from "./helpers/fake-cli.ts";
+import { fakeCli } from "./helpers/fake-cli.ts";
+import { layout, removeLayouts } from "./helpers/layout.ts";
 
-let dir: string;
-beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "stack-host-"));
-});
-afterEach(() => rmSync(dir, { recursive: true, force: true }));
+afterEach(removeLayouts);
 
-/** A CLI in `dir` with no stack.config.ts. */
-function app() {
+/** What a fake package's `./stack` entry exports as its default: anything, so a test can break the contract. */
+type Entries = Record<string, unknown>;
+
+/**
+ * A CLI in an app whose package.json lists each name of `entries` (installed at the core's version, so `discover` accepts them), and whose `./stack` entries `importModule` answers with the default export `entries` gives. `config` is the default export's module for the app's stack.config.ts, which is written only when given.
+ */
+function composing(
+  entries: Entries,
+  options: {
+    config?: () => Record<string, unknown>;
+    peers?: Record<string, string[]>;
+  } = {},
+) {
+  const root = layout(
+    Object.keys(entries).map((name) => ({
+      name,
+      version: STACK_PACKAGE.version,
+      peers: options.peers?.[name],
+    })),
+  );
   const t = fakeCli();
-  t.deps.cwd = dir;
-  return t;
-}
-
-/** A CLI in `dir` whose stack.config.ts default-exports `config` (or whatever `load` returns). */
-function withConfig(load: () => Record<string, unknown>) {
-  const t = app();
-  writeFileSync(join(dir, "stack.config.ts"), "");
+  t.deps.cwd = root;
   const imported: string[] = [];
   t.deps.importModule = async (specifier) => {
     imported.push(specifier);
-    return load();
+    if (specifier.endsWith("/stack.config.ts") && options.config) return options.config();
+    const name = Object.keys(entries).find((n) =>
+      specifier.endsWith(`/node_modules/${n}/dist/stack.js`),
+    );
+    if (name === undefined) throw new Error(`unexpected import ${specifier}`);
+    return { default: entries[name] };
   };
-  return { ...t, imported };
+  if (options.config) writeFileSync(join(root, "stack.config.ts"), "");
+  return { ...t, root, imported };
 }
-
-/**
- * Writes the app's package.json with `dependencies` (and `devDependencies`), and an installed package.json under node_modules for each name in `installed`: its `exports`, or the text itself when it is a string that is not an export path.
- */
-function depends(
-  dependencies: Record<string, string>,
-  installed: Record<string, unknown>,
-  devDependencies: Record<string, string> = {},
-) {
-  writeFileSync(join(dir, "package.json"), JSON.stringify({ dependencies, devDependencies }));
-  for (const [name, exports] of Object.entries(installed)) {
-    const at = join(dir, "node_modules", name);
-    mkdirSync(at, { recursive: true });
-    const text =
-      typeof exports === "string" && !exports.startsWith(".")
-        ? exports
-        : JSON.stringify({ name, exports });
-    writeFileSync(join(at, "package.json"), text);
-  }
-}
-
-const composing = (...packages: StackPackage[]) =>
-  withConfig(() => ({ default: defineStack({ packages }) }));
 
 /** A package `name` whose commands each record that they ran. */
 function pkg(name: string, commands: string[], ran: string[]): StackPackage {
@@ -71,23 +62,37 @@ function pkg(name: string, commands: string[], ran: string[]): StackPackage {
   };
 }
 
+/** A factory for `package`, which ignores its settings. */
+const factoryOf = (package_: StackPackage) => () => package_;
+
 describe("the stack CLI host", () => {
-  it("runs a composed package's command with a context naming every package, built-in first", async () => {
+  it("runs a listed package's command, with a context naming every package, built-in first, in discovery order", async () => {
     const seen: { ctx?: CommandContext; args?: string[] } = {};
-    const t = composing({
-      name: "pkg",
-      commands: {
-        hello: async () => async (ctx, args) => {
-          seen.ctx = ctx;
-          seen.args = args;
-          return 0;
-        },
+    const t = composing(
+      {
+        "@scope/a": factoryOf({
+          name: "@scope/a",
+          commands: {
+            hello: async () => async (ctx, args) => {
+              seen.ctx = ctx;
+              seen.args = args;
+              return 0;
+            },
+          },
+        }),
+        "@scope/b": factoryOf({ name: "@scope/b" }),
+        "@scope/c": factoryOf({ name: "@scope/c" }),
       },
-    });
-    expect(await runCli(["hello", "a"], t.deps)).toBe(0);
-    expect(t.imported).toEqual([`file://${join(dir, "stack.config.ts")}`]);
-    expect(seen.args).toEqual(["a"]);
-    expect(seen.ctx?.packages.map((p) => p.name)).toEqual(["stack", "pkg"]);
+      { peers: { "@scope/a": ["@scope/c"] } },
+    );
+    expect(await runCli(["hello", "x"], t.deps)).toBe(0);
+    expect(seen.args).toEqual(["x"]);
+    expect(seen.ctx?.packages.map((p) => p.name)).toEqual([
+      "stack",
+      "@scope/b",
+      "@scope/c",
+      "@scope/a",
+    ]);
     expect(Object.keys(seen.ctx ?? {}).sort()).toEqual([
       "cwd",
       "env",
@@ -97,18 +102,123 @@ describe("the stack CLI host", () => {
       "log",
       "packages",
     ]);
-    expect(seen.ctx?.cwd).toBe(dir);
+    expect(seen.ctx?.cwd).toBe(t.root);
+    expect(t.imported).toHaveLength(3);
+    expect(t.err).toEqual([]);
+  });
+
+  it("runs with no stack.config.ts and says nothing on stderr", async () => {
+    const t = composing({ "@scope/a": factoryOf(pkg("@scope/a", ["hello"], [])) });
+    expect(await runCli(["sync-blocks"], t.deps)).toBe(0);
+    expect(t.err).toEqual([]);
+    expect(t.imported.some((s) => s.endsWith("stack.config.ts"))).toBe(false);
+  });
+
+  it("passes a package its settings from stack.config.ts, and undefined without them", async () => {
+    const received: Record<string, unknown> = {};
+    const record = (name: string) => (settings: unknown) => {
+      received[name] = settings;
+      return { name };
+    };
+    const t = composing(
+      { "@scope/a": record("@scope/a"), "@scope/b": record("@scope/b") },
+      {
+        config: () => ({
+          default: defineStack({ settings: [{ package: "@scope/a", settings: { n: 1 } }] }),
+        }),
+      },
+    );
+    expect(await runCli(["sync-blocks"], t.deps)).toBe(0);
+    expect(received).toEqual({ "@scope/a": { n: 1 }, "@scope/b": undefined });
+    expect("@scope/b" in received).toBe(true);
+  });
+
+  it("refuses settings for a package the app does not list", async () => {
+    const t = composing(
+      { "@scope/a": factoryOf({ name: "@scope/a" }) },
+      {
+        config: () => ({
+          default: defineStack({ settings: [{ package: "@scope/x", settings: {} }] }),
+        }),
+      },
+    );
+    expect(await runCli(["sync-blocks"], t.deps)).toBe(1);
+    expect(t.err).toEqual([
+      "stack.config.ts: settings for @scope/x, which package.json does not list.\nNothing was run.",
+    ]);
+    expect(t.out).toEqual([]);
+  });
+
+  it("reports a factory that throws as `<package>: <message>`, and runs nothing", async () => {
+    const ran: string[] = [];
+    const t = composing({
+      "@scope/a": () => {
+        throw new Error("needs its settings in stack.config.ts");
+      },
+      "@scope/b": factoryOf(pkg("@scope/b", ["hello"], ran)),
+    });
+    expect(await runCli(["hello"], t.deps)).toBe(1);
+    expect(t.err).toEqual(["@scope/a: needs its settings in stack.config.ts\nNothing was run."]);
+    expect(ran).toEqual([]);
+    expect(t.out).toEqual([]);
+  });
+
+  it("refuses a default export that is not a function, a result that is not a package, and a result named other than its package", async () => {
+    const ran: string[] = [];
+    const t = composing({
+      "@scope/a": { name: "@scope/a" },
+      "@scope/b": () => 3,
+      "@scope/c": () => ({ name: "other" }),
+      "@scope/d": () => null,
+      "@scope/e": factoryOf(pkg("@scope/e", ["hello"], ran)),
+    });
+    expect(await runCli(["hello"], t.deps)).toBe(1);
+    expect(t.err.join("\n").split("\n")).toEqual([
+      "@scope/a: its ./stack entry's default export is not a function: export the package's factory as the default.",
+      "@scope/b: its factory returned a number, not a package: return an object named @scope/b.",
+      '@scope/c: its factory returned a package named "other": name it @scope/c, as package.json does.',
+      "@scope/d: its factory returned null, not a package: return an object named @scope/d.",
+      "Nothing was run.",
+    ]);
+    expect(ran).toEqual([]);
+  });
+
+  it("reports a stack.config.ts whose default export lists packages", async () => {
+    const t = composing(
+      { "@scope/a": factoryOf({ name: "@scope/a" }) },
+      { config: () => ({ default: { packages: [] } }) },
+    );
+    expect(await runCli(["sync-blocks"], t.deps)).toBe(1);
+    expect(t.err).toEqual([
+      "stack.config.ts: its default export lists packages, which come from package.json: export `defineStack({ settings })`. `pnpm dlx @wwchen/stack-upgrade` rewrites it.",
+    ]);
+    expect(t.out).toEqual([]);
+  });
+
+  it("reports a settings entry its package's helper did not make", async () => {
+    const t = composing(
+      { "@scope/a": factoryOf({ name: "@scope/a" }) },
+      { config: () => ({ default: { settings: [3, { settings: {} }] } }) },
+    );
+    expect(await runCli(["sync-blocks"], t.deps)).toBe(1);
+    expect(t.err.join("\n").split("\n")).toEqual([
+      "stack.config.ts: settings[0] is not a package's settings: make it with the package's helper, `{ package, settings }`.",
+      "stack.config.ts: settings[1] is not a package's settings: make it with the package's helper, `{ package, settings }`.",
+      "Nothing was run.",
+    ]);
   });
 
   // A package's command refuses by throwing; the host prints the message alone and exits 1.
-  it("answers a composed command that throws with its message and exit 1", async () => {
+  it("answers a listed command that throws with its message and exit 1", async () => {
     const t = composing({
-      name: "pkg",
-      commands: {
-        fail: async () => async () => {
-          throw new Error("no such thing. Nothing changed.");
+      "@scope/a": factoryOf({
+        name: "@scope/a",
+        commands: {
+          fail: async () => async () => {
+            throw new Error("no such thing. Nothing changed.");
+          },
         },
-      },
+      }),
     });
     expect(await runCli(["fail"], t.deps)).toBe(1);
     expect(t.err).toEqual(["no such thing. Nothing changed."]);
@@ -116,113 +226,54 @@ describe("the stack CLI host", () => {
 
   it("refuses a command two packages name, naming both, and runs nothing", async () => {
     const ran: string[] = [];
-    const t = composing(pkg("a", ["hello"], ran), pkg("b", ["hello", "other"], ran));
+    const t = composing({
+      "@scope/a": factoryOf(pkg("@scope/a", ["hello"], ran)),
+      "@scope/b": factoryOf(pkg("@scope/b", ["hello", "other"], ran)),
+    });
     expect(await runCli(["other"], t.deps)).toBe(1);
     const error = t.err.join("\n");
     expect(error).toContain("hello");
-    expect(error).toMatch(/\ba\b/);
-    expect(error).toMatch(/\bb\b/);
+    expect(error).toContain("@scope/a");
+    expect(error).toContain("@scope/b");
     expect(ran).toEqual([]);
   });
 
-  it("refuses a composed package that claims a built-in command", async () => {
+  it("refuses a listed package that claims a built-in command", async () => {
     const ran: string[] = [];
-    const t = composing(pkg("pkg", ["sync-blocks"], ran));
+    const t = composing({ "@scope/a": factoryOf(pkg("@scope/a", ["sync-blocks"], ran)) });
     expect(await runCli(["sync-blocks"], t.deps)).toBe(1);
     const error = t.err.join("\n");
     expect(error).toContain("sync-blocks");
     expect(error).toContain("stack");
-    expect(error).toContain("pkg");
+    expect(error).toContain("@scope/a");
     expect(ran).toEqual([]);
     expect(t.out).toEqual([]);
   });
 
   it("prints every command with its package for an unknown command", async () => {
-    const t = composing(pkg("pkg", ["hello"], []));
+    const t = composing({ "@scope/a": factoryOf(pkg("@scope/a", ["hello"], [])) });
     expect(await runCli(["nope"], t.deps)).toBe(2);
     const usage = t.err.join("\n");
     expect(usage).toContain("usage: stack <command>");
-    expect(usage).toContain("hello  (pkg)");
+    expect(usage).toContain("hello  (@scope/a)");
     expect(usage).toContain("sync-blocks  (stack)");
-    expect(usage).not.toContain("composes no packages");
   });
 
   it("prints the usage when no command is given", async () => {
-    const t = composing(pkg("pkg", ["hello"], []));
+    const t = composing({ "@scope/a": factoryOf(pkg("@scope/a", ["hello"], [])) });
     expect(await runCli([], t.deps)).toBe(2);
-    expect(t.err.join("\n")).toContain("hello  (pkg)");
-  });
-
-  it("runs only built-ins without stack.config.ts, and says so once", async () => {
-    // An installed stack package goes unnamed: the one line already says nothing is composed.
-    depends({ "@scope/mail": "1.0.0" }, { "@scope/mail": { "./stack": "./dist/stack.js" } });
-    const ran = app();
-    expect(await runCli(["sync-blocks"], ran.deps)).toBe(0);
-    expect(ran.err).toEqual([NO_CONFIG_NOTE]);
-    expect(ran.out.join("\n")).not.toContain("composes no packages");
-
-    const unknown = app();
-    expect(await runCli(["hello"], unknown.deps)).toBe(2);
-    const lines = [...unknown.out, ...unknown.err].join("\n").split("\n");
-    expect(lines.filter((l) => l.includes("composes no packages"))).toEqual([NO_CONFIG_NOTE]);
-    expect(lines).toContain("  sync-blocks  (stack)");
-  });
-
-  describe("a stack package the app depends on", () => {
-    const warning = (name: string) =>
-      `${name} is installed but stack.config.ts does not compose it: add its \`/stack\` entry to \`packages\`, or remove the dependency.`;
-
-    it("is named on stderr when stack.config.ts does not compose it, and the command still runs", async () => {
-      depends(
-        { "@scope/mail": "1.0.0" },
-        {
-          "@scope/mail": { ".": "./dist/index.js", "./stack": "./dist/stack.js" },
-          "@scope/infra": { "./stack": "./dist/stack.js" },
-        },
-        { "@scope/infra": "1.0.0" },
-      );
-      const ran: string[] = [];
-      const t = composing(pkg("pkg", ["hello"], ran));
-      expect(await runCli(["hello"], t.deps)).toBe(0);
-      expect(ran).toEqual(["pkg:hello"]);
-      expect(t.err).toEqual([warning("@scope/mail"), warning("@scope/infra")]);
-      expect(t.out).toEqual([]);
-    });
-
-    it("is not named when stack.config.ts composes it", async () => {
-      depends({ "@scope/mail": "1.0.0" }, { "@scope/mail": { "./stack": "./dist/stack.js" } });
-      const t = composing(pkg("@scope/mail", ["hello"], []));
-      expect(await runCli(["hello"], t.deps)).toBe(0);
-      expect(t.err).toEqual([]);
-    });
-
-    // The core is the built-in package, named `stack`, and gives no `./stack` entry.
-    it("is never the core, or a dependency with no ./stack entry, or one whose manifest is missing or broken", async () => {
-      depends(
-        {
-          "@wwchen/stack": "0.10.0",
-          plain: "1.0.0",
-          string: "1.0.0",
-          missing: "1.0.0",
-          broken: "1.0.0",
-        },
-        {
-          "@wwchen/stack": { ".": "./dist/index.js", "./db": "./dist/db/index.js" },
-          plain: { ".": "./index.js" },
-          string: "./index.js",
-          broken: "{ not json",
-        },
-      );
-      const t = composing(pkg("pkg", ["hello"], []));
-      expect(await runCli(["hello"], t.deps)).toBe(0);
-      expect(t.err).toEqual([]);
-    });
+    expect(t.err.join("\n")).toContain("hello  (@scope/a)");
   });
 
   it("reports a stack.config.ts that throws", async () => {
-    const t = withConfig(() => {
-      throw new Error("Cannot find package '@wwchen/stack-infra'");
-    });
+    const t = composing(
+      {},
+      {
+        config: () => {
+          throw new Error("Cannot find package '@wwchen/stack-infra'");
+        },
+      },
+    );
     expect(await runCli(["sync-blocks"], t.deps)).toBe(1);
     expect(t.err).toHaveLength(1);
     expect(t.err[0]).toMatch(/^stack\.config\.ts:/);
@@ -231,7 +282,7 @@ describe("the stack CLI host", () => {
   });
 
   it("reports a stack.config.ts with no default export", async () => {
-    const t = withConfig(() => ({ packages: [] }));
+    const t = composing({}, { config: () => ({ settings: [] }) });
     expect(await runCli(["sync-blocks"], t.deps)).toBe(1);
     expect(t.err).toHaveLength(1);
     expect(t.err[0]).toMatch(/^stack\.config\.ts:/);
@@ -239,89 +290,61 @@ describe("the stack CLI host", () => {
   });
 
   it("reports defineStack's refusal once, with the file named once", async () => {
-    const t = withConfig(() => ({
-      default: defineStack({ packages: [pkg("a", [], []), pkg("a", [], [])] }),
-    }));
-    expect(await runCli(["sync-blocks"], t.deps)).toBe(1);
-    expect(t.err).toEqual(["stack.config.ts: two packages are named a"]);
-  });
-
-  // A factory listed without its call composes as a package with no commands and no blocks, and sync-blocks would remove its blocks.
-  it("refuses every entry that is not a package, one line each, and runs nothing", async () => {
-    const ran: string[] = [];
-    function infra(): StackPackage {
-      return pkg("@scope/infra", ["sync-blocks"], ran);
-    }
-    const authCommands = (_opts: { auth: unknown }) => pkg("@scope/auth", [], ran);
-    const t = withConfig(() => ({
-      default: {
-        packages: [
-          infra,
-          null,
-          3,
-          { commands: {} },
-          { name: "" },
-          authCommands,
-          pkg("ok", [], ran),
-        ],
+    const t = composing(
+      {},
+      {
+        config: () => ({
+          default: defineStack({
+            settings: [
+              { package: "a", settings: 1 },
+              { package: "a", settings: 2 },
+            ],
+          }),
+        }),
       },
-    }));
+    );
     expect(await runCli(["sync-blocks"], t.deps)).toBe(1);
-    expect(t.err.join("\n").split("\n")).toEqual([
-      "stack.config.ts: packages[0] is a function, not a package; call it: `infra()`",
-      "stack.config.ts: packages[1] is null, not a package",
-      "stack.config.ts: packages[2] is a number, not a package",
-      "stack.config.ts: packages[3] has no name: a package is an object with a non-empty string `name`",
-      "stack.config.ts: packages[4] has no name: a package is an object with a non-empty string `name`",
-      "stack.config.ts: packages[5] is a function, not a package; call it: `authCommands(…)`",
-      "Nothing was run.",
-    ]);
-    expect(t.out).toEqual([]);
-    expect(ran).toEqual([]);
+    expect(t.err).toEqual(["stack.config.ts: two settings for a"]);
   });
 
   it("loads a command's module only when that command runs", async () => {
     const loaded: string[] = [];
     const t = composing({
-      name: "pkg",
-      commands: {
-        hello: async () => {
-          loaded.push("hello");
-          return async () => 0;
+      "@scope/a": factoryOf({
+        name: "@scope/a",
+        commands: {
+          hello: async () => {
+            loaded.push("hello");
+            return async () => 0;
+          },
+          other: async () => {
+            loaded.push("other");
+            return async () => 0;
+          },
         },
-        other: async () => {
-          loaded.push("other");
-          return async () => 0;
-        },
-      },
+      }),
     });
     expect(await runCli(["hello"], t.deps)).toBe(0);
     expect(loaded).toEqual(["hello"]);
   });
 
   it("returns the command's exit code", async () => {
-    const t = composing({ name: "pkg", commands: { fail: async () => async () => 3 } });
+    const t = composing({
+      "@scope/a": factoryOf({ name: "@scope/a", commands: { fail: async () => async () => 3 } }),
+    });
     expect(await runCli(["fail"], t.deps)).toBe(3);
   });
-});
 
-describe("defineStack", () => {
-  it("returns the config it is given", () => {
-    const packages = [pkg("a", [], []), pkg("b", [], [])];
-    expect(defineStack({ packages })).toEqual({ packages });
-  });
-
-  it("makes a package's factory listed without its call a type error, and leaves refusing it to the CLI", () => {
-    const infra = (): StackPackage => pkg("@scope/infra", [], []);
-    // @ts-expect-error A factory, not the package it returns.
-    expect(defineStack({ packages: [infra] }).packages).toEqual([infra]);
-    // A null entry does not throw here; the stack CLI names it.
-    expect(() => defineStack({ packages: [null as unknown as StackPackage] })).not.toThrow();
-  });
-
-  it("refuses two packages with one name", () => {
-    expect(() => defineStack({ packages: [pkg("a", [], []), pkg("a", [], [])] })).toThrow(
-      "stack.config.ts: two packages are named a",
+  it("reports what discover refuses as it says it, and imports nothing", async () => {
+    const t = composing({ "@scope/a": factoryOf({ name: "@scope/a" }) });
+    writeFileSync(
+      join(t.root, "package.json"),
+      JSON.stringify({ dependencies: { "@scope/missing": "1.0.0" } }),
     );
+    expect(await runCli(["sync-blocks"], t.deps)).toBe(1);
+    expect(t.err).toEqual([
+      "@scope/missing is in package.json but not installed: run `pnpm install`.",
+    ]);
+    expect(t.imported).toEqual([]);
   });
 });

@@ -1,9 +1,11 @@
-// Sign-in's entry for the app's `stack.config.ts`. Every `stack` command loads this module, so at load it imports nothing but the core's contracts: the user commands' module (and through it the core's database helpers and the app's auth object, Better Auth and Next) loads only when one of them runs, and `@wwchen/stack/vercel` only when `stack doctor` runs the check.
+// Sign-in's `./stack` entry, which the `stack` CLI loads for an app whose package.json lists sign-in. Every `stack` command loads this module, so at load it imports nothing but the core's contracts: the user commands' module (and through it the core's database helpers and the app's auth object, Better Auth and Next) loads only when one of them runs, and `@wwchen/stack/vercel` only when `stack doctor` runs the check.
 import {
   BLOCK_FILES,
   type Command,
   type DoctorCheck,
+  type PackageSettings,
   packageBlocks,
+  type StackFactory,
   type StackPackage,
   type VariableOf,
 } from "@wwchen/stack";
@@ -23,13 +25,26 @@ const PREVIEW_OWN_SECRETS = [
 const previewOwnSecrets: DoctorCheck = async (facts) =>
   (await import("@wwchen/stack/vercel")).previewOwnSecretsCheck(PREVIEW_OWN_SECRETS)(facts);
 
+/** What `stack.config.ts` gives sign-in: `auth` loads the app's auth object (`() => import("./src/lib/auth.ts").then((m) => m.auth)`); a command calls it only once its database is set, and nothing calls it at load. */
+export type AuthSettings = { auth: AuthLoader };
+
+/** Sign-in's settings for `defineStack({ settings })`. */
+export function authSettings(settings: AuthSettings): PackageSettings<AuthSettings> {
+  return { package: "@wwchen/stack-auth", settings };
+}
+
 /**
- * Sign-in's package for the app's `stack.config.ts`: `stack user:create` and `stack user:role`, its check for `stack doctor`, and its agent rules and `.env.example` variables, written by `stack sync-blocks`. `auth` loads the app's auth object (`() => import("./src/lib/auth.ts").then((m) => m.auth)`); a command calls it only once its database is set, and nothing calls it at load.
+ * Sign-in's package: `stack user:create` and `stack user:role`, its check for `stack doctor`, and its agent rules and `.env.example` variables, written by `stack sync-blocks`. It refuses to build without its settings, because the commands need the app's auth object.
  */
-export function authCommands(opts: { auth: AuthLoader }) {
+function auth(settings: AuthSettings | undefined) {
+  if (settings === undefined) {
+    throw new Error(
+      'needs its settings in stack.config.ts: `defineStack({ settings: [authSettings({ auth: () => import("./src/lib/auth.ts").then((m) => m.auth) })] })`',
+    );
+  }
   const command = (name: "userCreate" | "userRole") => async (): Promise<Command> => {
     const run = (await import("./commands/users.ts"))[name];
-    return (ctx, args) => run(ctx, args, opts.auth);
+    return (ctx, args) => run(ctx, args, settings.auth);
   };
   return {
     name: "@wwchen/stack-auth",
@@ -41,3 +56,5 @@ export function authCommands(opts: { auth: AuthLoader }) {
     blocks: packageBlocks(BLOCKS, [BLOCK_FILES.agents, BLOCK_FILES.claude, BLOCK_FILES.envExample]),
   } satisfies StackPackage;
 }
+
+export default auth satisfies StackFactory<AuthSettings>;

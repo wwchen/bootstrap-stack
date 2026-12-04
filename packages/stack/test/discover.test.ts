@@ -1,77 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { CliError } from "../src/cli/context.ts";
 import { discover } from "../src/cli/discover.ts";
+import { layout, removeLayouts } from "./helpers/layout.ts";
 
-type Pkg = {
-  name: string;
-  version?: string;
-  stack?: boolean;
-  peers?: string[];
-  optionalPeers?: string[];
-  listed?: boolean;
-  dev?: boolean;
-};
-
-const roots: string[] = [];
-afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
-});
-
-/** Lays out a pnpm-shaped app: real folders under `.pnpm`, peers as sibling symlinks, a top-level link per listed package. */
-function layout(packages: Pkg[], extraDependencies: Record<string, string> = {}): string {
-  const root = mkdtempSync(join(tmpdir(), "discover-"));
-  roots.push(root);
-  const real = (p: Pkg) =>
-    join(
-      root,
-      "node_modules/.pnpm",
-      `${p.name.replace("/", "+")}@${p.version ?? "1.0.0"}`,
-      "node_modules",
-      p.name,
-    );
-  const byName = new Map(packages.map((p) => [p.name, p]));
-  const dependencies: Record<string, string> = { ...extraDependencies };
-  const devDependencies: Record<string, string> = {};
-  for (const p of packages) {
-    const dir = real(p);
-    mkdirSync(join(dir, "dist"), { recursive: true });
-    writeFileSync(join(dir, "dist/stack.js"), "export default {};\n");
-    const peers = [...(p.peers ?? []), ...(p.optionalPeers ?? [])];
-    writeFileSync(
-      join(dir, "package.json"),
-      JSON.stringify({
-        name: p.name,
-        version: p.version ?? "1.0.0",
-        ...(p.stack === false
-          ? {}
-          : { exports: { "./stack": { types: "./dist/stack.d.ts", default: "./dist/stack.js" } } }),
-        peerDependencies: Object.fromEntries(peers.map((n) => [n, "*"])),
-        peerDependenciesMeta: Object.fromEntries(
-          (p.optionalPeers ?? []).map((n) => [n, { optional: true }]),
-        ),
-      }),
-    );
-    for (const peer of peers) {
-      const target = byName.get(peer);
-      if (!target) continue;
-      const link = join(dir.slice(0, -p.name.length), ...peer.split("/"));
-      mkdirSync(dirname(link), { recursive: true });
-      symlinkSync(real(target), link);
-    }
-  }
-  for (const p of packages) {
-    if (p.listed === false) continue;
-    const link = join(root, "node_modules", ...p.name.split("/"));
-    mkdirSync(dirname(link), { recursive: true });
-    symlinkSync(real(p), link);
-    (p.dev ? devDependencies : dependencies)[p.name] = p.version ?? "1.0.0";
-  }
-  writeFileSync(join(root, "package.json"), JSON.stringify({ dependencies, devDependencies }));
-  return root;
-}
+afterEach(removeLayouts);
 
 const names = (root: string) => discover(root, "1.0.0").map((p) => p.name);
 const refusal = (root: string, coreVersion = "1.0.0") => {
@@ -189,5 +123,36 @@ describe("discover", () => {
       { name: "@scope/e" },
     ]);
     expect(refusal(root)).toBe("@scope/a, @scope/b and @scope/c need each other: nothing was run.");
+  });
+
+  it("never takes the core, or a need on it, even when the core exports ./stack", () => {
+    const root = layout([
+      { name: "@wwchen/stack" },
+      { name: "@scope/db", peers: ["@wwchen/stack"] },
+    ]);
+    const found = discover(root, "1.0.0");
+    expect(found.map((p) => p.name)).toEqual(["@scope/db"]);
+    expect(found[0]?.needs).toEqual([]);
+  });
+
+  it("refuses an app package.json that is not valid JSON, naming the file", () => {
+    const root = layout([{ name: "@scope/db" }]);
+    writeFileSync(join(root, "package.json"), "{ not json");
+    expect(refusal(root)).toBe("package.json is not valid JSON: fix it, then run again.");
+  });
+
+  it("refuses a listed package whose package.json is not valid JSON, naming the package", () => {
+    const root = layout([{ name: "@scope/db" }]);
+    writeFileSync(join(root, "node_modules/@scope/db/package.json"), "{ not json");
+    expect(refusal(root)).toBe(
+      "@scope/db: its package.json is not valid JSON: run `pnpm install --force`.",
+    );
+  });
+
+  it("refuses a stack package whose ./stack entry cannot be found, naming the package", () => {
+    const root = layout([{ name: "@scope/db", built: false }]);
+    expect(refusal(root)).toBe(
+      "@scope/db: its ./stack entry does not exist: build the package (`pnpm -r build` in a workspace) or run `pnpm install`.",
+    );
   });
 });

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { runCli } from "../src/cli/index.ts";
-import { fakeCli, hostOf, NO_CONFIG_NOTE, neonCalls, urlOf } from "./helpers/fake-cli.ts";
+import { fakeCli, hostOf, neonCalls, urlOf } from "./helpers/fake-cli.ts";
 
 // R31: a dev branch is never one of the shared branches or production, under either name. The project here calls production `main`, and also has a non-default branch named `production`.
 const NOT_DEV = ["seed", "seed-next", "preview", "production", "main"];
@@ -541,7 +541,6 @@ describe("stack neon reset-preview", () => {
       const t = linked(fakeCli({ branches: ["production", "seed", "preview"] }));
       expect(await runCli(["neon", "reset-preview", "--set-vercel"], t.deps)).toBe(1);
       expect(t.err).toEqual([
-        NO_CONFIG_NOTE,
         "this directory is not linked to a Vercel project: run `vercel link`.",
       ]);
       expect(t.calls).toEqual([]);

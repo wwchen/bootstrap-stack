@@ -1,9 +1,5 @@
 import type { CliDeps, Env, ExecOptions } from "../../src/cli/context.ts";
 
-/** What the host says on stderr before every command of an app with no stack.config.ts, as the fakes' apps are unless a test writes one. */
-export const NO_CONFIG_NOTE =
-  "stack.config.ts is missing: the app composes no packages, so only the stack's built-in commands run and `stack sync-blocks` writes only the stack's own blocks.";
-
 export type Call = { command: string; args: string[]; options?: ExecOptions };
 
 type Branch = { id: string; name: string; default: boolean; parent_id?: string };

@@ -71,7 +71,7 @@ Production variables are the names in `.env.example`: `DATABASE_URL`, `DATABASE_
 
 ### Checking the setup: `stack doctor`
 
-`pnpm exec stack doctor`, in the linked app, audits the Vercel project and changes nothing. It is `@wwchen/stack-infra`'s command (`infra()` in `stack.config.ts`), and each package the app composes adds its own checks to it. It reads each variable's metadata (name, type, environments, git branch, the integration's `configurationId` and comment), never a value, prints its findings errors first, and exits 1 when there is an error.
+`pnpm exec stack doctor`, in the linked app, audits the Vercel project and changes nothing. It is `@wwchen/stack-infra`'s command (listed in `package.json`), and each package the app composes adds its own checks to it. It reads each variable's metadata (name, type, environments, git branch, the integration's `configurationId` and comment), never a value, prints its findings errors first, and exits 1 when there is an error.
 
 | Severity | Finding |
 |---|---|

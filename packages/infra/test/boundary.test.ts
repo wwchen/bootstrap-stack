@@ -2,9 +2,10 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { infra } from "../src/stack.ts";
+import infra from "../src/stack.ts";
 
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
+  name: string;
   files: string[];
   exports: Record<string, unknown>;
 } & Record<string, Record<string, string> | undefined>;
@@ -67,11 +68,11 @@ describe("package boundary", () => {
   });
 });
 
-describe("infra()", () => {
+describe("infra", () => {
   const composed = infra();
 
   it("is named for the package and gives vercel-build and doctor", () => {
-    expect(composed.name).toBe("@wwchen/stack-infra");
+    expect(composed.name).toBe(pkg.name);
     expect(Object.keys(composed.commands)).toEqual(["vercel-build", "doctor"]);
     expect(composed.blocks.map((b) => b.file)).toEqual(["AGENTS.md", "CLAUDE.md"]);
   });

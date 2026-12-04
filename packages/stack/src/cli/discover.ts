@@ -35,8 +35,16 @@ function locate(name: string, from: string): string | undefined {
   }
 }
 
-const manifestOf = (dir: string): Manifest =>
-  (readJsonFile(join(dir, "package.json")) ?? {}) as Manifest;
+/** The installed package at `dir`'s manifest, which `name` is named for when it does not parse. */
+function manifestOf(dir: string, name: string): Manifest {
+  try {
+    return (readJsonFile(join(dir, "package.json")) ?? {}) as Manifest;
+  } catch {
+    throw new CliError(
+      `${name}: its package.json is not valid JSON: run \`pnpm install --force\`.`,
+    );
+  }
+}
 
 /** A stack package declares a `./stack` export. */
 function isStackPackage(manifest: Manifest): boolean {
@@ -77,14 +85,15 @@ function onCycle(stuck: Installed[]): string[] {
 }
 
 /**
- * The stack packages the app at `cwd` lists in `dependencies` and `devDependencies`, each after the ones it needs (ties by name).
- * Refuses with a `CliError` when a listed package is not installed, a package is not at `coreVersion`, a stack peer is not listed, or packages need each other.
+ * The stack packages the app at `cwd` lists in `dependencies` and `devDependencies`, each after the ones it needs (ties by name). Refuses with a `CliError` when a listed package is not installed, a package is not at `coreVersion`, a stack peer is not listed, packages need each other, a package.json does not parse, or a package's `./stack` entry does not exist.
  */
 export function discover(cwd: string, coreVersion: string): Installed[] {
-  const app = (readJsonFile(join(cwd, "package.json")) ?? {}) as {
-    dependencies?: Record<string, string>;
-    devDependencies?: Record<string, string>;
-  };
+  let app: { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
+  try {
+    app = (readJsonFile(join(cwd, "package.json")) ?? {}) as typeof app;
+  } catch {
+    throw new CliError("package.json is not valid JSON: fix it, then run again.");
+  }
   const listed = [
     ...new Set([...Object.keys(app.dependencies ?? {}), ...Object.keys(app.devDependencies ?? {})]),
   ].sort();
@@ -100,11 +109,11 @@ export function discover(cwd: string, coreVersion: string): Installed[] {
 
   const stack = listed.filter((name) => {
     const dir = dirs.get(name) as string;
-    return name !== CORE_PACKAGE && isStackPackage(manifestOf(dir));
+    return name !== CORE_PACKAGE && isStackPackage(manifestOf(dir, name));
   });
 
   const wrong = stack
-    .map((name) => ({ name, version: manifestOf(dirs.get(name) as string).version }))
+    .map((name) => ({ name, version: manifestOf(dirs.get(name) as string, name).version }))
     .filter((p) => p.version !== coreVersion);
   if (wrong.length > 0) {
     const parts = [
@@ -121,20 +130,28 @@ export function discover(cwd: string, coreVersion: string): Installed[] {
   const require = createRequire(join(cwd, "package.json"));
   for (const name of stack) {
     const dir = dirs.get(name) as string;
-    const manifest = manifestOf(dir);
+    const manifest = manifestOf(dir, name);
     const needs: string[] = [];
     for (const peer of requiredPeers(manifest)) {
       if (peer === CORE_PACKAGE) continue;
       const peerDir = locate(peer, dir);
-      if (!peerDir || !isStackPackage(manifestOf(peerDir))) continue;
+      if (!peerDir || !isStackPackage(manifestOf(peerDir, peer))) continue;
       if (stack.includes(peer)) needs.push(peer);
       else unlisted.push(`${name} needs ${peer}: \`pnpm add ${peer}@${coreVersion}\`.`);
+    }
+    let entry: string;
+    try {
+      entry = require.resolve(`${name}/stack`);
+    } catch {
+      throw new CliError(
+        `${name}: its ./stack entry does not exist: build the package (\`pnpm -r build\` in a workspace) or run \`pnpm install\`.`,
+      );
     }
     found.set(name, {
       name,
       version: manifest.version as string,
       dir,
-      entry: require.resolve(`${name}/stack`),
+      entry,
       needs: needs.sort(),
     });
   }

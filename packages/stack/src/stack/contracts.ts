@@ -1,7 +1,7 @@
-// The core's integration contracts: the values a package hands the core, through the app's `stack.config.ts` or its runtime wiring, and the names they share. None names a package or a domain concept. This module imports types only, so `stack.config.ts` and every package's `/stack` entry load it cheaply.
+// The core's integration contracts: the values a package hands the core, through its `./stack` entry or its runtime wiring, and the names they share. None names a package or a domain concept. This module imports types only, so `stack.config.ts` and every package's `/stack` entry load it cheaply.
 import type { z } from "zod";
 
-/** The file that composes the app's packages. */
+/** The file that gives the app's packages their settings. */
 export const STACK_CONFIG_FILE = "stack.config.ts";
 /** The built-in package's name, which its blocks' markers carry. */
 export const BUILTIN_PACKAGE = "stack";
@@ -110,7 +110,7 @@ export type DoctorFacts = {
 };
 export type DoctorCheck = (facts: DoctorFacts) => Promise<Finding[]>;
 
-/** What a package's `/stack` entry gives the app's `stack.config.ts`. */
+/** What a package's `./stack` entry gives the `stack` CLI. */
 export type StackPackage = {
   /** A composed package's npm name (`@scope/name`; the built-in package is `stack`): its blocks' markers, and how the host tells an installed package from a composed one. */
   name: string;
@@ -148,18 +148,16 @@ export type StackFactory<S = never> = (settings: S | undefined) => StackPackage;
 /** A package's settings in `stack.config.ts`, made by that package's helper (`authSettings({ … })`). */
 export type PackageSettings<S = unknown> = { package: string; settings: S };
 
-export type StackConfig = { packages: StackPackage[] };
+/** The app's `stack.config.ts`: the settings it gives the packages its package.json lists. */
+export type StackConfig = { settings: PackageSettings[] };
 
-/** A function has `call`, so a package's factory listed without its call (`infra` for `infra()`) is a type error in `defineStack`. */
-type NotAFactory = { call?: never };
-
-/** The app's composition, the default export of its `stack.config.ts`. Throws on two packages with one name; the `stack` CLI refuses an entry that is not a package. */
-export function defineStack(config: { packages: (StackPackage & NotAFactory)[] }): StackConfig {
+/** The default export of the app's `stack.config.ts`. Throws on two settings for one package; the `stack` CLI refuses settings for a package package.json does not list. */
+export function defineStack(config: { settings: PackageSettings[] }): StackConfig {
   const seen = new Set<string>();
-  for (const entry of config.packages) {
-    const name: unknown = (entry as Partial<StackPackage> | null)?.name;
+  for (const entry of config.settings ?? []) {
+    const name: unknown = (entry as Partial<PackageSettings> | null)?.package;
     if (typeof name !== "string") continue;
-    if (seen.has(name)) throw new Error(`${STACK_CONFIG_FILE}: two packages are named ${name}`);
+    if (seen.has(name)) throw new Error(`${STACK_CONFIG_FILE}: two settings for ${name}`);
     seen.add(name);
   }
   return config;

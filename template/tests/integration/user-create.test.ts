@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as schema from "@/db/schema";
 
 /**
- * `stack user:create`, for real: the built CLI loads this app's `stack.config.ts`, whose `authCommands` loader imports `src/lib/auth.ts` with Node's type stripping (so everything it reaches must use relative `.ts` imports), and adds the user to a throwaway database. Nothing is mocked.
+ * `stack user:create`, for real: the built CLI loads this app's `stack.config.ts`, whose `authSettings` loader imports `src/lib/auth.ts` with Node's type stripping (so everything it reaches must use relative `.ts` imports), and adds the user to a throwaway database. Nothing is mocked.
  */
 
 const root = fileURLToPath(new URL("../..", import.meta.url));

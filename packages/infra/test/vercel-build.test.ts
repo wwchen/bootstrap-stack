@@ -1,6 +1,6 @@
 import type { StackPackage } from "@wwchen/stack";
 import { describe, expect, it } from "vitest";
-import { infra } from "../src/stack.ts";
+import infra from "../src/stack.ts";
 import { fakeContext } from "./helpers/context.ts";
 
 /** A package whose build steps each record their run in `ran`, or throw `fail`'s message. */

@@ -1,4 +1,4 @@
-// `stack user:create <email> [--admin] [--preview]` adds a real user to sign in as, through the app's own auth object (the loader `authCommands({ auth })` is given in `stack.config.ts`). Sign-in never creates users; this is how the first admin exists. A duplicate email is an error, not a silent no-op.
+// `stack user:create <email> [--admin] [--preview]` adds a real user to sign in as, through the app's own auth object (the loader `authSettings({ auth })` gives `stack.config.ts`). Sign-in never creates users; this is how the first admin exists. A duplicate email is an error, not a silent no-op.
 //
 // `stack user:role <email> <admin|user> [--preview]` changes an existing user's role the same way.
 //
@@ -16,7 +16,7 @@ export type AuthUsers = Pick<StackAuth, "users">;
 export type AuthLoader = () => Promise<AuthUsers>;
 
 const PREVIEW_FLAG = "--preview";
-const NOT_AUTH = "stack.config.ts: authCommands' `auth` loader must return a StackAuth.";
+const NOT_AUTH = "stack.config.ts: the `auth` setting must load a StackAuth.";
 
 /**
  * The app's `auth.users`, with the database every command here uses: the dev branch's connection (when nothing else names a database), or the `preview` branch's with `--preview`, wins over `.env` (or the file ENV_FILE names), which fills in only what is still unset. The app's modules read process.env, which is the CLI's `ctx.env`, so this sets it before loading them.

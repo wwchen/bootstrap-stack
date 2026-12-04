@@ -31,6 +31,13 @@ describe("package boundary", () => {
     }
   });
 
+  // The app lists notify itself, so `stack` finds it; a dependency would hide it from the app's package.json.
+  it("takes @wwchen/stack-notify as a peer and a devDependency, never a dependency", () => {
+    expect(pkg.peerDependencies?.["@wwchen/stack-notify"]).toBe("workspace:*");
+    expect(pkg.devDependencies?.["@wwchen/stack-notify"]).toBe("workspace:*");
+    expect(names("dependencies")).not.toContain("@wwchen/stack-notify");
+  });
+
   it("names no other @wwchen/stack-* package than @wwchen/stack-notify", () => {
     for (const section of SECTIONS) {
       const others = names(section).filter(
