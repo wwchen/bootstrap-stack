@@ -120,7 +120,7 @@ It also moves any import still on a path the suite's packages took (`@wwchen/sta
 
 ### The lines it leaves to change by hand
 
-Each line reads `<file>:<line>: <what to change by hand>`. The 0.10 PR's description does not list them: an app's `copier-update` is the copy from its previous release, and 0.9's does not collect them. They are on the page of the workflow run that opened the PR (from the PR's checks, or the Actions tab): the run's summary lists every one under **stack-upgrade left these to change by hand**, and warning annotations mark the first ones on their files (GitHub keeps only the first few per step). Read them in the summary: a second run does not say every one again (`NAME is also defined by …`, below, is said only on the run that moves the env onto fragments). From the next release on, the PR's description lists them. Among them:
+Each line reads `<file>:<line>: <what to change by hand>`. The 0.10 PR's description does not list them: an app's `copier-update` is the copy from its previous release, and 0.9's does not collect them. They are on the page of the workflow run that opened the PR (from the PR's checks, or the Actions tab): the run's summary lists every one under **stack-upgrade left these to change by hand**, and warning annotations mark the first ones on their files (GitHub keeps only the first few per step). Read them in the summary: a second run does not say every one again (`NAME is defined by …`, below, is said only on the run that moves the env onto fragments). From the next release on, the PR's description lists them. Among them:
 
 - a call in a shape it does not rewrite: `apiHandler` options that spread an object or name both `auth` and `gate`, `healthRoute` with both `db` and `checks`, a `defineEnv` whose options it cannot lay out, a `vitest.config.ts` that does not call `stackVitestConfig`;
 - `StackEnv`, which `@wwchen/stack/env` does not export: use the type of the app's env (`typeof env`);
@@ -129,7 +129,7 @@ Each line reads `<file>:<line>: <what to change by hand>`. The 0.10 PR's descrip
 - `reword this comment: …`, for a comment of the app's own wording on the `defineEnv` call or `vitest.config.ts`'s `stackVitestConfig` call that the rewrite makes false (the template's own text of either the upgrade rewrites to this release's);
 - `Biome could not format …; run pnpm lint:fix`, with what Biome said.
 
-**`<file>:<line>: NAME is also defined by <fragment>; keep one`** needs doing before the app runs again. The app's own `schema` defines a variable a fragment defines too, and `defineEnv` throws `NAME is defined twice: by <fragment> and the app's schema` wherever the env loads, so the app fails at startup, and its build and tests fail, until one of the two is removed. Delete the app's field and keep the fragment's, unless the app's rule differs on purpose; then compare the two before choosing.
+**`<file>:<line>: NAME is defined by <fragment>: remove the app's own, and set its value in the environment`** needs doing before the app runs again. The app's own `schema` defines a variable a fragment defines too, and `defineEnv` throws `NAME is defined by <fragment>: remove it from the app's schema` wherever the env loads, so the app fails at startup, and its build and tests fail, until the app's field is removed. A package's variable is the package's, its default included: an app never defines it again, and sets the value it wants in its environment (`.env` locally, the deployment's variables on Vercel) instead.
 
 ### Order on the hand path
 

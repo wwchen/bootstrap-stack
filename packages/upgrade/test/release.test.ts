@@ -716,7 +716,7 @@ export const env = defineEnv({ fragments: [coreEnv, dbEnv, connectionsEnv, authE
     const { code: exit, out } = await upgrade(root);
     expect(exit).toBe(0);
     expect(out).toContain(
-      "stack-upgrade: src/lib/env.ts:13: EMAIL_FROM is also defined by notifyEnv; keep one",
+      "stack-upgrade: src/lib/env.ts:13: EMAIL_FROM is defined by notifyEnv: remove the app's own, and set its value in the environment",
     );
     expect(read(root, "src/lib/env.ts").split("\n")[12]).toBe("    EMAIL_FROM: z.string().min(3),");
   });
