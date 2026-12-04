@@ -16,7 +16,8 @@
 | DB generate / apply migration | `pnpm db:generate <name>` (snake_case, what it does: `add_widgets`) · `pnpm db:migrate` |
 | Seed the shared `seed` branch | `stack neon seed` (runs the app's `db/seed.ts`) |
 | Reset the shared preview branch | `stack neon reset-preview` (`--set-vercel` also writes its URLs into Vercel's Preview variables) |
-| Refresh the stack blocks in this file | `stack sync` (`--check` in CI) |
+| Refresh what the stack writes: its blocks in this file, the files it owns and its generated modules (recorded in `stack.files.json`) | `stack sync` |
+| Check the app against the stack: `stack sync --check`, then every package's checks (what CI runs) | `stack check` |
 
 **Gate:** `pnpm typecheck && pnpm lint && pnpm test` must pass before any task is marked done. Never mark a task done with a failing gate command.
 
