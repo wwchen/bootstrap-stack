@@ -19,7 +19,7 @@ import {
   resolveTheme,
   StackRoot,
   THEME_COOKIE,
-} from "../src/ui/index.tsx";
+} from "../src/index.tsx";
 
 describe("next/link bindings", () => {
   it("renders an anchor with the href for Button", () => {
@@ -80,7 +80,7 @@ describe("StackRoot", () => {
 });
 
 describe("globals.css", () => {
-  const css = readFileSync(new URL("../src/ui/globals.css", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../src/globals.css", import.meta.url), "utf8");
 
   it("sets the layer order and imports lew-ds in layer(lds)", () => {
     expect(css).toContain("@layer theme, base, lds, components, utilities;");

@@ -13,7 +13,7 @@ export function htmlClassName(theme: Theme, extra?: string): string {
 /**
  * The server-side theme read: the `theme` cookie, `light` unless it says `dark`. Dark mode is correct in the FIRST server response, before any client script runs, because the root layout calls this during render and writes the class onto `<html>`.
  *
- * `next/headers.js` is imported on call, not at the top: `@wwchen/stack/ui` also re-exports the design system's components, and a client component importing a Button from it must not pull `next/headers` into the client bundle.
+ * `next/headers.js` is imported on call, not at the top: `@wwchen/stack-fe` also re-exports the design system's components, and a client component importing a Button from it must not pull `next/headers` into the client bundle.
  */
 export async function resolveTheme(): Promise<Theme> {
   const { cookies } = await import("next/headers.js");

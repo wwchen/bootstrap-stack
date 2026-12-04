@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync, spawnSync } from "node:child_process";
-// Renders the template into the workspace's two apps: `examples/basic`, with every package, and `examples/minimal`, with the core and infra alone. Each is what `copier copy` produces for a new app with those answers, built and tested by this repository's CI. They are never committed; run `pnpm example` to build the packages, render them, install them and sync each.
+// Renders the template into the workspace's two apps: `examples/basic`, with every package, and `examples/minimal`, with the core, infra and fe alone. Each is what `copier copy` produces for a new app with those answers, built and tested by this repository's CI. They are never committed; run `pnpm example` to build the packages, render them, install them and sync each.
 //
 //   node scripts/render-example.mjs
 //

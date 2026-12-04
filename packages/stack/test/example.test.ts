@@ -28,12 +28,17 @@ describe("the example apps", () => {
       "@wwchen/stack",
       "@wwchen/stack-auth",
       "@wwchen/stack-db",
+      "@wwchen/stack-fe",
       "@wwchen/stack-infra",
       "@wwchen/stack-notify",
     ]);
   });
 
-  it("minimal lists the core and infra, and no other stack package", () => {
-    expect(stackPackages("minimal")).toEqual(["@wwchen/stack", "@wwchen/stack-infra"]);
+  it("minimal lists the core, infra and fe, and no other stack package", () => {
+    expect(stackPackages("minimal")).toEqual([
+      "@wwchen/stack",
+      "@wwchen/stack-fe",
+      "@wwchen/stack-infra",
+    ]);
   });
 });

@@ -27,13 +27,13 @@ const ICON_PROP = /(?<![\w-])(iconStart|iconEnd|icon|name)=/g;
 const GLYPH = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 
 /** A file that imports the design system, where `icon: "…"` in an object is an option's glyph. */
-const IMPORTS_LDS = /from "(?:@wwchen\/stack\/ui|@lew-ds\/lds-react)"/;
+const IMPORTS_LDS = /from "(?:@wwchen\/stack-fe|@lew-ds\/lds-react)"/;
 
 /** An icon named as data: `icon: "home"` (or `iconStart`/`iconEnd`) in an object literal. */
 const ICON_DATA = /\b(?:icon|iconStart|iconEnd):\s*"([^"]+)"/g;
 
 /**
- * Whether the file renders an LDS component, however it imports it: an app's own re-export (`@/components/ui/lds`) is as much LDS as `@wwchen/stack/ui`. A file that does is where a glyph listed as data (`{ href: "/", icon: "home" }`, handed on as `<Icon name={view.icon} />`) is drawn.
+ * Whether the file renders an LDS component, however it imports it: an app's own re-export (`@/components/ui/lds`) is as much LDS as `@wwchen/stack-fe`. A file that does is where a glyph listed as data (`{ href: "/", icon: "home" }`, handed on as `<Icon name={view.icon} />`) is drawn.
  */
 function rendersLds(text: string): boolean {
   for (const tag of text.matchAll(/<([A-Z]\w*)/g)) {

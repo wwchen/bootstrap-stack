@@ -1,5 +1,5 @@
 import type { Preview } from "@storybook/nextjs-vite";
-import { stackPreview } from "@wwchen/stack/storybook";
+import { stackPreview } from "@wwchen/stack-fe/storybook";
 import { Inter } from "next/font/google";
 import { APP_ICONS } from "../src/components/app-icons.ts";
 import "../src/app/globals.css";

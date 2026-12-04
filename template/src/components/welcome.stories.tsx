@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { PHONE, SMALL_PHONE } from "@wwchen/stack/storybook";
+import { PHONE, SMALL_PHONE } from "@wwchen/stack-fe/storybook";
 import { Welcome } from "./welcome.tsx";
 
 const member = { email: "someone@example.com", role: "user" };

@@ -6,16 +6,17 @@ A shared stack for small apps: Next.js 16, Neon Postgres, Better Auth (magic lin
 
   | Package | For |
   |---|---|
-  | `@wwchen/stack` | env validation, the Next.js integration, connected accounts, the lew-ds wiring, shared tool configs, and the `stack` CLI |
+  | `@wwchen/stack` | env validation, the Next.js integration, connected accounts, shared tool configs, and the `stack` CLI |
   | `@wwchen/stack-db` | the database, optional: its client and variables, the migrations check, test databases (PGlite, or Postgres through `TEST_DATABASE_URL`), and the Neon branch and migration commands (`stack with-neon`, `stack dev`, `stack neon`, `stack db:check`, …) |
   | `@wwchen/stack-auth` | sessions and invite-only sign-in: `createAuth`, the Better Auth provider and its tables, the `proxy.ts` helpers |
   | `@wwchen/stack-notify` | sending mail: Resend in production, a sink file everywhere else |
+  | `@wwchen/stack-fe` | the front end: the lew-ds wiring, theme cookie, icon sprite and its usage check, the Tailwind and LDS stylesheets, and the Storybook preview |
   | `@wwchen/stack-infra` | hosting on Vercel: `stack vercel-build` (each composed package's build steps, then `next build`) and `stack doctor` (a read-only audit of the Vercel project, with each composed package's checks) |
   | `@wwchen/stack-upgrade` | moves an app onto a release: run with `pnpm dlx` by Copier's task on `copier update`, never installed in the app |
 
 - **A Copier template** (`template/`, with `copier.yml` at the repository root): a new app, ready to deploy, with a Storybook (built in CI, and deployable as a second Vercel project), plus the CI, Renovate and `copier update` workflows that keep it current.
 
-`examples/basic` (every package) and `examples/minimal` (the core and `@wwchen/stack-infra` alone, with no database, sign-in or mail) are the template rendered: never committed, rendered fresh by this repository's CI and by `pnpm example`, then built and tested, so the template cannot drift from a working app.
+`examples/basic` (every package) and `examples/minimal` (the core, `@wwchen/stack-infra` and `@wwchen/stack-fe` alone, with no database, sign-in or mail) are the template rendered: never committed, rendered fresh by this repository's CI and by `pnpm example`, then built and tested, so the template cannot drift from a working app.
 
 ## Principles
 
@@ -96,7 +97,7 @@ To move a pinned version (a dependency or peer of a package: `next`, `react`, th
 
 | Path | What it is |
 |---|---|
-| `packages/stack`, `packages/db`, `packages/auth`, `packages/notify`, `packages/infra`, `packages/upgrade` | `@wwchen/stack`, `@wwchen/stack-db`, `@wwchen/stack-auth`, `@wwchen/stack-notify`, `@wwchen/stack-infra`, `@wwchen/stack-upgrade`, each built with `tsc` |
+| `packages/stack`, `packages/fe`, `packages/db`, `packages/auth`, `packages/notify`, `packages/infra`, `packages/upgrade` | `@wwchen/stack`, `@wwchen/stack-fe`, `@wwchen/stack-db`, `@wwchen/stack-auth`, `@wwchen/stack-notify`, `@wwchen/stack-infra`, `@wwchen/stack-upgrade`, each built with `tsc` |
 | `template/`, `copier.yml` | the Copier template |
 | `examples/basic`, `examples/minimal` | the template rendered by `pnpm example`, with every package and with the core and infra alone (git-ignored) |
 | `.github/workflows/app-ci.yml` | the CI apps call (`ci-passed` is the one required check) |

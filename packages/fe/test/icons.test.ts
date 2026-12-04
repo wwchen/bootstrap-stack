@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { checkIcons } from "../src/ui/icons.ts";
+import { checkIcons } from "../src/icons.ts";
 
 function project(files: Record<string, string>): string {
   const dir = mkdtempSync(join(tmpdir(), "stack-icons-"));
@@ -53,7 +53,7 @@ describe("checkIcons", () => {
 
   it("counts an icon in an object literal only when the file imports lew-ds", () => {
     const srcDir = project({
-      "with.tsx": `import { SegmentedControl } from "@wwchen/stack/ui";\nconst o = [{ icon: "add" }];`,
+      "with.tsx": `import { SegmentedControl } from "@wwchen/stack-fe";\nconst o = [{ icon: "add" }];`,
       "without.tsx": `const o = [{ icon: "zzz-nope" }];`,
     });
     expect(checkIcons({ srcDir, appIcons: ["add"] }).unknown).toEqual([]);

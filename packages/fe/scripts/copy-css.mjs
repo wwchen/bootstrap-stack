@@ -1,8 +1,8 @@
-// tsc does not emit CSS. Copy src/ui/*.css to dist/ui/ so the "./ui/*.css" exports resolve.
+// tsc does not emit CSS. Copy src/*.css to dist/ so the "./globals.css" and "./app.css" exports resolve.
 import { cpSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 
-const from = new URL("../src/ui/", import.meta.url);
-const to = new URL("../dist/ui/", import.meta.url);
+const from = new URL("../src/", import.meta.url);
+const to = new URL("../dist/", import.meta.url);
 
 if (existsSync(from)) {
   mkdirSync(to, { recursive: true });

@@ -44,11 +44,12 @@ const sourceRoots: [prefix: string, dir: string][] = [
   ["", "packages/stack/src/"],
   ["@auth/", "packages/auth/src/"],
   ["@db/", "packages/db/src/"],
+  ["@fe/", "packages/fe/src/"],
   ["@infra/", "packages/infra/src/"],
   ["@upgrade/", "packages/upgrade/src/"],
 ];
 
-/** Every package source file as [path under src/, code with comments removed]; the other packages' paths start with their prefix (`@auth/`, `@db/`, `@infra/`, `@upgrade/`). */
+/** Every package source file as [path under src/, code with comments removed]; the other packages' paths start with their prefix (`@auth/`, `@db/`, `@fe/`, `@infra/`, `@upgrade/`). */
 function sourceFiles(): [string, string][] {
   return sourceRoots.flatMap(([prefix, dir]) => {
     const src = fileURLToPath(new URL(dir, repoRoot));
@@ -73,15 +74,8 @@ describe("toolchain", () => {
   it("the stack depends on zod alone, with these peers", () => {
     expect(Object.keys(stackPkg.dependencies).sort()).toEqual(["zod"]);
     expect(Object.keys(stackPkg.peerDependencies).sort()).toEqual([
-      "@lew-ds/lds",
-      "@lew-ds/lds-react",
-      "@lew-ds/open-icons",
-      "@storybook/nextjs-vite",
       "drizzle-orm",
       "next",
-      "react",
-      "react-dom",
-      "storybook",
       "typescript",
     ]);
   });
@@ -125,11 +119,13 @@ describe("toolchain", () => {
     }
   });
 
-  // `@wwchen/stack/storybook` is built on Storybook's API: an optional peer, which copier-update moves with the stack.
-  it("Storybook is an optional peer the template installs", () => {
+  // `@wwchen/stack-fe/storybook` is built on Storybook's API: fe's peers are required, and the template installs them at fe's pins.
+  it("fe's Storybook peers are required and the template installs them", () => {
+    const fe = JSON.parse(read("packages/fe/package.json"));
     for (const name of ["@storybook/nextjs-vite", "storybook"]) {
-      expect(stackPkg.peerDependenciesMeta[name], name).toEqual({ optional: true });
-      expect(templatePkg.devDependencies[name], name).toBeDefined();
+      expect(fe.peerDependencies[name], name).toBeDefined();
+      expect(fe.peerDependenciesMeta?.[name], name).toBeUndefined();
+      expect(templatePkg.devDependencies[name], name).toBe(fe.peerDependencies[name]);
     }
     expect(templatePkg.scripts["storybook:build"]).toBe("storybook build");
   });
@@ -164,6 +160,7 @@ describe("toolchain", () => {
     expect(appPackages).toEqual([
       "@wwchen/stack-auth",
       "@wwchen/stack-db",
+      "@wwchen/stack-fe",
       "@wwchen/stack-infra",
       "@wwchen/stack-notify",
     ]);
@@ -306,8 +303,13 @@ describe("toolchain", () => {
   });
 
   it("every exports entry points into dist", () => {
-    for (const [key, target] of Object.entries(stackPkg.exports)) {
-      expect(JSON.stringify(target), key).toMatch(/"\.\/(dist|configs|blocks)\//);
+    const fe = JSON.parse(read("packages/fe/package.json"));
+    for (const pkg of [stackPkg, fe]) {
+      for (const [key, target] of Object.entries(pkg.exports)) {
+        expect(JSON.stringify(target), `${pkg.name} ${key}`).toMatch(
+          /"\.\/(dist|configs|blocks)\//,
+        );
+      }
     }
   });
 

@@ -3,7 +3,7 @@
  *
  * Import this file FIRST in the app's stylesheet, then Tailwind:
  *
- *   @import "@wwchen/stack/ui/globals.css";
+ *   @import "@wwchen/stack-fe/globals.css";
  *   @import "tailwindcss";
  *
  * The layer order below must be the first `@layer` statement Tailwind's own sees: LDS sits after Tailwind's preflight (so it styles bare buttons and links) and before `components` and `utilities` (so a layout utility on an LDS element still wins). LDS's root tokens therefore also win over any Tailwind default that shares their name (`--radius-lg`, `--shadow-sm`, `--leading-tight`): LDS is the system.

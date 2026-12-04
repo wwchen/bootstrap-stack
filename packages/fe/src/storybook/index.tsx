@@ -5,8 +5,8 @@ import {
 } from "next/dist/shared/lib/app-router-context.shared-runtime.js";
 import { type ReactNode, useEffect } from "react";
 import { MINIMAL_VIEWPORTS } from "storybook/viewport";
-import { StackRoot } from "../ui/index.tsx";
-import { htmlClassName, type Theme } from "../ui/theme.ts";
+import { StackRoot } from "../index.tsx";
+import { htmlClassName, type Theme } from "../theme.ts";
 
 /**
  * An app's Storybook, set up the way its root layout sets up a page: the same classes on `<html>` (theme, mode and font), the same inline icon sprite, and a router for `useRouter()`. An app's `.storybook/preview.tsx` imports its own stylesheet and font and spreads `stackPreview(...)`.

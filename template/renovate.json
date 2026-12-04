@@ -19,6 +19,8 @@
         "@electric-sql/pglite-socket",
         "storybook",
         "@storybook/nextjs-vite",
+        "tailwindcss",
+        "@tailwindcss/vite",
         "typescript"
       ],
       "enabled": false
