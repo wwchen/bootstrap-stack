@@ -168,6 +168,54 @@ describe("0.11's step", () => {
     );
   });
 
+  it("gives auth its settings when the app lists auth and its config names no authCommands, and prints one whose auth object it cannot find", async () => {
+    const config = [
+      HEADER_010,
+      'import { defineStack } from "@wwchen/stack";',
+      'import { infra } from "@wwchen/stack-infra/stack";',
+      'import { notify } from "@wwchen/stack-notify/stack";',
+      "",
+      "export default defineStack({",
+      "  packages: [infra(), notify()],",
+      "});",
+      "",
+    ].join("\n");
+    const listed = pkg(
+      "@wwchen/stack",
+      "@wwchen/stack-infra",
+      "@wwchen/stack-notify",
+      "@wwchen/stack-auth",
+    );
+    const root = bare({
+      "package.json": listed,
+      "stack.config.ts": config,
+      "src/lib/auth.ts": "export const auth = {};\n",
+    });
+    const { code, out } = await upgrade(root);
+    expect(code).toBe(0);
+    expect(read(root, "stack.config.ts")).toBe(read(join(repo, "template"), "stack.config.ts"));
+    expect(out).toContain(
+      "stack-upgrade: stack.config.ts: rewritten to give @wwchen/stack-auth its settings; the packages come from package.json",
+    );
+    expect(out).not.toContain("deleted");
+    const again = await upgrade(root);
+    expect(read(root, "stack.config.ts")).toBe(read(join(repo, "template"), "stack.config.ts"));
+    expect(again.out).not.toContain("stack.config.ts");
+
+    // Auth's object elsewhere: the config is left, and the line says what to write.
+    const elsewhere = bare({
+      "package.json": listed,
+      "stack.config.ts": config,
+      "src/server/auth.ts": "export const auth = {};\n",
+    });
+    const left = await upgrade(elsewhere);
+    expect(read(elsewhere, "stack.config.ts")).toBe(config);
+    expect(left.out).toContain(
+      'stack-upgrade: stack.config.ts:7: the app lists @wwchen/stack-auth, and has no src/lib/auth.ts; make its default export defineStack({ settings: [authSettings({ auth: () => import("<the file>").then((m) => m.<its auth object>) })] }), with authSettings from "@wwchen/stack-auth/stack", or every `stack` command refuses to run',
+    );
+    expect(left.out).not.toContain("deleted");
+  });
+
   it("deletes stack.config.ts when no package needs settings", async () => {
     const config = [
       HEADER_010,

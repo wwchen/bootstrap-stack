@@ -1,4 +1,4 @@
-// `stack.config.ts` holds only the settings the app gives its packages, which package.json lists: 0.10's `defineStack({ packages: [...] })` becomes `defineStack({ settings: [...] })`, auth's `authCommands({ auth })` becoming `authSettings({ auth })` with its loader as it is, and the file goes when no package takes settings. An app that lists auth and has no config gets the template's.
+// `stack.config.ts` holds only the settings the app gives its packages, which package.json lists: 0.10's `defineStack({ packages: [...] })` becomes `defineStack({ settings: [...] })`, auth's `authCommands({ auth })` becoming `authSettings({ auth })` with its loader as it is, and the file goes when no package takes settings. An app that lists auth and has no config gets the template's, and one whose config names no `authCommands` gets the template's loader.
 import type * as TS from "typescript";
 import { AUTH, STACK, stackEntry } from "../modules.ts";
 import { AUTH_FILE, STACK_CONFIG } from "../paths.ts";
@@ -9,6 +9,7 @@ import {
   type Edit,
   findProperty,
   hasConflictMarkers,
+  importsOf,
   lineOf,
   parse,
   propertyValue,
@@ -162,6 +163,17 @@ export function stackConfigStep(
   const stray = [...factories.keys()].find((local) => usedOutside(ts, sf, local, inPackages));
   if (stray) return todo(oldImports[0], `${stray} is used outside packages; ${rewrite}`);
 
+  // An app that lists auth gives it settings whatever its packages named: auth's `/stack` entry refuses to load without them.
+  if (settings.length === 0 && lists(AUTH)) {
+    const missing = authMissing(ts, read);
+    if (missing) {
+      return todo(
+        packages,
+        `the app lists ${AUTH}, and ${missing}; make its default export ${SETTINGS_BY_HAND}, or every \`stack\` command refuses to run`,
+      );
+    }
+    settings.push(`authSettings({ auth: ${LOADER} })`);
+  }
   if (settings.length === 0) {
     const own = sf.statements.find(
       (s) =>
@@ -192,7 +204,7 @@ export function stackConfigStep(
   if (!property)
     return todo(optionsObject, `the upgrade cannot lay out defineStack's options; ${rewrite}`);
   edits.push(...property);
-  // The factories' imports go; auth's entry gives authSettings in their place.
+  // The factories' imports go; auth's entry gives authSettings in their place, or a new import of it follows the stack's.
   let authImport = false;
   for (const decl of oldImports) {
     const from = (decl.moduleSpecifier as TS.StringLiteral).text;
@@ -213,8 +225,16 @@ export function stackConfigStep(
         kept.length > 0 ? `import { ${kept.sort().join(", ")} } from ${quote}${from}${quote};` : "",
     });
   }
-  if (!authImport)
-    return todo(packages, `authCommands does not come from "${AUTH_STACK}"; ${rewrite}`);
+  if (!authImport) {
+    const anchor = importsOf(ts, sf, STACK)[0];
+    if (!anchor) return todo(packages, `the upgrade cannot place authSettings' import; ${rewrite}`);
+    const quote = text[anchor.moduleSpecifier.getStart(sf)] as string;
+    edits.push({
+      start: anchor.end,
+      end: anchor.end,
+      text: `\nimport { authSettings } from ${quote}${AUTH_STACK}${quote};`,
+    });
+  }
   // The template's header says the file lists the packages; this release's says it gives their settings.
   for (const range of ts.getLeadingCommentRanges(text, 0) ?? []) {
     if (text.slice(range.pos, range.end) === HEADER_010) {
