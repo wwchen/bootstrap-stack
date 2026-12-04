@@ -504,13 +504,29 @@ describe("0.11's step", () => {
       "tests/new.test.ts": health(
         'vi.doMock("@/stack/health", () => ({ healthChecks: () => [] }));',
       ),
+      // A helper that points the route at a test database through the mock.
+      "tests/unit.test.ts": [
+        'import { vi } from "vitest";',
+        "",
+        "async function call(db: unknown) {",
+        '  vi.doMock("@/lib/db", () => ({ db, pool: { end: async () => {} } }));',
+        '  const { GET } = await import("@/app/api/health/route");',
+        '  return GET(new Request("http://localhost/api/health"));',
+        "}",
+        "",
+        "export { call };",
+        "",
+      ].join("\n"),
     });
     const line =
-      "stack-upgrade: tests/old.test.ts:4: the health route runs its checks from @/stack/health and never imports @/lib/db, so this mock does not keep it off the database: mock @/stack/health's healthChecks instead, as the template's tests/integration/routes.test.ts does";
+      "stack-upgrade: tests/old.test.ts:4: the health route runs its checks from @/stack/health and never imports @/lib/db, so this mock does not reach it: to keep the route off the database, mock @/stack/health's healthChecks, as the template's tests/integration/routes.test.ts does; to point its check at a test database, set DATABASE_URL";
     const { out } = await upgrade(root);
     expect(out).toContain(line);
     // The mock in the test that does not load the health route, and the test that mocks its checks, are left alone.
-    expect(out.split("\n").filter((l) => l.includes("this mock"))).toEqual([line]);
+    expect(out.split("\n").filter((l) => l.includes("this mock"))).toEqual([
+      line,
+      line.replace("tests/old.test.ts:4", "tests/unit.test.ts:4"),
+    ]);
     expect((await upgrade(root)).out).toContain(line);
   });
 

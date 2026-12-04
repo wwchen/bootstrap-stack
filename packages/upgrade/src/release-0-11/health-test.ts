@@ -1,4 +1,4 @@
-// The health route reaches the database only through the checks `@/stack/health` gives it, and never imports `@/lib/db`. A test that mocks `@/lib/db` around the route, to show the route leaves the database alone without a token, passes whatever the route does; each such mock is pointed out, with what to mock instead, on every run while it is there.
+// The health route reaches the database only through the checks `@/stack/health` gives it, and never imports `@/lib/db`. A test that mocks `@/lib/db` around the route, to show the route leaves the database alone without a token or to point it at a test database, no longer tests the route; each such mock is pointed out, with what to do instead, on every run while it is there.
 import type * as TS from "typescript";
 import { type FileChange, moduleReferences, NO_CHANGE, type Todo, type Ts } from "../syntax.ts";
 
@@ -46,7 +46,7 @@ export function healthMockTodos(ts: Ts, sf: TS.SourceFile, path: string): FileCh
     .map((mock) => ({
       pos: (mock.parent as TS.CallExpression).getStart(sf),
       say: (line: number) =>
-        `${path}:${line}: the health route runs its checks from ${CHECKS} and never imports ${DB}, so this mock does not keep it off the database: mock ${CHECKS}'s healthChecks instead, as the template's tests/integration/routes.test.ts does`,
+        `${path}:${line}: the health route runs its checks from ${CHECKS} and never imports ${DB}, so this mock does not reach it: to keep the route off the database, mock ${CHECKS}'s healthChecks, as the template's tests/integration/routes.test.ts does; to point its check at a test database, set DATABASE_URL`,
     }));
   return { edits: [], todos };
 }

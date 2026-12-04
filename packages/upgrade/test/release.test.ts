@@ -119,7 +119,7 @@ describe("this release's edits", () => {
         "  AGENTS.md",
         "  CLAUDE.md",
         'stack-upgrade: pnpm-workspace.yaml: minimumReleaseAgeExclude exempts every package of the stack by pattern, "@wwchen/*", in place of @wwchen/stack, @wwchen/stack-auth, @wwchen/stack-notify',
-        "stack-upgrade: tests/integration/routes.test.ts:37: the health route runs its checks from @/stack/health and never imports @/lib/db, so this mock does not keep it off the database: mock @/stack/health's healthChecks instead, as the template's tests/integration/routes.test.ts does",
+        "stack-upgrade: tests/integration/routes.test.ts:37: the health route runs its checks from @/stack/health and never imports @/lib/db, so this mock does not reach it: to keep the route off the database, mock @/stack/health's healthChecks, as the template's tests/integration/routes.test.ts does; to point its check at a test database, set DATABASE_URL",
         'stack-upgrade: tests/integration/routes.test.ts:153: a string names the command "sync-blocks", which `stack` runs as `stack sync`; renaming it to "sync" is optional',
       ].join("\n"),
     );
