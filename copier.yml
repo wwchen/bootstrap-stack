@@ -33,6 +33,8 @@ _skip_if_exists:
   - CLAUDE.md
   - .gitignore
   - .env.example
+  # The app's lockfile: Copier runs `_tasks` in its old and new renders too, so each holds a lockfile its `pnpm install` wrote, and an update would patch their difference into the app's. The app's own install keeps it right.
+  - pnpm-lock.yaml
   # Scaffold once.
   - package.json
   - pnpm-workspace.yaml

@@ -258,6 +258,12 @@ describe("toolchain", () => {
     expect(skipped).toMatch(/^ {2}- drizzle\/\*\*$/m);
   });
 
+  // Copier runs the tasks in the renders it diffs on update, so their `pnpm install` lockfiles would be patched into the app's.
+  it("copier.yml never patches the app's lockfile on update", () => {
+    const skipped = read("copier.yml").split("_skip_if_exists:")[1]?.split("\n_tasks:")[0] ?? "";
+    expect(skipped).toMatch(/^ {2}- pnpm-lock\.yaml$/m);
+  });
+
   it("copier.yml refuses app names that would break the source they render into", () => {
     const validator = read("copier.yml").split("\napp_name:")[1]?.split("\napp_slug:")[0] ?? "";
     expect(validator).toContain("regex_search('[\"\\\\\\\\{}<>]')");
