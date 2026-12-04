@@ -2,7 +2,7 @@
 import type { DoctorCheck, StackFactory, StackPackage } from "@wwchen/stack";
 import { dbCommands } from "./cli/commands.ts";
 
-/** The database's and the core's variables, checked by `stack doctor`; named, so a failure names it. */
+/** The database's variables and the Neon integration, checked by `stack doctor`; named, so a failure names it. */
 const databaseChecks: DoctorCheck = async (facts) =>
   (await import("./doctor.ts")).databaseChecks(facts);
 

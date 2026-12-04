@@ -1,4 +1,4 @@
-// The database's share of `stack vercel-build` and `stack doctor` (a composed hosting package's commands): the migrate build step, and the checks of the database variables, the Neon Vercel integration and the core's own secrets. This package's `./stack` entry contributes them; never re-exported from `index.ts`, because it reaches the commands' `migrate`.
+// The database's share of `stack vercel-build` and `stack doctor` (a composed hosting package's commands): the migrate build step, and the checks of the database variables and the Neon Vercel integration. This package's `./stack` entry contributes them; never re-exported from `index.ts`, because it reaches the commands' `migrate`.
 //
 // The build step, Neon's documented pattern: the build applies the migrations, so the deployment never goes live on a schema it was not built for.
 // - Preview: migrates the one shared `preview` branch (see `stack neon reset-preview`), which lacks this PR's new migrations. Refuses if any of its database URLs turns out to be production.
@@ -16,9 +16,6 @@ import {
   VERCEL_TARGET,
   type VercelTarget,
 } from "@wwchen/stack";
-import type { connectionsEnv } from "@wwchen/stack/connections/env";
-import type { coreEnv } from "@wwchen/stack/env";
-import { previewOwnSecretsCheck } from "@wwchen/stack/vercel";
 import { migrate } from "./cli/neon.ts";
 import type { dbEnv } from "./env.ts";
 import { endpointOf } from "./target.ts";
@@ -34,12 +31,6 @@ export const DATABASE_URL_VARIABLES = [DATABASE_URL, DATABASE_URL_UNPOOLED] as c
 /** What the Neon Vercel integration writes on every variable it creates. */
 export const NEON_INTEGRATION_COMMENT =
   "The Neon Postgres integration sets this environment variable automatically";
-
-/** The core's secrets a preview must hold its own value of, never production's (runbook §3). */
-const PREVIEW_OWN_SECRETS = [
-  "TOKEN_ENCRYPTION_KEY" satisfies VariableOf<typeof connectionsEnv>,
-  "CRON_SECRET" satisfies VariableOf<typeof coreEnv>,
-] as const;
 
 const hostOf = (url: string): string => {
   try {
@@ -113,7 +104,7 @@ const fromNeonIntegration = (v: EnvVarMeta) =>
   (v.comment?.includes(NEON_INTEGRATION_COMMENT) === true &&
     v.target.includes(VERCEL_TARGET.preview));
 
-/** The database's and the core's variables, on metadata alone. */
+/** The database's variables and the Neon integration, on metadata alone. */
 export async function databaseChecks(h: DoctorFacts): Promise<Finding[]> {
   const findings: Finding[] = [];
   const add = (severity: Severity, message: string) => findings.push({ severity, message });
@@ -131,8 +122,6 @@ export async function databaseChecks(h: DoctorFacts): Promise<Finding[]> {
         "point Preview at the shared `preview` branch: `stack neon reset-preview --set-vercel`.",
     );
   }
-
-  findings.push(...(await previewOwnSecretsCheck(PREVIEW_OWN_SECRETS)(h)));
 
   for (const target of Object.values(VERCEL_TARGET)) {
     if (covering(h, PRODUCTION_DATABASE_HOST, target).length === 0) {

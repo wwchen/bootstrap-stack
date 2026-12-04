@@ -54,6 +54,8 @@ The callback lands on `next` with `?connection=<provider>&result=<code>`, where 
 
 Each stack package the app's `package.json` lists adds its own commands: `@wwchen/stack-db` gives the Neon branch and migration commands (`stack with-neon`, `stack dev`, `stack dev-setup`, `stack run`, `stack neon`, `stack db:check`, `stack db:generate`, `stack db:upgrade`), `@wwchen/stack-auth` gives `stack user:create` and `stack user:role`, and `@wwchen/stack-infra` gives `stack vercel-build` and `stack doctor` (their READMEs). When two composed packages give one command, `stack` runs nothing and names both; so too for a package whose `./stack` entry's default export is not a factory, or whose factory throws or returns something other than a package named as its `package.json`.
 
+The core gives `stack doctor` one check of its own: a warning when `CRON_SECRET` or `TOKEN_ENCRYPTION_KEY` is one variable for Production and Preview, so a preview never holds production's secret. Each composed package checks its own variables (`@wwchen/stack-db` the database's and the Neon integration's, `@wwchen/stack-auth` sign-in's secrets, `@wwchen/stack-notify` `RESEND_API_KEY`).
+
 `stack.config.ts` is optional: it gives the listed packages their settings (`defineStack({ settings: [authSettings({ … })] })`), and `stack` refuses settings for a package `package.json` does not list. A package that needs settings and has none refuses to build, saying what to write.
 
 ## Versioning

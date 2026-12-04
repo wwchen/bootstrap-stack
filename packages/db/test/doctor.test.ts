@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { databaseChecks } from "../src/doctor.ts";
 import db from "../src/stack.ts";
 
-// The database package's share of `stack doctor` (infra's command): the database, the Neon integration and the core's own secrets. Infra reads the facts and prints the findings.
+// The database package's share of `stack doctor` (infra's command): the database variables and the Neon integration. Infra reads the facts and prints the findings; the core checks its own secrets.
 
 const NEON_COMMENT = "The Neon Postgres integration sets this environment variable automatically";
 
@@ -26,7 +26,6 @@ const healthyVars = () => [
   meta("DATABASE_URL_UNPOOLED", ["production"]),
   meta("DATABASE_URL", ["preview"], { type: "sensitive" }),
   meta("DATABASE_URL_UNPOOLED", ["preview"], { type: "sensitive" }),
-  meta("CRON_SECRET", ["production"]),
 ];
 
 const hosting = (envs: EnvVarMeta[]): DoctorFacts => ({
@@ -36,7 +35,6 @@ const hosting = (envs: EnvVarMeta[]): DoctorFacts => ({
 });
 
 const audit = (h: DoctorFacts): Promise<Finding[]> => databaseChecks(h);
-const severities = async (h: DoctorFacts) => (await audit(h)).map((f) => f.severity);
 const messages = async (h: DoctorFacts) =>
   (await audit(h)).map((f) => `${f.severity}: ${f.message}`).join("\n");
 
@@ -78,29 +76,6 @@ describe("the database package's doctor checks", () => {
         meta("SOME_OTHER", ["preview"], { configurationId: "icfg_other" }),
       ]);
       expect(await messages(h)).not.toContain("Neon Vercel integration");
-    });
-  });
-
-  describe("secrets shared between Production and Preview", () => {
-    it.each(["TOKEN_ENCRYPTION_KEY", "CRON_SECRET"])(
-      "warns when one %s variable targets both",
-      async (key) => {
-        const h = hosting([...healthyVars(), meta(key, ["production", "preview"])]);
-        expect(await audit(h)).toContainEqual({
-          severity: "warning",
-          message: `${key} is one variable for Production and Preview: give Preview its own value, so a preview can never use production's.`,
-        });
-      },
-    );
-
-    it("does not warn about separate variables, or a shared non-secret", async () => {
-      const h = hosting([
-        ...healthyVars(),
-        meta("TOKEN_ENCRYPTION_KEY", ["production"]),
-        meta("TOKEN_ENCRYPTION_KEY", ["preview"]),
-        meta("APP_NAME", ["production", "preview"]),
-      ]);
-      expect(await severities(h)).not.toContain("warning");
     });
   });
 

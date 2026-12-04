@@ -112,12 +112,35 @@ describe("the core's boundary", () => {
     expect(names.filter((name) => name === "./db" || name.startsWith("./db/"))).toEqual([]);
   });
 
-  it("gives, as the built-in package, sync and its blocks, and nothing of the database", () => {
+  it("gives, as the built-in package, sync, its blocks and the check of its own secrets", () => {
     const builtin = builtinPackage();
     expect(Object.keys(builtin.commands ?? {})).toEqual(["sync"]);
-    expect(builtin.buildSteps).toBeUndefined();
-    expect(builtin.doctorChecks).toBeUndefined();
+    expect(builtin.doctorChecks?.map((check) => check.name)).toEqual(["previewOwnSecrets"]);
     expect(builtin.checks).toBeUndefined();
     expect(builtin.blocks?.length).toBeGreaterThan(0);
+  });
+
+  it("gives, as the built-in package, nothing of the database", async () => {
+    const builtin = builtinPackage();
+    const commands = Object.keys(builtin.commands ?? {});
+    for (const command of ["with-neon", "dev", "dev-setup", "run", "neon"]) {
+      expect(commands, command).not.toContain(command);
+    }
+    expect(commands.filter((command) => command.startsWith("db:"))).toEqual([]);
+    expect(builtin.buildSteps).toBeUndefined();
+    // Every database variable shared by Production and Preview, and set nowhere: the doctor check names none of them.
+    const variables = ["DATABASE_URL", "DATABASE_URL_UNPOOLED", "PRODUCTION_DATABASE_HOST"];
+    const shared = variables.map((key, i) => ({
+      id: `env_${i}`,
+      key,
+      type: "encrypted",
+      target: ["production", "preview", "development"],
+    }));
+    for (const envs of [shared, []]) {
+      for (const check of builtin.doctorChecks ?? []) {
+        const findings = await check({ project: "app", framework: "nextjs", envs });
+        expect(findings.filter((f) => variables.some((v) => f.message.includes(v)))).toEqual([]);
+      }
+    }
   });
 });
