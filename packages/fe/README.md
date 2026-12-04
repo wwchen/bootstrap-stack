@@ -14,7 +14,7 @@ Peers, all required and pinned exactly: [`@wwchen/stack`](../stack) at this pack
 | `@wwchen/stack-fe/app.css` | the CSS partial `globals.css` imports for what LDS leaves to the app |
 | `@wwchen/stack-fe/storybook` | an app's Storybook set up as its root layout sets up a page: `stackPreview({ icons, fontVariable, bodyClassName })` (the `<html>` theme classes with a light/dark toolbar, the icon sprite, a logging stand-in for the App Router's `useRouter()`, the viewports), and `PHONE` and `SMALL_PHONE` story globals |
 
-`@wwchen/stack-fe/stack` is the entry the `stack` CLI composes: `stack sync` writes the front end's agent blocks (the Design system section and the Storybook command) and its `.gitignore` entry for `storybook-static`, and owns `.claude/rules/stack-ui.md`, the UI conventions for `src/app/**` and `src/components/**`. `@wwchen/stack-fe/configs/biome.json` is the Biome config an app extends after the core's: it excludes `storybook-static` and parses Tailwind's directives in CSS.
+`@wwchen/stack-fe/stack` is the entry the `stack` CLI composes: `stack sync` writes the front end's agent blocks (the Design system section and the Storybook command) and its `.gitignore` entry for `storybook-static`, and owns three files: `.claude/rules/stack-ui.md` (the UI conventions for `src/app/**` and `src/components/**`), `.storybook/main.ts` (Storybook's config, with Tailwind's Vite plugin) and `storybook-deploy/vercel.json` (the Storybook preview's Vercel config). `@wwchen/stack-fe/configs/biome.json` is the Biome config an app extends after the core's: it excludes `storybook-static` and parses Tailwind's directives in CSS.
 
 ## What an app writes
 

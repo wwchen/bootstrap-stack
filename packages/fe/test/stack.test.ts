@@ -13,14 +13,21 @@ describe("fe's ./stack entry", () => {
     expect(built.name).toBe(pkg.name);
     expect(built.blocks?.map((b) => b.file)).toEqual(["AGENTS.md", "CLAUDE.md", ".gitignore"]);
     for (const { source } of built.blocks ?? []) expect(readFileSync(source, "utf8")).toBeTruthy();
-    expect(built.files?.map((f) => f.path)).toEqual([".claude/rules/stack-ui.md"]);
+    expect(built.files?.map((f) => f.path)).toEqual([
+      ".claude/rules/stack-ui.md",
+      ".storybook/main.ts",
+      "storybook-deploy/vercel.json",
+    ]);
     for (const { path, source } of built.files ?? []) {
       expect(fileURLToPath(source)).toBe(
         fileURLToPath(new URL(`../files/${path}`, import.meta.url)),
       );
-      expect(readFileSync(source, "utf8")).toContain(
-        "Owned by @wwchen/stack-fe: `stack sync` writes this file.",
-      );
+      // JSON holds no comment: `stack check` catches an edit to it.
+      if (!path.endsWith(".json")) {
+        expect(readFileSync(source, "utf8")).toContain(
+          "Owned by @wwchen/stack-fe: `stack sync` writes this file.",
+        );
+      }
     }
     const keys: Record<string, unknown> = built;
     for (const key of ["commands", "buildSteps", "doctorChecks", "runtime", "checks"]) {

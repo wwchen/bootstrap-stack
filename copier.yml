@@ -47,6 +47,8 @@ _skip_if_exists:
   # The same for what the `stack sync` task writes from the packages: the file record and the generated modules. The old render's follow its answers, the app's its package.json, and their difference patched in would leave conflict markers where the update's own `stack sync` runs next. That `stack sync` keeps them right.
   - stack.files.json
   - src/stack/**
+  # The second Vercel project's deploy config, which `@wwchen/stack-fe` owns and `stack sync` writes (runbook: "Storybook previews"): Copier's old render holds the template's file and its new render fe's, so an app's copy that differs from the old one would get their difference as conflict markers. Skipped, the upgrade records it and the update's own `stack sync` writes fe's.
+  - storybook-deploy/vercel.json
   # Scaffold once.
   - package.json
   - pnpm-workspace.yaml
@@ -61,9 +63,8 @@ _skip_if_exists:
   # The app's: its crons are the app's own schedules (src/jobs.ts). Keep the stack's installCommand and buildCommand (`pnpm exec stack vercel-build`, which runs each package's build steps, a database's migrations among them, before building) as scaffolded.
   - vercel.json
   - .claude/launch.json
-  # The app's Storybook preview: it imports the app's own stylesheet, font and icons; and the second Vercel project's config is the app's (runbook: "Storybook previews"). `.storybook/main.ts` is the stack's, so its fixes arrive with `copier update`.
+  # The app's Storybook preview: it imports the app's own stylesheet, font and icons.
   - .storybook/preview.tsx
-  - storybook-deploy/vercel.json
   - drizzle
   - drizzle/**
   - db/seed.ts

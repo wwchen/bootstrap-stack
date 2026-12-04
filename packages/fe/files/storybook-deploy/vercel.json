@@ -4,5 +4,5 @@
   "installCommand": "cd .. && npm install -g pnpm@12.14.0 && pnpm install --frozen-lockfile",
   "buildCommand": "cd .. && pnpm storybook:build --output-dir storybook-deploy/storybook-static",
   "outputDirectory": "storybook-static",
-  "ignoreCommand": "git diff --quiet ${VERCEL_GIT_PREVIOUS_SHA:-HEAD^} HEAD -- . ../src ../.storybook ../public ../package.json ../pnpm-lock.yaml ../next.config.ts ../next.config.app.ts ../postcss.config.mjs ../tsconfig.json"
+  "ignoreCommand": "[ -n \"$VERCEL_GIT_PREVIOUS_SHA\" ] && git diff --quiet \"$VERCEL_GIT_PREVIOUS_SHA\" HEAD -- . ../src ../.storybook ../public ../package.json ../pnpm-lock.yaml ../next.config.ts ../next.config.app.ts ../postcss.config.mjs ../tsconfig.json"
 }

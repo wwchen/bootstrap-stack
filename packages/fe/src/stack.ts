@@ -8,10 +8,14 @@ const BLOCKS = new URL("../blocks/", import.meta.url);
 const FILES = new URL("../files/", import.meta.url);
 
 /** The paths of the files the front end owns in an app. */
-const OWNED_FILES = [".claude/rules/stack-ui.md"] as const;
+const OWNED_FILES = [
+  ".claude/rules/stack-ui.md",
+  ".storybook/main.ts",
+  "storybook-deploy/vercel.json",
+] as const;
 
 /**
- * The front end's package, which takes no settings: its agent rules and `.gitignore` entries and the UI rules file, which `stack sync` writes.
+ * The front end's package, which takes no settings: its agent rules and `.gitignore` entries the UI rules file, the Storybook config and the preview's deploy config, which `stack sync` writes.
  */
 function fe() {
   return {
