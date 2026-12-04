@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { runCli } from "../src/cli/index.ts";
 
-// The litmus: an app of the core and infra alone (`examples/minimal`, the template rendered with no database, sign-in or mail) builds, deploys and checks clean. Its existence is the point: the core works with nothing else. The tests drive the real CLI in-process over the rendered examples and never write into them.
+// The litmus: an app of only the packages every app lists, the core, infra and fe (`examples/minimal`, the template rendered with no database, sign-in or mail) builds, deploys and checks clean. Its existence is the point: the core works with no optional package. The tests drive the real CLI in-process over the rendered examples and never write into them.
 
 const examples = fileURLToPath(new URL("../../../examples/", import.meta.url));
 const minimal = `${examples}minimal`;
@@ -91,7 +91,7 @@ const records = (dir: string) =>
 
 const NEXT_BUILD = { command: "pnpm", args: ["exec", "next", "build"] };
 
-describe("an app of the core and infra alone", () => {
+describe("an app of the core, infra and fe alone", () => {
   it.each(["preview", "production"])(
     "vercel-build on %s runs next build and nothing before it",
     async (environment) => {
@@ -154,6 +154,25 @@ describe("an app of the core and infra alone", () => {
     }
   });
 
+  it("minimal's CLAUDE.md has the Design system section from fe's block and none from the core's", () => {
+    rendered(minimal);
+    const text = readFileSync(`${minimal}/CLAUDE.md`, "utf8");
+    const block = (owner: string) =>
+      text.match(new RegExp(`<!-- Owned by ${owner}:[\\s\\S]*?(?=<!-- Owned by |$)`))?.[0] ?? "";
+    expect(text.match(/^## Design system$/gm)).toHaveLength(1);
+    expect(block("@wwchen/stack-fe")).toContain("## Design system");
+    expect(block("@wwchen/stack")).not.toContain("## Design system");
+  });
+
+  it("minimal's .gitignore holds storybook-static inside fe's block", () => {
+    rendered(minimal);
+    const text = readFileSync(`${minimal}/.gitignore`, "utf8");
+    const fe =
+      text.match(/# BEGIN:@wwchen\/stack-fe\n([\s\S]*?)# END:@wwchen\/stack-fe/)?.[1] ?? "";
+    expect(fe).toContain("storybook-static");
+    expect(text.match(/^storybook-static$/gm)).toHaveLength(1);
+  });
+
   it("stack with no command lists no database or user command", async () => {
     rendered(minimal);
     const run = await stack(minimal, []);
@@ -163,12 +182,12 @@ describe("an app of the core and infra alone", () => {
     expect(listed).not.toMatch(/db:|neon|user:|migrate|seed|with-neon|dev-setup/);
   });
 
-  it("stack.files.json names only the core's and infra's files, each of which exists", () => {
+  it("stack.files.json names only the core's, infra's and fe's files, each of which exists", () => {
     rendered(minimal);
     const owned = records(minimal);
     expect(Object.keys(owned).length).toBeGreaterThan(0);
     for (const [path, owner] of Object.entries(owned)) {
-      expect(["@wwchen/stack", "@wwchen/stack-infra"], path).toContain(owner);
+      expect(["@wwchen/stack", "@wwchen/stack-infra", "@wwchen/stack-fe"], path).toContain(owner);
     }
     for (const path of Object.keys(owned))
       expect(existsSync(`${minimal}/${path}`), path).toBe(true);

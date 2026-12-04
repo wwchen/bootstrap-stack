@@ -1,5 +1,6 @@
 // The syntax-tree helpers every edit shares. A change is a text splice at a node's position; the upgrade then formats each file it wrote with the app's Biome, when the app has one.
 import type * as TS from "typescript";
+import { STACK } from "./modules.ts";
 
 export type Ts = typeof TS;
 
@@ -119,6 +120,50 @@ export function moduleReferences(ts: Ts, sf: TS.SourceFile): ModuleReference[] {
   };
   visit(sf);
   return found;
+}
+
+/** How a release's step moves a set of the stack's paths: each old path with the specifier that replaces it, which specifiers are old paths, and the line to do by hand for an old path `moved` does not hold, worded after `<file>:<line>: `. */
+export type PathMove = {
+  moved: ReadonlyMap<string, string>;
+  isOld(specifier: string): boolean;
+  unknown(specifier: string): string;
+};
+
+/**
+ * Moves every module reference (static, dynamic, side-effect, `import type`, `import x = require`, `vi.mock`) on one of `move.moved`'s paths to its new specifier, splicing the literal's text so its quote stays. Any other path `move.isOld` accepts is a line to do by hand, worded by `move.unknown`. A comment is never changed. A string outside an import that is exactly one of `move.moved`'s paths may name the module (a path built for `import()`, a mock's name), and no old path resolves once the step has run, so it is pointed out on every run while it is there.
+ */
+export function movePaths(ts: Ts, sf: TS.SourceFile, path: string, move: PathMove): FileChange {
+  const edits: Edit[] = [];
+  const todos: Todo[] = [];
+  const references = moduleReferences(ts, sf);
+  for (const { literal } of references) {
+    if (!move.isOld(literal.text)) continue;
+    const to = move.moved.get(literal.text);
+    if (to) {
+      edits.push({ start: literal.getStart(sf) + 1, end: literal.end - 1, text: to });
+      continue;
+    }
+    const said = move.unknown(literal.text);
+    todos.push({ pos: literal.getStart(sf), say: (line) => `${path}:${line}: ${said}` });
+  }
+
+  const specifiers = new Set<TS.Node>(references.map((r) => r.literal));
+  const visit = (node: TS.Node): void => {
+    if (ts.isStringLiteralLike(node) && !specifiers.has(node)) {
+      const { text: name } = node;
+      const to = move.moved.get(name);
+      if (to) {
+        todos.push({
+          pos: node.getStart(sf),
+          say: (line) =>
+            `${path}:${line}: a string names "${name}" outside an import, a path ${STACK} does not export; if it names the module, change it to "${to}"`,
+        });
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return { edits, todos };
 }
 
 /** The static import declarations of `module`. */

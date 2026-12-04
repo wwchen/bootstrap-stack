@@ -5,6 +5,9 @@ export const WORKSPACE = "pnpm-workspace.yaml";
 export const STACK_CONFIG = "stack.config.ts";
 export const VITEST_CONFIG = "vitest.config.ts";
 export const DRIZZLE_CONFIG = "drizzle.config.ts";
+export const BIOME_CONFIG = "biome.json";
+/** The Biome config that may hold comments, which Biome reads only where there is no `biome.json`. */
+export const BIOME_JSONC = "biome.jsonc";
 /** The files `stack sync` writes whole, each with the package that owns it. */
 export const FILES_RECORD = "stack.files.json";
 /** The module `stack sync` generates with the fragments of the packages the app lists. */

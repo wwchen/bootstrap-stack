@@ -12,6 +12,7 @@
     "@wwchen/stack": "0.10.0",
     "@wwchen/stack-auth": "0.10.0",
     "@wwchen/stack-db": "<stack version>",
+    "@wwchen/stack-fe": "<stack version>",
     "@wwchen/stack-infra": "0.10.0",
     "@wwchen/stack-notify": "0.10.0",
     "drizzle-orm": "0.45.4",

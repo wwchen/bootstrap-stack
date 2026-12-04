@@ -11,7 +11,7 @@ import { authTestEnvEdit, isolateSetupEdit, vitestFragmentsEdit } from "./vitest
 
 export { dbImportsEdit } from "./db-imports.ts";
 export { envByHand } from "./env.ts";
-export { ownedFiles } from "./owned-files.ts";
+export { type OwnedPaths, ownedFiles } from "./owned-files.ts";
 export { scriptsEdit } from "./scripts.ts";
 export { stackConfigStep } from "./stack-config.ts";
 

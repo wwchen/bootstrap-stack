@@ -9,7 +9,6 @@
 | Typecheck | `pnpm typecheck` |
 | Lint / format | `pnpm lint` · `pnpm lint:fix` |
 | Tests | `pnpm test` · one file: `pnpm test tests/unit/<name>.test.ts` |
-| Storybook | `pnpm storybook` (http://localhost:6006) · every story built, as CI does: `pnpm storybook:build` |
 | Refresh what the stack writes: its blocks in this file, the files it owns and its generated modules (recorded in `stack.files.json`) | `stack sync` |
 | Check the app against the stack: `stack sync --check`, then every package's checks (what CI runs) | `stack check` |
 
@@ -19,7 +18,7 @@ Node is pinned in `.nvmrc`; pnpm is installed with `npm install -g pnpm@<version
 
 ## Stack
 
-Next.js (App Router) · TypeScript · Tailwind CSS v4 (layout only) · LDS, product theme (`@lew-ds/lds`) · Vercel · `@wwchen/stack` for the shared code, configs and CLI.
+Next.js (App Router) · TypeScript · Vercel · `@wwchen/stack` for the shared code, configs and CLI.
 
 ## Code rules
 
@@ -32,18 +31,6 @@ Next.js (App Router) · TypeScript · Tailwind CSS v4 (layout only) · LDS, prod
 7. Never write a CDN- or vendor-specific client-IP header name in app code; the client IP comes from the stack's one helper.
 8. Never write a `"use server"` module in shared code; the app's own `actions.ts` marks wrappers.
 9. Code, comments, docs and tests describe what is, never what was: no "no longer", "used to", "left over from", "moved from", retired names or the story of a change. History lives in git, commit messages and PRs. A rule's reason is stated as a reason, not as an anecdote. Everything under `docs/superpowers/` is archival: written once, never kept up to date.
-
-## Design system
-
-The design system is LDS (Lew Design System), product theme: `@lew-ds/lds`, `@lew-ds/lds-react` and `@lew-ds/open-icons`, pinned exactly. LDS paints through its own class names; the app never restyles them, and the app's `app.css` is the only place it fills a gap.
-
-- Components come from `@lew-ds/lds-react`, imported through `@wwchen/stack/ui`. An icon-only action is `IconButton`. `<IconSprite>` in the root layout inlines the glyphs the app names and what LDS's components draw, nothing else; `checkIcons` guards it in a test.
-- **Never hand-roll a pill, button, input, table or banner.** If LDS lacks something, fix it upstream in LDS, never at a call site.
-- **Tailwind is for layout only.** Its colour, type, radius and shadow utilities resolve to LDS roles through `@wwchen/stack/ui/globals.css`. No raw hex or px in a component.
-- Layouts respond to the width a component has (container queries), never to the device.
-- Theme is a cookie (`theme-product mode-*`) read and written through the stack's `/ui` helpers.
-- A design change lands in the component and its stories (narrow and wide) in the same change, and carries to every component that shows the same thing.
-- Stories live beside their component as `*.stories.tsx` and render the real components from fixture data; a story never hand-builds a look. `PHONE` (390px) and `SMALL_PHONE` (320px) from `@wwchen/stack/storybook` open a story narrow, and the toolbar switches light and dark.
 
 ## Security rules
 

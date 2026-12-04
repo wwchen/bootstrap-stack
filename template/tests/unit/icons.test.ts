@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { checkIcons } from "@wwchen/stack/ui/icons";
+import { checkIcons } from "@wwchen/stack-fe/icons";
 import { describe, expect, it } from "vitest";
 import { APP_ICONS } from "@/components/app-icons";
 

@@ -7,6 +7,7 @@
     "@wwchen/stack": "0.9.1",
     "@wwchen/stack-auth": "0.9.1",
     "@wwchen/stack-db": "0.9.1",
+    "@wwchen/stack-fe": "0.9.1",
     "@wwchen/stack-infra": "0.9.1",
     "@wwchen/stack-notify": "0.9.1",
     "next": "16.4.6",

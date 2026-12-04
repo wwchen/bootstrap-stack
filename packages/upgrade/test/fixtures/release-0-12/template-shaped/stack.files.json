@@ -1,0 +1,14 @@
+{
+  "files": {
+    ".claude/rules/stack-database.md": "@wwchen/stack-db",
+    ".claude/rules/stack-ui.md": "@wwchen/stack",
+    "next.config.ts": "@wwchen/stack",
+    "src/app/(auth)/actions.ts": "@wwchen/stack-auth",
+    "src/app/api/auth/[...all]/route.ts": "@wwchen/stack-auth",
+    "src/app/api/health/route.ts": "@wwchen/stack",
+    "src/proxy.ts": "@wwchen/stack-auth",
+    "src/stack/env.ts": "@wwchen/stack",
+    "src/stack/health.ts": "@wwchen/stack",
+    "src/stack/next.ts": "@wwchen/stack"
+  }
+}

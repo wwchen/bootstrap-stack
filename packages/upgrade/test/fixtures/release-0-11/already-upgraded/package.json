@@ -10,6 +10,7 @@
   "dependencies": {
     "@wwchen/stack": "0.11.0",
     "@wwchen/stack-db": "0.11.0",
+    "@wwchen/stack-fe": "0.11.0",
     "@wwchen/stack-infra": "0.11.0",
     "drizzle-orm": "0.45.4",
     "next": "16.4.6",

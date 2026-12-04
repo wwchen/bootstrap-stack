@@ -1,4 +1,4 @@
-import { Banner, Tag } from "@wwchen/stack/ui";
+import { Banner, Tag } from "@wwchen/stack-fe";
 
 /** Who is signed in, in an app with sign-in. */
 type SignedIn = { email: string; role: string };

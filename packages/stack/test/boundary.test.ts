@@ -130,6 +130,48 @@ describe("the core's boundary", () => {
     expect(hits).toEqual([]);
   });
 
+  // The UI is `@wwchen/stack-fe`'s: the core declares no UI package, peer or export, and imports no UI module.
+  const UI =
+    /^(?:@lew-ds\/|storybook$|storybook\/|@storybook\/|tailwindcss$|@tailwindcss\/|react$|react\/|react-dom$|react-dom\/|@types\/react|@wwchen\/stack-fe)/;
+
+  it("declares no UI dependency, peer or export", () => {
+    for (const section of [
+      "dependencies",
+      "devDependencies",
+      "peerDependencies",
+      "peerDependenciesMeta",
+    ])
+      expect(
+        Object.keys(pkg[section] ?? {}).filter((name) => UI.test(name)),
+        section,
+      ).toEqual([]);
+    expect(
+      Object.keys(pkg.exports ?? {}).filter((key) => /^\.\/(?:ui|storybook)\b/.test(key)),
+    ).toEqual([]);
+  });
+
+  it("imports no UI module in src/", () => {
+    const hits = sourceFiles().flatMap((file) =>
+      specifiers(readFileSync(file, "utf8"))
+        .filter((s) => UI.test(s))
+        .map((s) => `${underSrc(file)}: ${s}`),
+    );
+    expect(hits).toEqual([]);
+  });
+
+  it("names no LDS, Tailwind or Storybook in blocks/, files/ or configs/", () => {
+    const ui = /\b(?:lds|lew-ds|tailwind(?:css)?|storybook)\b/i;
+    const hits = ["blocks", "files", "configs"].flatMap((dir) =>
+      readdirSync(join(root, dir), { recursive: true, encoding: "utf8" })
+        .map((f) => join(root, dir, f))
+        .filter((file) => statSync(file).isFile())
+        .filter((file) => ui.test(readFileSync(file, "utf8")))
+        .map((file) => relative(root, file)),
+    );
+    expect(hits).toEqual([]);
+    expect(ui.test("holds")).toBe(false);
+  });
+
   it("exports nothing named ./db or ./db/*", () => {
     const names = Object.keys(pkg.exports ?? {});
     expect(names.filter((name) => name === "./db" || name.startsWith("./db/"))).toEqual([]);

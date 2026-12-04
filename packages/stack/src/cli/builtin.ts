@@ -28,11 +28,7 @@ const previewOwnSecrets: DoctorCheck = async (facts) =>
   (await import("../vercel/index.ts")).previewOwnSecretsCheck(PREVIEW_OWN_SECRETS)(facts);
 
 /** The files the core owns in an app, each read from `files/` at its own path. */
-const OWNED_FILES = [
-  "next.config.ts",
-  "src/app/api/health/route.ts",
-  ".claude/rules/stack-ui.md",
-] as const;
+const OWNED_FILES = ["next.config.ts", "src/app/api/health/route.ts"] as const;
 
 /** `sync`'s second name, which the copier-update workflow and the tests of apps made before 0.11 run; the bare `stack` lists the command once, as `sync`. */
 export const SYNC_SECOND_NAME = "sync-blocks";
@@ -44,7 +40,7 @@ const STARTER_FILES = ["src/lib/env.ts", "next.config.app.ts"] as const;
 const STARTER_SECTION = "Files the app writes";
 
 /**
- * The core's own commands, checks, doctor check, blocks and files, as the package the host always runs first: `sync` (also run as `sync-blocks`), which loads its module when it runs and writes every composed package's blocks, files and generated modules; `check`, which loads its module when it runs, checks that sync is current and runs every package's checks; its checks that the app has the files its owned files import; the check of the core's secrets, which a hosting package's `stack doctor` runs; the core's blocks; `next.config.ts`, the health route and its UI rules, which it owns; and its env fragment, for the app's generated env module.
+ * The core's own commands, checks, doctor check, blocks and files, as the package the host always runs first: `sync` (also run as `sync-blocks`), which loads its module when it runs and writes every composed package's blocks, files and generated modules; `check`, which loads its module when it runs, checks that sync is current and runs every package's checks; its checks that the app has the files its owned files import; the check of the core's secrets, which a hosting package's `stack doctor` runs; the core's blocks; `next.config.ts` and the health route, which it owns; and its env fragment, for the app's generated env module.
  */
 export function builtinPackage(): StackPackage {
   return {

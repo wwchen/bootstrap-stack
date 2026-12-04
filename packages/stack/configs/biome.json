@@ -14,8 +14,7 @@
       "!**/.vercel",
       "!**/drizzle",
       "!**/dist",
-      "!**/coverage",
-      "!**/storybook-static"
+      "!**/coverage"
     ]
   },
   "formatter": {
@@ -42,9 +41,6 @@
     }
   },
   "css": {
-    "parser": {
-      "tailwindDirectives": true
-    },
     "formatter": {
       "enabled": true,
       "indentStyle": "space",

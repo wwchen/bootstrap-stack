@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// `stack-upgrade`: moves the app in the working directory onto this release of `@wwchen/stack`. Run as `pnpm dlx @wwchen/stack-upgrade@<version>` (Copier's task on `copier update`, or by hand), never installed in the app. It refuses unless the app has that version of the stack installed, then runs the suite move, 0.10's step and 0.11's, so an app on 0.9 or 0.10 arrives in one run. Every edit is worked out, and every file it rewrites formatted, before any file is written; each edit is a no-op on an app already moved, and whatever it cannot rewrite is printed as `<file>:<line>: <what to do>`, with exit 0.
+// `stack-upgrade`: moves the app in the working directory onto this release of `@wwchen/stack`. Run as `pnpm dlx @wwchen/stack-upgrade@<version>` (Copier's task on `copier update`, or by hand), never installed in the app. It refuses unless the app has that version of the stack installed, then runs the suite move, 0.10's step, 0.11's and 0.12's, so an app on 0.9, 0.10 or 0.11 arrives in one run. Every edit is worked out, and every file it rewrites formatted, before any file is written; each edit is a no-op on an app already moved, and whatever it cannot rewrite is printed as `<file>:<line>: <what to do>`, with exit 0.
 import { spawn } from "node:child_process";
 import { appendFileSync, realpathSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -12,8 +12,16 @@ import {
   type UpgradeDeps,
   UpgradeError,
 } from "./context.ts";
-import { DB, STACK } from "./modules.ts";
-import { DRIZZLE_CONFIG, FILES_RECORD, PACKAGE_JSON, STACK_CONFIG, WORKSPACE } from "./paths.ts";
+import { biomeConfig, DB, FE, STACK } from "./modules.ts";
+import {
+  BIOME_CONFIG,
+  BIOME_JSONC,
+  DRIZZLE_CONFIG,
+  FILES_RECORD,
+  PACKAGE_JSON,
+  STACK_CONFIG,
+  WORKSPACE,
+} from "./paths.ts";
 import {
   ADDED,
   type AppFacts,
@@ -33,6 +41,13 @@ import {
   scriptsEdit,
   stackConfigStep,
 } from "./release-0-11/index.ts";
+import {
+  ADDED as ADDED_0_12,
+  biomeConfigEdit,
+  cssImportsEdit,
+  feImportsEdit,
+  OWNED as OWNED_0_12,
+} from "./release-0-12/index.ts";
 import { relocate } from "./relocate.ts";
 import {
   addPackages,
@@ -59,6 +74,7 @@ export type { UpgradeDeps };
 /** Where the lines to do by hand are also written, when set: the copier-update workflow lists them in the upgrade PR. */
 export const TODO_FILE_VARIABLE = "STACK_UPGRADE_TODO_FILE";
 const SOURCE = /\.(ts|tsx|mts)$/;
+const STYLESHEET = /\.css$/;
 
 /** The testable entry: every outside effect arrives through `deps`; the exit code comes back. */
 export async function runUpgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
@@ -110,7 +126,11 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
     lists: (name) => listedBefore(name) || suite.includes(name),
     drizzleConfig: files.read(DRIZZLE_CONFIG) !== undefined,
   });
-  const packages = addPackages(pkgText, [...suite, ...ADDED, ...(db ? [DB] : [])], version);
+  const packages = addPackages(
+    pkgText,
+    [...suite, ...ADDED, ...ADDED_0_12, ...(db ? [DB] : [])],
+    version,
+  );
   const scripts = scriptsEdit(packages.text);
   files.write(PACKAGE_JSON, scripts.text);
   if (packages.added.length > 0) {
@@ -127,13 +147,13 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
   const lists = (name: string) => dependsOn(scripts.text, name);
 
   // The files `stack sync` writes whole: recorded, and left to it, so no edit below touches them.
-  const owned = ownedFiles((path) => files.read(path), lists);
+  const owned = ownedFiles((path) => files.read(path), lists, OWNED_0_12);
   if (owned.record !== undefined) files.write(FILES_RECORD, owned.record);
   if (owned.recorded.length > 0) {
     lines.push(listed(owned.recorded, `${FILES_RECORD}: recorded, for \`stack sync\` to write,`));
   }
 
-  /** The lines to do by hand, in file order; a file's are worded once its text is final. */
+  /** The lines to do by hand, in the order files are read (every TypeScript file, then every stylesheet); a file's are worded once its text is final. */
   const todoLines: (() => string[])[] = [];
   const facts: AppFacts = {
     dependsOn: lists,
@@ -157,7 +177,7 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
       ts,
       path,
       text,
-      [moveImports, dbImportsEdit],
+      [moveImports, dbImportsEdit, feImportsEdit],
       [...fileEdits0_10(facts, envByHand), ...fileEdits0_11(lists, path)],
     );
     files.write(path, file.text);
@@ -167,12 +187,33 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
       todoLines.push(() => sayTodos(ts, path, file, files.read(path) as string, changing));
     }
   }
+  // The app's stylesheets: only their `@import` rules name a module.
+  for (const path of await sourceFiles(deps, STYLESHEET)) {
+    if (owned.owned.has(path)) continue;
+    const text = files.read(path) as string;
+    if (hasConflictMarkers(text)) {
+      todoLines.push(() => [`${path}: resolve the merge conflict, then run the upgrade again`]);
+      continue;
+    }
+    const css = cssImportsEdit(path, text);
+    files.write(path, css.text);
+    if (css.text !== text) moved.push(path);
+    if (css.todos.length > 0) todoLines.push(() => css.todos);
+  }
   if (moved.length > 0) lines.push(listed(moved, "imports moved to the suite's packages in"));
 
   const config = stackConfigStep(ts, (path) => files.read(path), lists);
   if (config.text === null) files.delete(STACK_CONFIG);
   else if (config.text !== undefined) files.write(STACK_CONFIG, config.text);
   if (config.said !== undefined) lines.push(config.said);
+  // The Biome config Biome reads: `biome.jsonc` only where there is no `biome.json`.
+  const biomeFile = [BIOME_CONFIG, BIOME_JSONC].find((path) => files.read(path) !== undefined);
+  const biome =
+    biomeFile === undefined ? {} : biomeConfigEdit(ts, biomeFile, files.read(biomeFile) as string);
+  if (biomeFile !== undefined && biome.text !== undefined) {
+    files.write(biomeFile, biome.text);
+    lines.push(`${biomeFile}: extends ${biomeConfig(FE)} after the core's config`);
+  }
   if (rewritten.length > 0) lines.push(listed(rewritten, `rewritten for ${STACK} ${version} in`));
   const reworded = BLOCK_FILE_COMMENTS.filter((comment) => {
     const text = files.read(comment.file);
@@ -189,7 +230,7 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
   // Formatted in memory, so the lines to do by hand are counted in the text as written.
   const unformatted: { path: string; reason: string[] }[] = [];
   if (hasBiome(deps.cwd)) {
-    for (const path of files.paths().filter((path) => SOURCE.test(path))) {
+    for (const path of files.paths().filter((p) => SOURCE.test(p) || p === biomeFile)) {
       const text = files.read(path);
       if (text === undefined) continue;
       const formatted = await format(deps, path, text);
@@ -197,7 +238,12 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
       else files.write(path, formatted.text);
     }
   }
-  const todos = [...todoLines.flatMap((say) => say()), ...config.todos, ...owned.todos];
+  const todos = [
+    ...todoLines.flatMap((say) => say()),
+    ...config.todos,
+    ...(biome.todo === undefined ? [] : [biome.todo]),
+    ...owned.todos,
+  ];
   if (unformatted.length > 0) {
     // Files Biome failed on for one reason (a config it cannot read fails them all) share it.
     const byReason = new Map<string, string[]>();

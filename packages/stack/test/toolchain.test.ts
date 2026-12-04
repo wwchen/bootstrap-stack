@@ -44,11 +44,12 @@ const sourceRoots: [prefix: string, dir: string][] = [
   ["", "packages/stack/src/"],
   ["@auth/", "packages/auth/src/"],
   ["@db/", "packages/db/src/"],
+  ["@fe/", "packages/fe/src/"],
   ["@infra/", "packages/infra/src/"],
   ["@upgrade/", "packages/upgrade/src/"],
 ];
 
-/** Every package source file as [path under src/, code with comments removed]; the other packages' paths start with their prefix (`@auth/`, `@db/`, `@infra/`, `@upgrade/`). */
+/** Every package source file as [path under src/, code with comments removed]; the other packages' paths start with their prefix (`@auth/`, `@db/`, `@fe/`, `@infra/`, `@upgrade/`). */
 function sourceFiles(): [string, string][] {
   return sourceRoots.flatMap(([prefix, dir]) => {
     const src = fileURLToPath(new URL(dir, repoRoot));
@@ -73,15 +74,8 @@ describe("toolchain", () => {
   it("the stack depends on zod alone, with these peers", () => {
     expect(Object.keys(stackPkg.dependencies).sort()).toEqual(["zod"]);
     expect(Object.keys(stackPkg.peerDependencies).sort()).toEqual([
-      "@lew-ds/lds",
-      "@lew-ds/lds-react",
-      "@lew-ds/open-icons",
-      "@storybook/nextjs-vite",
       "drizzle-orm",
       "next",
-      "react",
-      "react-dom",
-      "storybook",
       "typescript",
     ]);
   });
@@ -125,11 +119,22 @@ describe("toolchain", () => {
     }
   });
 
-  // `@wwchen/stack/storybook` is built on Storybook's API: an optional peer, which copier-update moves with the stack.
-  it("Storybook is an optional peer the template installs", () => {
-    for (const name of ["@storybook/nextjs-vite", "storybook"]) {
-      expect(stackPkg.peerDependenciesMeta[name], name).toEqual({ optional: true });
-      expect(templatePkg.devDependencies[name], name).toBeDefined();
+  // `@wwchen/stack-fe/storybook` is built on Storybook's API, fe's `.storybook/main.ts` loads Tailwind through its Vite plugin, and fe's `globals.css` is compiled by Tailwind's PostCSS plugin in every app's Next build: fe's peers are required, and the template installs them at fe's pins. Tailwind's packages are one release, so their pins are one version.
+  it("fe's Storybook and Tailwind peers are required, at one Tailwind version, and the template installs them", () => {
+    const fe = JSON.parse(read("packages/fe/package.json"));
+    for (const name of [
+      "@storybook/nextjs-vite",
+      "storybook",
+      "tailwindcss",
+      "@tailwindcss/postcss",
+      "@tailwindcss/vite",
+    ]) {
+      expect(fe.peerDependencies[name], name).toBeDefined();
+      expect(fe.peerDependenciesMeta?.[name], name).toBeUndefined();
+      expect(templatePkg.devDependencies[name], name).toBe(fe.peerDependencies[name]);
+    }
+    for (const name of ["@tailwindcss/postcss", "@tailwindcss/vite"]) {
+      expect(fe.peerDependencies[name], name).toBe(fe.peerDependencies.tailwindcss);
     }
     expect(templatePkg.scripts["storybook:build"]).toBe("storybook build");
   });
@@ -164,6 +169,7 @@ describe("toolchain", () => {
     expect(appPackages).toEqual([
       "@wwchen/stack-auth",
       "@wwchen/stack-db",
+      "@wwchen/stack-fe",
       "@wwchen/stack-infra",
       "@wwchen/stack-notify",
     ]);
@@ -206,10 +212,11 @@ describe("toolchain", () => {
           .filter(([d]) => d === dir)
           .map(([, path]) => path)
           .sort();
-      expect(by("stack")).toEqual([
+      expect(by("stack")).toEqual(["next.config.ts", "src/app/api/health/route.ts"]);
+      expect(by("fe")).toEqual([
         ".claude/rules/stack-ui.md",
-        "next.config.ts",
-        "src/app/api/health/route.ts",
+        ".storybook/main.ts",
+        "storybook-deploy/vercel.json",
       ]);
       expect(by("db")).toEqual([".claude/rules/stack-database.md"]);
       expect(by("auth")).toEqual([
@@ -231,8 +238,10 @@ describe("toolchain", () => {
       }
     });
 
+    // JSON holds no comment: `stack check` catches an edit to it.
     it("say first which package owns them and that `stack sync` writes them", () => {
       for (const [dir, path, text] of owned) {
+        if (path.endsWith(".json")) continue;
         const name = packageJsons.find(([d]) => d === dir)?.[1].name;
         const line = `Owned by ${name}: \`stack sync\` writes this file.`;
         const head = text.split("\n").find((l) => /^(\/\/|<!--)/.test(l));
@@ -255,59 +264,33 @@ describe("toolchain", () => {
     expect(config).toContain("{ fragments }");
   });
 
-  // Storybook's Vite runs Tailwind as a Vite plugin (`.storybook/main.ts`), at the version of `tailwindcss` the template installs.
-  it("the template's Storybook runs Tailwind's Vite plugin, at the template's Tailwind version", () => {
-    const template = read("template/package.json.jinja");
-    const tailwind = template.match(/"tailwindcss": "([^"]+)"/)?.[1];
-    expect(tailwind).toBeTruthy();
-    expect(template).toContain(`"@tailwindcss/vite": "${tailwind}"`);
-    expect(read("template/.storybook/main.ts")).toContain("tailwindcss()");
+  // The core's Biome config comes first, then the front end's, which adds what only UI code needs.
+  it("the template's biome.json extends the core's config, then fe's", () => {
+    expect(JSON.parse(read("template/biome.json")).extends).toEqual([
+      "@wwchen/stack/configs/biome.json",
+      "@wwchen/stack-fe/configs/biome.json",
+    ]);
   });
 
-  // Storybook's config is the stack's, so its fixes reach existing apps with `copier update`; the app's own setup (stylesheet, font, icons) is its preview.
-  it("the template's .storybook/main.ts is stack-owned and its preview is the app's", () => {
-    const skipped = read("copier.yml").split("_skip_if_exists:")[1] ?? "";
-    expect(skipped).not.toContain("- .storybook/main.ts");
-    expect(skipped).toContain("- .storybook/preview.tsx");
-    expect(read("template/.storybook/main.ts")).toMatch(
-      /^\/\/ Owned by @wwchen\/stack: `copier update` rewrites this file\./,
-    );
-  });
-
-  // A second Vercel project rooted at storybook-deploy/: it must not inherit the root vercel.json (the migrating build and the crons), and installs pnpm as the app's own project does.
-  it("the template's Storybook project builds from the repo root with the pinned pnpm", () => {
-    const config = JSON.parse(read("template/storybook-deploy/vercel.json"));
-    expect(config.framework).toBeNull();
-    expect(config.installCommand).toBe(
-      `cd .. && npm install -g ${rootPkg.packageManager} && pnpm install --frozen-lockfile`,
-    );
-    expect(config.buildCommand).toBe(
-      "cd .. && pnpm storybook:build --output-dir storybook-deploy/storybook-static",
-    );
-    expect(config.outputDirectory).toBe("storybook-static");
-    expect(config.crons).toBeUndefined();
-    // Against the commit last deployed on this branch, so a push whose last commit is backend-only still builds when an earlier one changed the UI.
-    expect(config.ignoreCommand).toMatch(
-      /^git diff --quiet \$\{VERCEL_GIT_PREVIOUS_SHA:-HEAD\^\} HEAD -- \. /,
-    );
-    for (const path of [
-      "../src",
-      "../.storybook",
-      "../public",
-      "../package.json",
-      "../pnpm-lock.yaml",
-      "../next.config.ts",
-      "../next.config.app.ts",
-      "../postcss.config.mjs",
-      "../tsconfig.json",
-    ]) {
-      expect(config.ignoreCommand.split(" ")).toContain(path);
+  // Both Storybook files are fe's, written by `stack sync`: the template ships neither. The preview is the app's own, and copier leaves the deploy config to `stack sync` beside `stack.files.json`.
+  it("the template ships neither Storybook file; copier skips the deploy config beside stack.files.json", () => {
+    const skipped = read("copier.yml").split("_skip_if_exists:")[1]?.split("\n_tasks:")[0] ?? "";
+    expect(skipped).toMatch(/^ {2}- \.storybook\/preview\.tsx$/m);
+    expect(skipped).toMatch(/^ {2}- storybook-deploy\/vercel\.json$/m);
+    expect(skipped).not.toMatch(/^ {2}- \.storybook\/main\.ts$/m);
+    for (const path of [".storybook/main.ts", "storybook-deploy/vercel.json"]) {
+      expect(existsSync(fileURLToPath(new URL(`template/${path}`, repoRoot))), path).toBe(false);
     }
   });
 
   it("every exports entry points into dist", () => {
-    for (const [key, target] of Object.entries(stackPkg.exports)) {
-      expect(JSON.stringify(target), key).toMatch(/"\.\/(dist|configs|blocks)\//);
+    const fe = JSON.parse(read("packages/fe/package.json"));
+    for (const pkg of [stackPkg, fe]) {
+      for (const [key, target] of Object.entries(pkg.exports)) {
+        expect(JSON.stringify(target), `${pkg.name} ${key}`).toMatch(
+          /"\.\/(dist|configs|blocks)\//,
+        );
+      }
     }
   });
 
