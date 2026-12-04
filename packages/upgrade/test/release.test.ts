@@ -717,6 +717,45 @@ export const env = defineEnv({ fragments: [...fragments, connectionsEnv] });
     expect(read(root, "src/lib/env.ts").split("\n")[10]).toBe("    EMAIL_FROM: z.string().min(3),");
   });
 
+  it("removes an app field a fragment defines when it is a plain string, saying what the app carries over", async () => {
+    const env = [
+      'import { defineEnv, stackEnvSchema, stackProductionRequired } from "@wwchen/stack/env";',
+      'import { z } from "zod";',
+      "",
+      "export const env = defineEnv({",
+      "  schema: {",
+      "    ...stackEnvSchema,",
+      '    EMAIL_FROM: z.string().default("Feed <no-reply@example.invalid>"),',
+      "    // Where a magic link goes outside production.",
+      "    MAGIC_LINK_SINK_PATH: z.string().optional(),",
+      "    RESEND_API_KEY: z.string(),",
+      "    BETTER_AUTH_SECRET: z.string().min(32),",
+      "    FEED_URL: z.url(),",
+      "  },",
+      '  productionRequired: [...stackProductionRequired, "EMAIL_FROM"],',
+      "});",
+      "",
+    ].join("\n");
+    const root = app("custom-shaped", { extra: { "src/lib/env.ts": env } });
+    const { code: exit, out } = await upgrade(root);
+    expect(exit).toBe(0);
+    const written = read(root, "src/lib/env.ts");
+    for (const name of ["EMAIL_FROM:", "MAGIC_LINK_SINK_PATH:", "RESEND_API_KEY:"]) {
+      expect(written).not.toContain(name);
+    }
+    expect(written).toContain(
+      "  schema: {\n    // Where a magic link goes outside production.\n    BETTER_AUTH_SECRET: z.string().min(32),\n    FEED_URL: z.url(),\n  },\n",
+    );
+    const lineOf = (text: string) => written.split("\n").findIndex((l) => l.includes(text)) + 1;
+    const line = lineOf("defineEnv({");
+    const said = out.split("\n").filter((l) => l.includes("src/lib/env.ts:"));
+    expect(said).toEqual([
+      `stack-upgrade: src/lib/env.ts:${line}: EMAIL_FROM is defined by notifyEnv, so the upgrade removed the app's own field; its default, "Feed <no-reply@example.invalid>", no longer applies: set that value in the environment wherever the app relies on it`,
+      `stack-upgrade: src/lib/env.ts:${line}: MAGIC_LINK_SINK_PATH is defined by notifyEnv, so the upgrade removed the app's own field; the comment that was above it stays: remove or reword it`,
+      `stack-upgrade: src/lib/env.ts:${lineOf("BETTER_AUTH_SECRET")}: BETTER_AUTH_SECRET is defined by authEnv: remove the app's own, and set its value in the environment`,
+    ]);
+  });
+
   it("names a file that does not parse, and leaves it", async () => {
     const broken = 'import { safeNext } from "@wwchen/stack-auth";\nexport const x = (;\n';
     const root = app("already-upgraded", { extra: { "src/broken.ts": broken } });

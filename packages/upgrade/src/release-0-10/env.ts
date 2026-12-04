@@ -182,9 +182,26 @@ export function envEdit(fragments: Fragment[], target: (path: string) => string)
           ],
         };
       }
+      // An app field a fragment defines too is removed when it is a plain string: the fragment's own definition takes its place.
+      const schemaProp = findProperty(ts, options, "schema");
+      const schemaValue = schemaProp && propertyValue(ts, schemaProp);
+      const dropped = new Map<TS.Node, { name: string; by: Fragment; fallback?: string }>();
+      if (schemaProp && schemaValue && ts.isObjectLiteralExpression(schemaValue)) {
+        for (const field of schemaValue.properties) {
+          const name = propertyName(ts, field);
+          const by = fragments.find((f) => name !== undefined && f.vars.includes(name));
+          const plain =
+            by && ts.isPropertyAssignment(field)
+              ? plainString(ts, sf, field.initializer, zodNames(ts, sf))
+              : undefined;
+          if (name !== undefined && by && plain) dropped.set(field, { name, by, ...plain });
+        }
+        if (dropped.size > 0 && !props.has(schemaProp)) props.set(schemaProp, []);
+      }
       const removed = new Set<TS.Node>();
       const rewritten = new Map<TS.Node, { text: string; edits: Edit[] }>();
       for (const [prop, elements] of props) {
+        const drop = (el: TS.Node) => elements.includes(el) || dropped.has(el);
         const value = propertyValue(ts, prop);
         if (!value || elements.includes(value)) {
           removed.add(prop);
@@ -194,12 +211,12 @@ export function envEdit(fragments: Fragment[], target: (path: string) => string)
         const all = ts.isObjectLiteralExpression(container)
           ? container.properties
           : container.elements;
-        if (all.every((el) => elements.includes(el))) {
+        if (all.every(drop)) {
           removed.add(prop);
           continue;
         }
         const inner = rewriteElements(ts, sf, container, {
-          map: (el) => (elements.includes(el) ? null : el.getText(sf)),
+          map: (el) => (drop(el) ? null : el.getText(sf)),
         });
         if (!inner)
           return {
@@ -237,11 +254,33 @@ export function envEdit(fragments: Fragment[], target: (path: string) => string)
         )?.[1].edits;
       edits.push(...outer.flatMap((edit) => spliced(edit) ?? [edit]));
 
-      // An app variable a fragment defines too fails at startup until someone keeps one.
-      const schema = findProperty(ts, options, "schema");
+      // A removed field's default, and a comment that described it, are the app's to carry over.
+      for (const [field, { name, by, fallback }] of dropped) {
+        const described =
+          (ts.getLeadingCommentRanges(sf.text, field.getFullStart()) ?? []).length > 0;
+        if (fallback === undefined && !described) continue;
+        const parts = [
+          ...(fallback === undefined
+            ? []
+            : [
+                `its default, ${fallback}, no longer applies: set that value in the environment wherever the app relies on it`,
+              ]),
+          ...(described ? ["the comment that was above it stays: remove or reword it"] : []),
+        ];
+        todos.push(
+          todo(
+            call,
+            (line) =>
+              `${path}:${line}: ${name} is defined by ${by.name}, so the upgrade removed the app's own field; ${parts.join("; ")}`,
+          ),
+        );
+      }
+      // Any other app variable a fragment defines too fails at startup until someone keeps one.
+      const schema = schemaProp;
       const own = schema && !removed.has(schema) ? propertyValue(ts, schema) : undefined;
       if (own && ts.isObjectLiteralExpression(own)) {
         for (const field of own.properties) {
+          if (dropped.has(field)) continue;
           const name = propertyName(ts, field);
           const by = fragments.find((f) => name !== undefined && f.vars.includes(name));
           if (by)
@@ -291,6 +330,50 @@ export function envEdit(fragments: Fragment[], target: (path: string) => string)
     todos.push(...comment.todos);
     return { edits: [...edits, ...imports.edits], todos };
   };
+}
+
+/** The names a file gives zod's `z`: a named, namespace or default import of `zod` or `zod/v4`. */
+function zodNames(ts: Ts, sf: TS.SourceFile): Set<string> {
+  const names = new Set<string>();
+  for (const module of ["zod", "zod/v4"]) {
+    const { locals, namespaces } = bindingsOf(ts, sf, module, "z");
+    for (const name of [...locals, ...namespaces]) names.add(name);
+    for (const decl of importsOf(ts, sf, module)) {
+      const name = decl.importClause?.name;
+      if (name && !decl.importClause?.isTypeOnly) names.add(name.text);
+    }
+  }
+  return names;
+}
+
+/** Whether `expr` is a plain string field: `z.string()`, with at most an `.optional()` and a `.default()` of a string literal. Its default's text, when it has one. */
+function plainString(
+  ts: Ts,
+  sf: TS.SourceFile,
+  expr: TS.Expression,
+  zod: ReadonlySet<string>,
+): { fallback?: string } | undefined {
+  let fallback: string | undefined;
+  let optional = false;
+  let at: TS.Expression = expr;
+  while (ts.isCallExpression(at) && ts.isPropertyAccessExpression(at.expression)) {
+    const method = at.expression.name.text;
+    const target = at.expression.expression;
+    const [arg, ...rest] = at.arguments;
+    if (method === "string" && !arg && ts.isIdentifier(target) && zod.has(target.text)) {
+      return fallback === undefined ? {} : { fallback };
+    }
+    if (method === "default" && fallback === undefined && arg && rest.length === 0) {
+      if (!ts.isStringLiteralLike(arg)) return undefined;
+      fallback = arg.getText(sf);
+    } else if (method === "optional" && !optional && !arg) {
+      optional = true;
+    } else {
+      return undefined;
+    }
+    at = target;
+  }
+  return undefined;
 }
 
 /** `@wwchen/stack/env`'s imports without the split names, with `coreEnv` (and `defineEnv` when a `stackEnv()` call needs it), and an import for each other fragment the file does not import yet, in Biome's order. */
