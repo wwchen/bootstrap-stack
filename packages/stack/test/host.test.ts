@@ -93,6 +93,7 @@ describe("the stack CLI host", () => {
       "env",
       "error",
       "exec",
+      "importApp",
       "log",
       "packages",
     ]);

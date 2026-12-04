@@ -36,6 +36,7 @@ export function neonContext(
     env: { NEON_PROJECT_ID: "proj-1", ...opts.env },
     log: (m) => out.push(m),
     error: (m) => err.push(m),
+    importApp: async () => ({}),
     packages: [],
     exec: async (command, args, options) => {
       calls.push({ command, args, options });

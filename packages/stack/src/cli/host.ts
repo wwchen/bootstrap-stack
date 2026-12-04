@@ -140,6 +140,7 @@ export async function runCommand(cli: Cli, argv: string[]): Promise<number> {
     exec: cli.exec,
     log: cli.log,
     error: cli.error,
+    importApp: (path) => importApp(cli, path),
     packages,
   };
   return (await load())(ctx, args);

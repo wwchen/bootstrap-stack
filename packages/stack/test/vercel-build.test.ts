@@ -24,6 +24,7 @@ function build(env: Env) {
     exec: t.deps.exec,
     log: (m) => t.out.push(m),
     error: (m) => t.err.push(m),
+    importApp: async () => ({}),
     packages: [],
   };
   return { ...t, ctx };
