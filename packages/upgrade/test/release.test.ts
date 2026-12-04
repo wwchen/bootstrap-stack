@@ -52,6 +52,10 @@ const changed = (before: Record<string, string>, after: Record<string, string>) 
     .filter((path) => before[path] !== after[path])
     .sort();
 
+/** An expected file's text. The upgrade adds packages at the stack's version, which each release bumps, so an expected file names it `<stack version>`. */
+const expectedText = (dir: string, path: string) =>
+  read(dir, path).replaceAll("<stack version>", stackVersion);
+
 /** A block file's own text: every marked block taken out, and runs of blank lines made one. */
 const outsideBlocks = (text: string) =>
   text
@@ -78,7 +82,7 @@ describe("this release's edits", () => {
       const expected = join(fixtures, "expected", fixture);
       const edited = changed(before, snapshot(root));
       expect(edited).toEqual(filesIn(expected));
-      for (const path of edited) expect(read(root, path), path).toBe(read(expected, path));
+      for (const path of edited) expect(read(root, path), path).toBe(expectedText(expected, path));
       expect(pnpm.at(-1)).toEqual(["--dir", root, "install", "--no-frozen-lockfile"]);
     });
   }
