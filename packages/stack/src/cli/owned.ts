@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  BLOCK_FILES,
   BUILTIN_PACKAGE,
   CORE_PACKAGE,
   FILES_RECORD,
@@ -40,6 +41,15 @@ const isSafePath = (path: string) =>
   !/^[A-Za-z]:/.test(path) &&
   path.split("/").every((segment) => segment !== "" && segment !== "." && segment !== "..");
 
+/** What is at `file`, without following a link: nothing, a regular file, or anything else. */
+function kindOf(file: string): "absent" | "file" | "other" {
+  try {
+    return lstatSync(file).isFile() ? "file" : "other";
+  } catch {
+    return "absent";
+  }
+}
+
 /** What a sync of the owned files does, planned before anything is written. */
 export type FilePlan = {
   /** The files to write, whole. */
@@ -65,13 +75,14 @@ function readRecord(cwd: string, problems: string[]): Record<string, string> {
   if (!existsSync(path)) return {};
   const fix = "Restore it from version control, or delete it and every file it names.";
   try {
-    const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as { files?: unknown } | null;
+    const files = parsed?.files;
     const entries =
-      typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
-        ? Object.entries(parsed)
+      typeof files === "object" && files !== null && !Array.isArray(files)
+        ? Object.entries(files)
         : undefined;
     if (!entries || entries.some(([, owner]) => typeof owner !== "string")) {
-      problems.push(`${FILES_RECORD} is not an object of paths to package names. ${fix}`);
+      problems.push(`${FILES_RECORD} has no "files" object of paths to package names. ${fix}`);
       return {};
     }
     return Object.fromEntries(entries) as Record<string, string>;
@@ -97,6 +108,10 @@ export function planFiles(cwd: string, outputs: readonly Output[]): FilePlan {
       problems.push(
         `${owner}: ${FILES_RECORD} is the stack's own record, so no package can own it.`,
       );
+    } else if ((Object.values(BLOCK_FILES) as string[]).includes(path)) {
+      problems.push(
+        `${owner}: ${path} holds the stack's marked blocks, so no package can own it whole.`,
+      );
     } else if (!isSafePath(path)) {
       problems.push(
         `${owner}: its file ${path} is not a path the stack can own: give a path under the app's root, with / separators and no "." or ".." segment.`,
@@ -110,8 +125,13 @@ export function planFiles(cwd: string, outputs: readonly Output[]): FilePlan {
   for (const output of outputs) {
     if (claimed.get(output.path) !== output.owner) continue;
     const file = join(cwd, output.path);
-    if (!existsSync(file)) {
+    const kind = kindOf(file);
+    if (kind === "absent") {
       writes.push(output);
+    } else if (kind === "other") {
+      problems.push(
+        `${output.path} is a link, a directory or another file that is not a regular file, and the stack writes only regular files: move it out of the way, then run \`stack sync\`.`,
+      );
     } else if (!(output.path in recorded)) {
       problems.push(
         `${output.path} exists and the stack does not own it: move your code out of it or delete it, then run \`stack sync\`.`,
@@ -128,6 +148,10 @@ export function planFiles(cwd: string, outputs: readonly Output[]): FilePlan {
       problems.push(
         `${FILES_RECORD} records ${path}, which is not a path the stack can own. Remove that entry.`,
       );
+    } else if (kindOf(join(cwd, path)) === "other") {
+      problems.push(
+        `${path} is recorded as owned by ${owner} but is a link, a directory or another file that is not a regular file: move it out of the way, then run \`stack sync\`.`,
+      );
     } else {
       deletes.push({ path, owner });
     }
@@ -135,7 +159,7 @@ export function planFiles(cwd: string, outputs: readonly Output[]): FilePlan {
   if (problems.length > 0) throw new CliError([...problems, "Nothing was run."].join("\n"));
 
   const now = Object.fromEntries([...claimed].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
-  const record = claimed.size > 0 ? `${JSON.stringify(now, null, 2)}\n` : null;
+  const record = claimed.size > 0 ? `${JSON.stringify({ files: now }, null, 2)}\n` : null;
   const file = join(cwd, FILES_RECORD);
   const onDisk = existsSync(file) ? readFileSync(file, "utf8") : null;
   return { writes, deletes, record, recordChanged: record !== onDisk };

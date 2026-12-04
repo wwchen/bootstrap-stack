@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -446,7 +454,8 @@ describe("stack sync owned files", () => {
     };
   }
 
-  const record = () => JSON.parse(read(FILES_RECORD)) as Record<string, string>;
+  const record = () => (JSON.parse(read(FILES_RECORD)) as { files: Record<string, string> }).files;
+  const recordText = (files: Record<string, string>) => `${JSON.stringify({ files }, null, 2)}\n`;
   const run = async (packages: StackPackage[], args: string[] = []) => {
     const out: string[] = [];
     const err: string[] = [];
@@ -495,7 +504,7 @@ describe("stack sync owned files", () => {
     expect(read("src/x.ts")).toBe("x\n");
     expect(read("deep/er/y.txt")).toBe("y\n");
     expect(read(FILES_RECORD)).toBe(
-      `${JSON.stringify({ "deep/er/y.txt": "@test/a", "src/x.ts": "@test/a" }, null, 2)}\n`,
+      recordText({ "deep/er/y.txt": "@test/a", "src/x.ts": "@test/a" }),
     );
     expect(r.out).toContain("wrote src/x.ts (@test/a)");
     expect(r.out).toContain("wrote deep/er/y.txt (@test/a)");
@@ -641,6 +650,46 @@ describe("stack sync owned files", () => {
     expect(existsSync(join(dir, FILES_RECORD))).toBe(false);
   });
 
+  test("refuses a dangling symlink at an owned path and never creates its target", async () => {
+    const outside = join(sources, "outside.txt");
+    symlinkSync(outside, join(dir, "x.ts"));
+    const message = await refusal([owning("@test/a", { "x.ts": "x\n", "other.ts": "o\n" })]);
+    expect(message).toContain("x.ts");
+    expect(existsSync(outside)).toBe(false);
+    expect(existsSync(join(dir, "other.ts"))).toBe(false);
+    expect(existsSync(join(dir, FILES_RECORD))).toBe(false);
+  });
+
+  test("refuses a symlink to a real file at an owned path, recorded or not", async () => {
+    const target = join(sources, "real.txt");
+    writeFileSync(target, "real\n");
+    symlinkSync(target, join(dir, "x.ts"));
+    await refusal([owning("@test/a", { "x.ts": "x\n" })]);
+    write(FILES_RECORD, recordText({ "x.ts": "@test/a" }));
+    await refusal([owning("@test/a", { "x.ts": "x\n" })]);
+    expect(readFileSync(target, "utf8")).toBe("real\n");
+  });
+
+  test("refuses a recorded path that is a directory, without deleting it", async () => {
+    mkdirSync(join(dir, "x.ts"));
+    write(FILES_RECORD, recordText({ "x.ts": "@scope/gone" }));
+    expect(await refusal([])).toContain("x.ts");
+    expect(existsSync(join(dir, "x.ts"))).toBe(true);
+  });
+
+  test.each(TARGETS)("refuses a package owning %s, naming it, and writes nothing", async (file) => {
+    const message = await refusal([owning("@test/a", { [file]: "x\n", "fine.ts": "f\n" })]);
+    expect(message).toContain("@test/a");
+    expect(message).toContain(file);
+    expect(existsSync(join(dir, "fine.ts"))).toBe(false);
+    for (const t of TARGETS) expect(tryRead(t), t).toBeNull();
+  });
+
+  test("a record without a files object is refused as malformed", async () => {
+    write(FILES_RECORD, `${JSON.stringify({ "x.ts": "@test/a" })}\n`);
+    expect(await refusal([])).toContain(FILES_RECORD);
+  });
+
   test("reports every refusal together", async () => {
     write("a.ts", "mine\n");
     const message = await refusal([owning("@test/a", { "a.ts": "a\n", "/abs.ts": "b\n" })]);
@@ -658,7 +707,7 @@ describe("stack sync owned files", () => {
   test("--check fails on a stale stack.files.json", async () => {
     const a = owning("@test/a", { "src/x.ts": "x\n" });
     await run([a]);
-    write(FILES_RECORD, `${JSON.stringify({ "src/x.ts": "@test/other" }, null, 2)}\n`);
+    write(FILES_RECORD, recordText({ "src/x.ts": "@test/other" }));
     const r = await run([a], ["--check"]);
     expect(r.code).toBe(1);
     expect(r.err.join("\n")).toContain(FILES_RECORD);
@@ -668,7 +717,7 @@ describe("stack sync owned files", () => {
   test("a stale record is rewritten by a sync", async () => {
     const a = owning("@test/a", { "src/x.ts": "x\n" });
     await run([a]);
-    write(FILES_RECORD, `${JSON.stringify({ "src/x.ts": "@test/other" })}\n`);
+    write(FILES_RECORD, recordText({ "src/x.ts": "@test/other" }));
     await run([a]);
     expect(record()).toEqual({ "src/x.ts": "@test/a" });
   });
