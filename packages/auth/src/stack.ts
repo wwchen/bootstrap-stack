@@ -15,6 +15,16 @@ import type { authEnv } from "./env.ts";
 /** `blocks/` sits beside `src/` and `dist/`, so one relative path serves both and an installed package. */
 const BLOCKS = new URL("../blocks/", import.meta.url);
 
+/** `files/` mirrors the app's paths, beside `src/` and `dist/`. */
+const FILES = new URL("../files/", import.meta.url);
+
+/** The files sign-in owns in an app, each read from `files/` at its own path: the request hook, Better Auth's routes and the sign-in page's server actions. They do not depend on the settings. */
+const OWNED_FILES = [
+  "src/proxy.ts",
+  "src/app/api/auth/[...all]/route.ts",
+  "src/app/(auth)/actions.ts",
+] as const;
+
 /** Sign-in's secrets, which a preview must hold its own values of. */
 const PREVIEW_OWN_SECRETS = [
   "BETTER_AUTH_SECRET",
@@ -34,7 +44,7 @@ export function authSettings(settings: AuthSettings): PackageSettings<AuthSettin
 }
 
 /**
- * Sign-in's package: `stack user:create` and `stack user:role`, its check for `stack doctor`, its agent rules and `.env.example` variables, written by `stack sync`, and its env fragment, for the app's generated env module. It refuses to build without its settings, because the commands need the app's auth object.
+ * Sign-in's package: `stack user:create` and `stack user:role`, its check for `stack doctor`, its agent rules and `.env.example` variables, its request hook, routes and sign-in actions, all written by `stack sync`, and its env fragment, for the app's generated env module. It refuses to build without its settings, because the commands need the app's auth object.
  */
 function auth(settings: AuthSettings | undefined) {
   if (settings === undefined) {
@@ -54,6 +64,7 @@ function auth(settings: AuthSettings | undefined) {
     },
     doctorChecks: [previewOwnSecrets],
     blocks: packageBlocks(BLOCKS, [BLOCK_FILES.agents, BLOCK_FILES.claude, BLOCK_FILES.envExample]),
+    files: OWNED_FILES.map((path) => ({ path, source: new URL(path, FILES) })),
     runtime: { env: { from: "@wwchen/stack-auth/env", name: "authEnv" } },
   } satisfies StackPackage;
 }

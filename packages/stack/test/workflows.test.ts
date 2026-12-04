@@ -193,7 +193,7 @@ describe("workflows", () => {
     const peers = Object.keys(JSON.parse(read("packages/stack/package.json")).peerDependencies);
     const off = renovate.packageRules.filter((r: { enabled?: boolean }) => r.enabled === false);
     const names = off.flatMap((r: { matchPackageNames?: string[] }) => r.matchPackageNames ?? []);
-    expect(names).toEqual(expect.arrayContaining(["@wwchen/stack", ...peers]));
+    expect(names).toEqual(expect.arrayContaining(["/^@wwchen\\/stack/", ...peers]));
     const files = off.flatMap((r: { matchFileNames?: string[] }) => r.matchFileNames ?? []);
     expect(files).toEqual(
       expect.arrayContaining([".github/workflows/ci.yml", ".github/workflows/copier-update.yml"]),
@@ -343,17 +343,31 @@ describe("workflows", () => {
   });
 
   describe("copier-update's Bump step, run as Actions runs it", () => {
-    /** Runs the step in an app with `dependencies`, with an `npm` that answers the stack's peers with `peers` and a `git` and `pnpm` that do nothing. */
-    function bump(dependencies: Record<string, string>, peers: Record<string, string> = {}) {
+    const REF = "wwchen/bootstrap-stack/.github/workflows/app-ci.yml";
+
+    /** Runs the step in an app with `dependencies` and `devDependencies` and a ci.yml holding `ci`, with an `npm` that answers each package's peers from `peers` (by package name; a package it does not list has none, and npm prints nothing for it) and a `git` and `pnpm` that do nothing. */
+    function runBump(
+      app: {
+        dependencies: Record<string, string>;
+        devDependencies?: Record<string, string>;
+        ci?: string;
+      },
+      peers: Record<string, Record<string, string>> = {},
+    ) {
       const dir = mkdtempSync(join(tmpdir(), "copier-update-bump-"));
       try {
-        writeFileSync(join(dir, "package.json"), JSON.stringify({ dependencies }));
+        const { ci = "", ...manifest } = app;
+        writeFileSync(join(dir, "package.json"), JSON.stringify(manifest));
         mkdirSync(join(dir, ".github/workflows"), { recursive: true });
-        writeFileSync(join(dir, ".github/workflows/ci.yml"), "");
+        writeFileSync(join(dir, ".github/workflows/ci.yml"), ci);
         mkdirSync(join(dir, "bin"));
-        writeFileSync(join(dir, "bin/npm"), `#!/bin/sh\necho '${JSON.stringify(peers)}'\n`, {
-          mode: 0o755,
-        });
+        writeFileSync(join(dir, "peers.json"), JSON.stringify(peers));
+        // `npm view <name>@<version> peerDependencies --json`
+        writeFileSync(
+          join(dir, "bin/npm"),
+          `#!/bin/sh\nexec node -e 'const peers = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))[process.argv[2].replace(/@[^@]*$/, "")]; if (peers) console.log(JSON.stringify(peers));' "${join(dir, "peers.json")}" "$2"\n`,
+          { mode: 0o755 },
+        );
         for (const name of ["git", "pnpm"]) {
           writeFileSync(join(dir, "bin", name), "#!/bin/sh\n", { mode: 0o755 });
         }
@@ -367,11 +381,27 @@ describe("workflows", () => {
           { VERSION: "0.9.0", RUNNER_TEMP: dir },
           dir,
         );
-        expect(result.status, result.stderr).toBe(0);
-        return JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).dependencies;
+        const manifestAfter = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+        return {
+          result,
+          dependencies: manifestAfter.dependencies,
+          devDependencies: manifestAfter.devDependencies,
+          ci: readFileSync(join(dir, ".github/workflows/ci.yml"), "utf8"),
+        };
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
+    }
+
+    /** `runBump` for a run that must succeed. */
+    function bump(
+      dependencies: Record<string, string>,
+      peers: Record<string, Record<string, string>> = {},
+      more: { devDependencies?: Record<string, string>; ci?: string } = {},
+    ) {
+      const run = runBump({ dependencies, ...more }, peers);
+      expect(run.result.status, run.result.stderr).toBe(0);
+      return run;
     }
 
     it("moves the stack and the suite's other packages to the release together, and the peers to the versions it names", () => {
@@ -385,8 +415,8 @@ describe("workflows", () => {
             next: "16.0.0",
             zod: "4.0.0",
           },
-          { next: "16.4.6" },
-        ),
+          { "@wwchen/stack": { next: "16.4.6" } },
+        ).dependencies,
       ).toEqual({
         "@wwchen/stack": "0.9.0",
         "@wwchen/stack-auth": "0.9.0",
@@ -398,7 +428,83 @@ describe("workflows", () => {
     });
 
     it("adds none of the suite's packages to an app without them: stack-upgrade does", () => {
-      expect(bump({ "@wwchen/stack": "0.6.3" })).toEqual({ "@wwchen/stack": "0.9.0" });
+      expect(bump({ "@wwchen/stack": "0.6.3" }).dependencies).toEqual({ "@wwchen/stack": "0.9.0" });
+    });
+
+    // The database's tool peers (drizzle-kit, PGlite) are @wwchen/stack-db's, not the stack's: they move with a release only when the step reads the peers of every package the app lists.
+    it("moves a peer only a package of the suite names, in dependencies or devDependencies, to the version that package names", () => {
+      const run = bump(
+        { "@wwchen/stack": "0.6.3", "@wwchen/stack-db": "0.6.3", "drizzle-orm": "0.40.0" },
+        {
+          "@wwchen/stack": { next: "16.4.6", "drizzle-orm": "0.45.2" },
+          "@wwchen/stack-db": { "drizzle-kit": "0.31.9", "@electric-sql/pglite": "0.4.5" },
+        },
+        {
+          devDependencies: {
+            "drizzle-kit": "0.30.0",
+            "@electric-sql/pglite": "0.3.0",
+            "@wwchen/stack-infra": "0.6.3",
+            vitest: "4.0.0",
+          },
+        },
+      );
+      expect(run.dependencies).toEqual({
+        "@wwchen/stack": "0.9.0",
+        "@wwchen/stack-db": "0.9.0",
+        "drizzle-orm": "0.45.2",
+      });
+      expect(run.devDependencies).toEqual({
+        "drizzle-kit": "0.31.9",
+        "@electric-sql/pglite": "0.4.5",
+        "@wwchen/stack-infra": "0.9.0",
+        vitest: "4.0.0",
+      });
+    });
+
+    it("takes a peer two packages name at one version", () => {
+      const run = bump(
+        { "@wwchen/stack": "0.6.3", "@wwchen/stack-db": "0.6.3", "drizzle-orm": "0.40.0" },
+        {
+          "@wwchen/stack": { "drizzle-orm": "0.45.2" },
+          "@wwchen/stack-db": { "drizzle-orm": "0.45.2" },
+        },
+      );
+      expect(run.dependencies["drizzle-orm"]).toBe("0.45.2");
+    });
+
+    it("fails, naming both packages and both versions, when two packages name a peer at different versions", () => {
+      const { result } = runBump(
+        { dependencies: { "@wwchen/stack": "0.6.3", "@wwchen/stack-db": "0.6.3" } },
+        {
+          "@wwchen/stack": { "drizzle-orm": "0.45.2" },
+          "@wwchen/stack-db": { "drizzle-orm": "0.46.0" },
+        },
+      );
+      expect(result.status).not.toBe(0);
+      for (const text of ["drizzle-orm", "@wwchen/stack", "@wwchen/stack-db", "0.45.2", "0.46.0"]) {
+        expect(result.stderr).toContain(text);
+      }
+    });
+
+    it("points every app-ci ref in the app's ci.yml at the release, with no GNU-only sed", () => {
+      const ci = [
+        "jobs:",
+        "  one:",
+        `    uses: ${REF}@v0.6.3`,
+        "  two:",
+        `    uses: ${REF}@v0.6.3`,
+        "    with: { note: other/repo/.github/workflows/app-ci.yml@v0.6.3 }",
+        "",
+      ].join("\n");
+      expect(bump({ "@wwchen/stack": "0.6.3" }, {}, { ci }).ci).toBe(
+        ci.replaceAll(`${REF}@v0.6.3`, `${REF}@v0.9.0`),
+      );
+      const step = runBlock(
+        read("template/.github/workflows/copier-update.yml"),
+        "Bump the package, its peers and the workflow ref",
+        10,
+      );
+      expect(step).not.toMatch(/\bsed\b/);
     });
   });
 

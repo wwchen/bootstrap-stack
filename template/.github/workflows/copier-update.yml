@@ -1,7 +1,7 @@
 # Owned by @wwchen/stack: `copier update` rewrites this file.
 #
 # One PR per stack release, the whole upgrade in it (docs/upgrading.md in bootstrap-stack): weekly, or by hand from the Actions tab, it takes this app to the latest @wwchen/stack release (or the `version` given), or to the release that one requires deployed first (`stack.requiresDeployed` in its package.json; the later release follows on the next run), in this order:
-#   1. sets @wwchen/stack and the suite's other @wwchen/stack-* packages in package.json to that exact version, and the stack's peers (next, react, drizzle-orm, the lew-ds packages) to the exact versions it names;
+#   1. sets @wwchen/stack and the suite's other @wwchen/stack-* packages in package.json to that exact version, and the peers of those packages (next, react, drizzle-orm, drizzle-kit, PGlite, the lew-ds packages) to the exact versions they name (a peer two packages name at different versions stops the run);
 #   2. points .github/workflows/ci.yml at the matching `app-ci.yml@vX.Y.Z`;
 #   3. `pnpm install`;
 #   4. `copier update --vcs-ref vX.Y.Z` (the template files of that release, then its tasks: `pnpm dlx @wwchen/stack-upgrade`, which moves the app onto that release and lists in the PR whatever it leaves to change by hand, and `stack db:upgrade`, which generates any stack table's migration);
@@ -87,25 +87,47 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          npm view "@wwchen/stack@${VERSION}" peerDependencies --json > "${RUNNER_TEMP}/peers.json"
           node --input-type=module -e '
+            import { execFileSync } from "node:child_process";
             import { readFileSync, writeFileSync } from "node:fs";
-            const [version, peersFile] = process.argv.slice(1);
-            const peers = JSON.parse(readFileSync(peersFile, "utf8"));
+            const version = process.argv[1];
             const pkg = JSON.parse(readFileSync("package.json", "utf8"));
-            pkg.dependencies["@wwchen/stack"] = version;
-            // The other suite packages (@wwchen/stack-auth, …) move with the stack: one version for all.
-            for (const name of Object.keys(pkg.dependencies)) {
-              if (name.startsWith("@wwchen/stack-")) pkg.dependencies[name] = version;
-            }
-            for (const section of [pkg.dependencies, pkg.devDependencies]) {
-              for (const name of Object.keys(section ?? {})) {
-                if (name in peers) section[name] = peers[name];
+            const sections = [pkg.dependencies, pkg.devDependencies].filter(Boolean);
+            // The stack and every other suite package the app lists (@wwchen/stack-auth, …) move together: one version for all.
+            const suite = new Set(["@wwchen/stack"]);
+            for (const section of sections) {
+              for (const name of Object.keys(section)) {
+                if (name.startsWith("@wwchen/stack-")) suite.add(name);
               }
             }
+            // Each suite package names the peers it needs (the database names its tool peers, not the stack), at the versions this release was tested with. A peer two packages name at different versions has no one right version: stop.
+            const peers = {};
+            const namedBy = {};
+            for (const name of suite) {
+              const out = execFileSync("npm", ["view", `${name}@${version}`, "peerDependencies", "--json"], { encoding: "utf8" });
+              const named = out.trim() === "" ? {} : JSON.parse(out);
+              for (const [peer, wanted] of Object.entries(named)) {
+                if (peer.startsWith("@wwchen/")) continue;
+                if (peer in peers && peers[peer] !== wanted) {
+                  console.error(`${peer} is ${peers[peer]} for ${namedBy[peer]} and ${wanted} for ${name}`);
+                  process.exit(1);
+                }
+                peers[peer] = wanted;
+                namedBy[peer] = name;
+              }
+            }
+            for (const section of sections) {
+              for (const name of Object.keys(section)) {
+                if (suite.has(name)) section[name] = version;
+                else if (name in peers) section[name] = peers[name];
+              }
+            }
+            pkg.dependencies["@wwchen/stack"] = version;
             writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
-          ' "$VERSION" "${RUNNER_TEMP}/peers.json"
-          sed -i -E "s#(wwchen/bootstrap-stack/\.github/workflows/app-ci\.yml@)v[0-9]+\.[0-9]+\.[0-9]+#\1v${VERSION}#" .github/workflows/ci.yml
+            const ci = ".github/workflows/ci.yml";
+            const ref = /(wwchen\/bootstrap-stack\/\.github\/workflows\/app-ci\.yml@)v\d+\.\d+\.\d+/g;
+            writeFileSync(ci, readFileSync(ci, "utf8").replace(ref, (_, prefix) => `${prefix}v${version}`));
+          ' "$VERSION"
           pnpm install --no-frozen-lockfile
           # Copier updates only a clean tree.
           if [ -n "$(git status --porcelain)" ]; then

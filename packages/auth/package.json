@@ -14,7 +14,8 @@
   },
   "files": [
     "dist",
-    "blocks"
+    "blocks",
+    "files"
   ],
   "exports": {
     ".": {

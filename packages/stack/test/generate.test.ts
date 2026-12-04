@@ -80,14 +80,20 @@ describe("the built-in package", () => {
     expect(builtin.runtime).toEqual({ env: { from: "@wwchen/stack/env", name: "coreEnv" } });
   });
 
-  it("owns the health route and next.config.ts, from files the package ships", () => {
+  it("owns next.config.ts, the health route and its UI rules, from files the package ships", () => {
     expect(builtin.files?.map((f) => f.path)).toEqual([
       "next.config.ts",
       "src/app/api/health/route.ts",
+      ".claude/rules/stack-ui.md",
     ]);
     for (const { path, source } of builtin.files ?? []) {
       expect(existsSync(fileURLToPath(source)), path).toBe(true);
       const text = readFileSync(fileURLToPath(source), "utf8");
+      const owner = "Owned by @wwchen/stack: `stack sync` writes this file.";
+      if (path.endsWith(".md")) {
+        expect(text, path).toContain(`<!-- ${owner}`);
+        continue;
+      }
       expect(text.split("\n")[0], path).toMatch(
         /^\/\/ Owned by @wwchen\/stack: `stack sync` writes this file\./,
       );

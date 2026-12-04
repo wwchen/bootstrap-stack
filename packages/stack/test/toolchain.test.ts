@@ -1,4 +1,5 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -140,8 +141,8 @@ describe("toolchain", () => {
     expect(templatePkg.devDependencies["drizzle-kit"]).toBe(db.peerDependencies["drizzle-kit"]);
   });
 
-  // An app's Renovate leaves the stack's packages and their peers to the copier-update PR, so the list names exactly those.
-  it("the template's Renovate leaves exactly the stack's packages and their peers to copier-update", () => {
+  // An app's Renovate leaves the stack's packages and their peers to the copier-update PR: the packages by one pattern, so the template names no suite, and the peers by name.
+  it("the template's Renovate leaves the stack's packages, by pattern, and their peers, by name, to copier-update", () => {
     const renovate = JSON.parse(read("template/renovate.json"));
     const rule = renovate.packageRules.find((r: { description: string }) =>
       r.description.includes("copier-update"),
@@ -151,12 +152,14 @@ describe("toolchain", () => {
       .flatMap(([, pkg]) => Object.keys(pkg.peerDependencies ?? {}))
       .filter((name) => !name.startsWith("@wwchen/"));
     expect([...rule.matchPackageNames].sort()).toEqual(
-      [...new Set(["@wwchen/stack", ...appPackages, ...peers])].sort(),
+      [...new Set(["/^@wwchen\\/stack/", ...peers])].sort(),
     );
+    const pattern = /^@wwchen\/stack/;
+    for (const name of ["@wwchen/stack", ...suitePackages]) expect(name).toMatch(pattern);
   });
 
-  // The app imports auth, db, infra and notify itself, so it depends on them at the stack's version; the app's release-age hold, where it sets one, would stop the copier-update PR installing a release on the day it ships. The upgrade, which Copier's task runs with `pnpm dlx` (out of that hold's reach), is listed with them so the list names the whole suite, for an app that also installs it.
-  it("the template depends on the suite's packages at the stack's version, exempt from pnpm's release-age hold with the upgrade", () => {
+  // The app lists the suite's packages it uses, at the stack's version; the app's release-age hold, where it sets one, would stop the copier-update PR installing a release on the day it ships, so the packages and LDS are exempt by pattern, the upgrade (which Copier's task runs with `pnpm dlx`) among them.
+  it("the template depends on the suite's packages at the stack's version, and exempts the suite and LDS from pnpm's release-age hold by pattern", () => {
     expect(appPackages).toEqual([
       "@wwchen/stack-auth",
       "@wwchen/stack-db",
@@ -172,9 +175,83 @@ describe("toolchain", () => {
     const workspace = read(
       `template/${encodeURIComponent("{% if stack_version != 'workspace:*' %}pnpm-workspace.yaml{% endif %}")}`,
     ).split("minimumReleaseAgeExclude:")[1];
+    expect(workspace).toContain('  - "@wwchen/*"\n');
+    expect(workspace).toContain('  - "@lew-ds/*"\n');
     for (const name of ["@wwchen/stack", ...suitePackages]) {
-      expect(workspace).toContain(`  - "${name}"\n`);
+      expect(workspace, name).not.toContain(`  - "${name}"\n`);
     }
+  });
+
+  // A file a package owns is written by `stack sync` and recorded in stack.files.json, so the template ships none: Copier renders the app, its tasks run `stack sync`, and sync refuses a file at an owned path that it has no record of.
+  describe("the files the suite's packages own", () => {
+    /** Every file under each package's `files/`, by package directory: the path in an app, and its text. */
+    const owned = packageJsons.flatMap(([dir]) => {
+      const root = fileURLToPath(new URL(`packages/${dir}/files/`, repoRoot));
+      try {
+        return readdirSync(root, { recursive: true, withFileTypes: true })
+          .filter((entry) => entry.isFile())
+          .map((entry): [string, string, string] => {
+            const path = `${entry.parentPath}/${entry.name}`;
+            return [dir, relative(root, path), readFileSync(path, "utf8")];
+          });
+      } catch {
+        return [];
+      }
+    });
+
+    it("are these, per package", () => {
+      const by = (dir: string) =>
+        owned
+          .filter(([d]) => d === dir)
+          .map(([, path]) => path)
+          .sort();
+      expect(by("stack")).toEqual([
+        ".claude/rules/stack-ui.md",
+        "next.config.ts",
+        "src/app/api/health/route.ts",
+      ]);
+      expect(by("db")).toEqual([".claude/rules/stack-database.md"]);
+      expect(by("auth")).toEqual([
+        "src/app/(auth)/actions.ts",
+        "src/app/api/auth/[...all]/route.ts",
+        "src/proxy.ts",
+      ]);
+    });
+
+    it("are not in the template, and each package ships its files/", () => {
+      for (const [dir, path] of owned) {
+        for (const name of [path, `${path}.jinja`]) {
+          expect(existsSync(fileURLToPath(new URL(`template/${name}`, repoRoot))), name).toBe(
+            false,
+          );
+        }
+        const pkg = packageJsons.find(([d]) => d === dir)?.[1] as PackageJson & { files: string[] };
+        expect(pkg.files, dir).toContain("files");
+      }
+    });
+
+    it("say first which package owns them and that `stack sync` writes them", () => {
+      for (const [dir, path, text] of owned) {
+        const name = packageJsons.find(([d]) => d === dir)?.[1].name;
+        const line = `Owned by ${name}: \`stack sync\` writes this file.`;
+        const head = text.split("\n").find((l) => /^(\/\/|<!--)/.test(l));
+        expect(head, path).toContain(line);
+      }
+    });
+  });
+
+  // The template's env gives `defineEnv` the generated fragments (every composed package's variables), so adding a package adds its variables with no edit here; the database's own opt-ins are in its fragment.
+  it("the template's env takes its fragments from the generated module and declares none of the database's variables", () => {
+    const env = read("template/src/lib/env.ts");
+    expect(env).toContain('import { fragments } from "../stack/env.ts";');
+    expect(env).toMatch(/defineEnv\(\{\s*fragments,/);
+    expect(env).not.toMatch(/ALLOW_REMOTE_DATABASE|ENV_FILE|coreEnv|dbEnv|authEnv|notifyEnv/);
+  });
+
+  it("the template's vitest config takes its test values from the generated fragments", () => {
+    const config = read("template/vitest.config.ts");
+    expect(config).toContain('import { fragments } from "./src/stack/env.ts";');
+    expect(config).toContain("{ fragments }");
   });
 
   // Storybook's Vite runs Tailwind as a Vite plugin (`.storybook/main.ts`), at the version of `tailwindcss` the template installs.

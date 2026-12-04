@@ -10,6 +10,7 @@ import * as schema from "./fixtures/schema.ts";
 
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
   name: string;
+  files: string[];
 };
 
 const dirs: string[] = [];
@@ -40,6 +41,20 @@ describe("the database's default export", () => {
     expect(db).toBeTypeOf("function");
     expect(db.length).toBe(0);
     expect(db().name).toBe(pkg.name);
+  });
+
+  it("owns the agent rules for the database, shipped under files/", () => {
+    const files = db().files ?? [];
+    expect(files.map((f) => f.path)).toEqual([".claude/rules/stack-database.md"]);
+    for (const { path, source } of files) {
+      expect(fileURLToPath(source)).toBe(
+        fileURLToPath(new URL(`../files/${path}`, import.meta.url)),
+      );
+      expect(readFileSync(source, "utf8")).toContain(
+        "Owned by @wwchen/stack-db: `stack sync` writes this file.",
+      );
+    }
+    expect(pkg.files).toContain("files");
   });
 
   it("gives the Neon branch and migration commands, the migrate step and the doctor's checks", () => {

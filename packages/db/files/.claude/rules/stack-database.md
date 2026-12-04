@@ -1,5 +1,5 @@
 ---
-description: Schema, migration and query conventions for the data layer (owned by @wwchen/stack)
+description: Schema, migration and query conventions for the data layer (owned by @wwchen/stack-db)
 paths:
   - "src/db/**"
   - "src/lib/db.ts"
@@ -8,7 +8,7 @@ paths:
   - "drizzle.config.ts"
 ---
 
-<!-- Owned by @wwchen/stack: `copier update` rewrites this file. Put this app's own data rules in another file under .claude/rules/. -->
+<!-- Owned by @wwchen/stack-db: `stack sync` writes this file. Put this app's own data rules in another file under .claude/rules/. -->
 
 # Data layer conventions (stack)
 

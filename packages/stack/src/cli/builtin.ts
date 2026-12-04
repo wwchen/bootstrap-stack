@@ -26,10 +26,14 @@ const previewOwnSecrets: DoctorCheck = async (facts) =>
   (await import("../vercel/index.ts")).previewOwnSecretsCheck(PREVIEW_OWN_SECRETS)(facts);
 
 /** The files the core owns in an app, each read from `files/` at its own path. */
-const OWNED_FILES = ["next.config.ts", "src/app/api/health/route.ts"] as const;
+const OWNED_FILES = [
+  "next.config.ts",
+  "src/app/api/health/route.ts",
+  ".claude/rules/stack-ui.md",
+] as const;
 
 /**
- * The core's own command, doctor check, blocks and files, as the package the host always runs first: `sync`, which loads its module when it runs and writes every composed package's blocks, files and generated modules; `check`, which loads its module when it runs, checks that sync is current and runs every package's checks; the check of the core's secrets, which a hosting package's `stack doctor` runs; the core's blocks; the health route and `next.config.ts`, which it owns; and its env fragment, for the app's generated env module.
+ * The core's own command, doctor check, blocks and files, as the package the host always runs first: `sync`, which loads its module when it runs and writes every composed package's blocks, files and generated modules; `check`, which loads its module when it runs, checks that sync is current and runs every package's checks; the check of the core's secrets, which a hosting package's `stack doctor` runs; the core's blocks; `next.config.ts`, the health route and its UI rules, which it owns; and its env fragment, for the app's generated env module.
  */
 export function builtinPackage(): StackPackage {
   return {

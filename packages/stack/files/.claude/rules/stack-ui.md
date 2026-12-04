@@ -5,7 +5,7 @@ paths:
   - "src/components/**"
 ---
 
-<!-- Owned by @wwchen/stack: `copier update` rewrites this file. Put this app's own UI rules in another file under .claude/rules/. -->
+<!-- Owned by @wwchen/stack: `stack sync` writes this file. Put this app's own UI rules in another file under .claude/rules/. -->
 
 # UI conventions (stack)
 

@@ -1,5 +1,5 @@
 "use server";
-// Owned by @wwchen/stack: `copier update` rewrites this file.
+// Owned by @wwchen/stack-auth: `stack sync` writes this file.
 //
 // The sign-in page's server actions: thin wrappers around the stack's sign-in functions, which must run as server actions because that is where Next lets them set cookies (Google's signed state, sign-out's cleared session). Each answers with a redirect that carries a short code, never free text; the sign-in page turns the code into a message.
 import { safeNext } from "@wwchen/stack/http";

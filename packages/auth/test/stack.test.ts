@@ -45,6 +45,24 @@ describe("the auth factory", () => {
     expect(loaded).toBe(false);
   });
 
+  it("owns the proxy, the auth route and the sign-in actions, shipped under files/", () => {
+    const paths = [
+      "src/proxy.ts",
+      "src/app/api/auth/[...all]/route.ts",
+      "src/app/(auth)/actions.ts",
+    ];
+    expect(composed.files.map((f) => f.path)).toEqual(paths);
+    for (const { path, source } of composed.files) {
+      expect(fileURLToPath(source)).toBe(
+        fileURLToPath(new URL(`../files/${path}`, import.meta.url)),
+      );
+      expect(readFileSync(source, "utf8")).toContain(
+        "Owned by @wwchen/stack-auth: `stack sync` writes this file.",
+      );
+    }
+    expect(pkg.files).toContain("files");
+  });
+
   it("gives its env fragment, for the app's generated env module", () => {
     expect(composed.runtime).toEqual({ env: { from: "@wwchen/stack-auth/env", name: "authEnv" } });
     expect(Object.keys(pkg.exports)).toContain("./env");

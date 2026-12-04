@@ -6,6 +6,8 @@
 # - stack-owned: rewritten on update; apps do not edit them (everything not listed below);
 # - marked blocks: AGENTS.md, CLAUDE.md, .gitignore, .env.example are scaffolded once and only the marked blocks, one per composed package, are refreshed, by `stack sync` (a task below);
 # - scaffold once: written for a new app and never touched again (`_skip_if_exists`).
+#
+# A file a stack package owns is in none of them: the template does not ship it. The package ships it under its own `files/`, `stack sync` writes it (a task below) and records its path in `stack.files.json`, and a package release updates it with the package.
 
 _min_copier_version: "9.19.1"
 # Copier's own excludes, plus on update: the example component and its story, which are for a new app (an existing app may not have Storybook's packages yet); `stack.config.ts`, the settings the app gives its packages; and `drizzle/`, the app's own migration history, which an update never writes into (`stack db:upgrade` generates a stack table's change there instead).

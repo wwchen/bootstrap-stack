@@ -9,6 +9,9 @@ export const dbEnv = {
     DATABASE_URL_UNPOOLED: z.string().optional(),
     // Production's database host, so local tooling can refuse it.
     PRODUCTION_DATABASE_HOST: z.string().optional(),
+    // Opt-ins for local tooling that deliberately points at a remote database (read by the app's `src/lib/db.ts` and `drizzle.config.ts`).
+    ALLOW_REMOTE_DATABASE: z.string().optional(),
+    ENV_FILE: z.string().optional(),
   },
   productionRequired: ["DATABASE_URL"],
   // Stands in for a connection string during a build, which never opens a connection.
