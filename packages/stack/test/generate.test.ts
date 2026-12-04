@@ -60,12 +60,15 @@ function ciOf(modules: Record<string, string>) {
     join(dir, "biome.json"),
     `${JSON.stringify({ extends: [join(root, "packages/stack/configs/biome.json")] }, null, 2)}\n`,
   );
-  for (const [path, text] of Object.entries(modules)) {
-    writeFileSync(join(dir, path.split("/").at(-1) as string), text);
-  }
+  const files = Object.entries(modules).map(([path, text]) => {
+    const file = path.split("/").at(-1) as string;
+    writeFileSync(join(dir, file), text);
+    return file;
+  });
+  // Only the modules are checked: Biome lays out the scratch biome.json by the length of the absolute path it names, which differs from machine to machine.
   return spawnSync(
     join(root, "node_modules/.bin/biome"),
-    ["ci", "--colors=off", "--error-on-warnings", "."],
+    ["ci", "--colors=off", "--error-on-warnings", ...files],
     {
       cwd: dir,
       encoding: "utf8",

@@ -104,12 +104,12 @@ jobs:
             const peers = {};
             const namedBy = {};
             for (const name of suite) {
-              const out = execFileSync("npm", ["view", `${name}@${version}`, "peerDependencies", "--json"], { encoding: "utf8" });
+              const out = execFileSync("npm", ["view", name + "@" + version, "peerDependencies", "--json"], { encoding: "utf8" });
               const named = out.trim() === "" ? {} : JSON.parse(out);
               for (const [peer, wanted] of Object.entries(named)) {
                 if (peer.startsWith("@wwchen/")) continue;
                 if (peer in peers && peers[peer] !== wanted) {
-                  console.error(`${peer} is ${peers[peer]} for ${namedBy[peer]} and ${wanted} for ${name}`);
+                  console.error(peer + " is " + peers[peer] + " for " + namedBy[peer] + " and " + wanted + " for " + name);
                   process.exit(1);
                 }
                 peers[peer] = wanted;
@@ -126,7 +126,7 @@ jobs:
             writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
             const ci = ".github/workflows/ci.yml";
             const ref = /(wwchen\/bootstrap-stack\/\.github\/workflows\/app-ci\.yml@)v\d+\.\d+\.\d+/g;
-            writeFileSync(ci, readFileSync(ci, "utf8").replace(ref, (_, prefix) => `${prefix}v${version}`));
+            writeFileSync(ci, readFileSync(ci, "utf8").replace(ref, (_, prefix) => prefix + "v" + version));
           ' "$VERSION"
           pnpm install --no-frozen-lockfile
           # Copier updates only a clean tree.
