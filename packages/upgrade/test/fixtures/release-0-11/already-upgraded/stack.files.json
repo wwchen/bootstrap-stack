@@ -1,0 +1,5 @@
+{
+  "files": {
+    "src/app/api/health/route.ts": "@wwchen/stack"
+  }
+}

@@ -1,0 +1,17 @@
+# pnpm 12 aborts install with ERR_PNPM_IGNORED_BUILDS when a dependency ships an unreviewed build script. `allowBuilds` is the key that answers it; the pnpm 10 key `onlyBuiltDependencies` is silently ignored. Never use dangerouslyAllowAllBuilds: it discards the supply-chain gate.
+allowBuilds:
+  "@biomejs/biome": true
+  "@tailwindcss/oxide": true
+  esbuild: true
+  lightningcss: true
+  core-js: false
+  sharp: false
+  unrs-resolver: false
+# The stack's packages and LDS (which the stack pins exactly) are exempt by name from the app's release-age hold, where it sets one (minimumReleaseAge), so the copier-update PR can install a release on the day it ships. The upgrade that `copier update` runs with `pnpm dlx` is listed so the list names the whole suite, for an app that also installs it: a hold set in this file never reaches `pnpm dlx`.
+minimumReleaseAgeExclude:
+  - "@wwchen/stack"
+  - "@wwchen/stack-auth"
+  - "@wwchen/stack-infra"
+  - "@wwchen/stack-notify"
+  - "@wwchen/stack-upgrade"
+  - "@lew-ds/*"

@@ -87,7 +87,7 @@ _tasks:
   # A new app is a git repository on `main` (its CI runs on `main`); an existing repository, or an app inside one, is left alone, so `copier update` never re-initialises anything.
   - git rev-parse --is-inside-work-tree >/dev/null 2>&1 || git init -q -b main
   - pnpm install
-  # Moves the app onto this release (a no-op once moved): adds the packages it composes, writes `stack.config.ts`, rewrites what changed shape, then installs, so the next tasks can load `stack.config.ts`. Refuses to run against another installed stack.
+  # Moves the app onto this release, on copy and on update (it changes nothing on a new app, or on one already moved): adds the packages it uses to package.json, moves the database's imports to `@wwchen/stack-db`, gives `stack.config.ts` only the packages' settings, points the env and Vitest at the fragments `stack sync` generates, records in `stack.files.json` the files the packages own, and rewrites what else changed shape, then installs, so the next tasks find the packages. Refuses to run against another installed stack.
   - pnpm dlx @wwchen/stack-upgrade@{{ stack_version }}
   # Generates the migration for any change to the stack's tables (`stack_<version>`), into the app's own history. Only an app with a database has either.
   - command: pnpm exec stack db:upgrade

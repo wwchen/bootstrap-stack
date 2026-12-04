@@ -1,0 +1,25 @@
+{
+  "name": "custom",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "check:blocks": "pnpm exec stack sync --check",
+    "postinstall": "stack sync"
+  },
+  "dependencies": {
+    "@wwchen/stack": "0.10.0",
+    "@wwchen/stack-auth": "0.10.0",
+    "@wwchen/stack-db": "<stack version>",
+    "@wwchen/stack-infra": "0.10.0",
+    "@wwchen/stack-notify": "0.10.0",
+    "drizzle-orm": "0.45.4",
+    "next": "16.4.6",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "typescript": "~6.0.3"
+  }
+}

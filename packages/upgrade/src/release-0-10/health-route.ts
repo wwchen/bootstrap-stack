@@ -1,6 +1,6 @@
-// `healthRoute({ db: D, migrationsFolder: M, token })` becomes `healthRoute({ token, checks: [databaseCheck(D, { migrationsFolder: M })] })`, with `databaseCheck` imported from `@wwchen/stack/db`.
+// `healthRoute({ db: D, migrationsFolder: M, token })` becomes `healthRoute({ token, checks: [databaseCheck(D, { migrationsFolder: M })] })`, with `databaseCheck` imported from `@wwchen/stack-db`, where the upgrade moves the app's database imports, or from the file's own import of the database.
 import type * as TS from "typescript";
-import { NEXT, STACK } from "../modules.ts";
+import { DB, NEXT, STACK } from "../modules.ts";
 import {
   bindingsOf,
   calls,
@@ -16,7 +16,8 @@ import {
   valueText,
 } from "../syntax.ts";
 
-const DB = `${STACK}/db`;
+/** The database's modules: 0.10's, which the upgrade moves before this edit runs, and this release's. */
+const DB_MODULES = [`${STACK}/db`, DB];
 const BY_HAND =
   "pass checks: [databaseCheck(db, { migrationsFolder })] in place of db and migrationsFolder";
 
@@ -27,8 +28,9 @@ export function healthRouteEdit(ts: Ts, sf: TS.SourceFile, path: string): FileCh
   const todos: Todo[] = [];
   const todo = (node: TS.Node, what: string) =>
     todos.push({ pos: node.getStart(sf), say: (line) => `${path}:${line}: ${what}` });
-  const check = bindingsOf(ts, sf, DB, "databaseCheck");
-  let local = [...check.locals][0];
+  const checks = DB_MODULES.map((module) => bindingsOf(ts, sf, module, "databaseCheck"));
+  let local = checks.flatMap((check) => [...check.locals])[0];
+  const bound = local !== undefined;
 
   const seen = new Set<TS.ObjectLiteralExpression>();
   const visit = (node: TS.Node): void => {
@@ -67,13 +69,13 @@ export function healthRouteEdit(ts: Ts, sf: TS.SourceFile, path: string): FileCh
     ts.forEachChild(node, visit);
   };
   visit(sf);
-  if (edits.length > 0 && check.locals.size === 0) edits.push(importCheck(ts, sf));
+  if (edits.length > 0 && !bound) edits.push(importCheck(ts, sf));
   return { edits, todos };
 }
 
-/** `databaseCheck` added to the file's import of `@wwchen/stack/db`, or a new import of it above the stack's `next` import. */
+/** `databaseCheck` added to the file's import of the database, or a new import of `@wwchen/stack-db` above the stack's `next` import. */
 function importCheck(ts: Ts, sf: TS.SourceFile): Edit {
-  const named = importsOf(ts, sf, DB)
+  const named = DB_MODULES.flatMap((module) => importsOf(ts, sf, module))
     .map((decl) => decl.importClause)
     .find(
       (clause) =>

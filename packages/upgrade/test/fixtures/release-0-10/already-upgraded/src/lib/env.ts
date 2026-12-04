@@ -1,13 +1,11 @@
 // The fragments first, its own fields after.
 import { connectionsEnv } from "@wwchen/stack/connections/env";
-import { dbEnv } from "@wwchen/stack/db/env";
-import { coreEnv, defineEnv } from "@wwchen/stack/env";
-import { authEnv } from "@wwchen/stack-auth/env";
-import { notifyEnv } from "@wwchen/stack-notify";
+import { defineEnv } from "@wwchen/stack/env";
 import { z } from "zod";
+import { fragments } from "../stack/env.ts";
 
 export const env = defineEnv({
-  fragments: [coreEnv, dbEnv, connectionsEnv, authEnv, notifyEnv],
+  fragments: [...fragments, connectionsEnv],
   schema: {
     FEED_URL: z.url(),
   },

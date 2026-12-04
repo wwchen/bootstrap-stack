@@ -1,16 +1,13 @@
-// This release's edits: the app composes its packages in `stack.config.ts`, depends on `@wwchen/stack-infra`, builds its env from fragments, gates `apiHandler`, passes `healthRoute` its checks, gives Vitest auth's test secret, imports `safeNext` and `clientIp` from the stack, and its block files' template comments say there is a block per package. Each edit is a no-op on an app already moved.
+// 0.10's edits: the app depends on `@wwchen/stack-infra`, builds its env from fragments, gates `apiHandler`, passes `healthRoute` its checks, imports `safeNext` and `clientIp` from the stack, and its block files' template comments say there is a block per package. 0.11's step supersedes 0.10's `stack.config.ts` and Vitest auth secret, so neither is written here. Each edit is a no-op on an app already moved.
 import type * as TS from "typescript";
-import { AUTH, CONNECTIONS, INFRA, NOTIFY } from "../modules.ts";
-import { VITEST_CONFIG } from "../paths.ts";
+import { AUTH, CONNECTIONS, DB, INFRA, NOTIFY } from "../modules.ts";
 import { type FileChange, moduleReferences, type Ts } from "../syntax.ts";
 import { apiHandlerEdit } from "./api-handler.ts";
 import { envEdit, FRAGMENTS, type Fragment } from "./env.ts";
 import { healthRouteEdit } from "./health-route.ts";
 import { httpImportsEdit } from "./http-imports.ts";
-import { vitestConfigEdit } from "./vitest-config.ts";
 
 export { BLOCK_FILE_COMMENTS, blockFileCommentEdit } from "./comments.ts";
-export { stackConfig } from "./stack-config.ts";
 
 /** The packages this release adds to the app's dependencies, at the stack's version. */
 export const ADDED = [INFRA];
@@ -39,11 +36,11 @@ export const CONNECTIONS_NAMES: readonly string[] = [CONNECTIONS, ...FRAGMENTS.c
 export const usesConnections = (ts: Ts, sf: TS.SourceFile): boolean =>
   importsConnections(ts, sf) || namesVariable(ts, sf, FRAGMENTS.connections.vars);
 
-/** The fragments the app's env lists: the core's and the database's always, connections' when any file uses it, auth's and notify's when the app depends on them. */
+/** The fragments the app's env lists: the core's always, connections' when any file uses it, the database's, auth's and notify's when the app depends on them. */
 export function fragmentsFor(facts: AppFacts): Fragment[] {
   return [
     FRAGMENTS.core,
-    FRAGMENTS.db,
+    ...(facts.dependsOn(DB) ? [FRAGMENTS.db] : []),
     ...(facts.usesConnections ? [FRAGMENTS.connections] : []),
     ...(facts.dependsOn(AUTH) ? [FRAGMENTS.auth] : []),
     ...(facts.dependsOn(NOTIFY) ? [FRAGMENTS.notify] : []),
@@ -52,13 +49,7 @@ export function fragmentsFor(facts: AppFacts): Fragment[] {
 
 export type FileEdit = (ts: Ts, sf: TS.SourceFile, path: string) => FileChange;
 
-/** The edits for one source file, in the order they run, each on the file as the one before left it. */
-export function fileEdits(facts: AppFacts, path: string): FileEdit[] {
-  return [
-    httpImportsEdit,
-    envEdit(fragmentsFor(facts)),
-    apiHandlerEdit,
-    healthRouteEdit,
-    ...(path === VITEST_CONFIG && facts.dependsOn(AUTH) ? [vitestConfigEdit] : []),
-  ];
+/** The edits for one source file, in the order they run, each on the file as the one before left it. `byHand` words the env as the upgrade leaves it, for a line that asks a person to write it. */
+export function fileEdits(facts: AppFacts, byHand: (path: string) => string): FileEdit[] {
+  return [httpImportsEdit, envEdit(fragmentsFor(facts), byHand), apiHandlerEdit, healthRouteEdit];
 }

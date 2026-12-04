@@ -1,4 +1,4 @@
-// The suite move: the app onto the suite's packages. It adds the `@wwchen/stack-*` packages to package.json and to pnpm-workspace.yaml's release-age exemptions, and moves imports of the stack's old paths to them. It changes nothing on an app already moved.
+// The suite move: the app onto the suite's packages. It adds the `@wwchen/stack-*` packages the app's imports of 0.9's paths need to package.json, moves those imports to them, and exempts the suite from pnpm's release-age hold in pnpm-workspace.yaml by pattern. It changes nothing on an app already moved.
 //
 // Imports are found with the TypeScript compiler API, never by searching text: a comment or a string that names an old path stays as it is.
 import type * as TS from "typescript";
@@ -9,13 +9,12 @@ import {
   type FileChange,
   hasIdentifier,
   moduleReferences,
+  parse,
   splitDeclaration,
   type Todo,
   type Ts,
 } from "./syntax.ts";
 
-/** The packages the suite move adds to the app, at the stack's version. */
-export const SUITE = [AUTH, NOTIFY];
 const MAIL = `${STACK}/mail`;
 /** Each old path and the specifier that replaces it. A Map, so no string matches an inherited property name. */
 const MOVED = new Map<string, string>([
@@ -61,15 +60,40 @@ export function addPackages(
   return { text: `${JSON.stringify(pkg, null, 2)}\n`, added, spec };
 }
 
-/** `@wwchen/stack` and every `@wwchen/stack-*` package the app's package.json names, sorted. */
-export function suitePackages(pkgText: string): string[] {
-  const names = sectionsOf(JSON.parse(pkgText) as Pkg)
-    .flatMap((section) => Object.keys(section))
-    .filter((name) => name === STACK || name.startsWith(`${STACK}-`));
-  return [...new Set(names)].sort();
+/** The suite's packages an app needs for its imports of 0.9's paths: auth for sign-in's (and mail's `waitForMagicLink`), notify for mail's and for auth, which needs it. Only a file that names an old path is parsed. */
+export function suiteNeeds(ts: Ts, sources: ReadonlyMap<string, string>): string[] {
+  const needs = new Set<string>();
+  for (const [path, text] of sources) {
+    if (!text.includes(`${STACK}/auth`) && !text.includes(MAIL)) continue;
+    const sf = parse(ts, path, text);
+    for (const { literal } of moduleReferences(ts, sf)) {
+      const to = MOVED.get(literal.text);
+      if (to === NOTIFY) {
+        needs.add(NOTIFY);
+        if (hasIdentifier(ts, sf, new Set([MAGIC]))) needs.add(AUTH);
+      } else if (to) needs.add(AUTH);
+    }
+  }
+  if (needs.has(AUTH)) needs.add(NOTIFY);
+  return [...needs].sort();
 }
 
-export type WorkspaceEdit = { text?: string; added: string[]; manual: string[] };
+export type WorkspaceEdit = {
+  text?: string;
+  /** Whether the pattern went in. */
+  added: boolean;
+  /** The `@wwchen/` entries the pattern takes the place of. */
+  replaced: string[];
+  manual: string[];
+};
+
+/** The exemption that covers every package of the stack, the upgrade among them, and any the app adds later. */
+export const SUITE_PATTERN = "@wwchen/*";
+/** The comment 0.10's template wrote above the list, and this release's. */
+const COMMENT_0_10 =
+  "# The stack's packages and LDS (which the stack pins exactly) are exempt by name from the app's release-age hold, where it sets one (minimumReleaseAge), so the copier-update PR can install a release on the day it ships. The upgrade that `copier update` runs with `pnpm dlx` is listed so the list names the whole suite, for an app that also installs it: a hold set in this file never reaches `pnpm dlx`.";
+const COMMENT =
+  "# The stack's packages and LDS (which the stack pins exactly) are exempt by pattern from the app's release-age hold, where it sets one (minimumReleaseAge), so the copier-update PR can install a release on the day it ships. The upgrade that `copier update` runs with `pnpm dlx` is among them, for an app that also installs it: a hold set in this file never reaches `pnpm dlx`.";
 
 /** A YAML list item's or flow element's scalar: its value and the quote it is written with. */
 type Scalar = { value: string; quote: string };
@@ -85,49 +109,47 @@ function readScalar(raw: string): Scalar | undefined {
   return plain ? { value: plain[1] as string, quote: "" } : undefined;
 }
 
-/** Whether an exemption names a package: exactly, or by a `*` pattern (`@scope/*`). */
-const exempts = (entry: string, name: string) =>
-  entry === name ||
-  (entry.includes("*") &&
-    new RegExp(`^${entry.split("*").map(escapeRegExp).join(".*")}$`).test(name));
-
-const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** A scalar's text with its value replaced, in the quote it is written with. */
+const requoted = (raw: string, scalar: Scalar, value: string) =>
+  raw.replace(
+    `${scalar.quote}${scalar.value}${scalar.quote}`,
+    `${scalar.quote}${value}${scalar.quote}`,
+  );
 
 /**
- * pnpm-workspace.yaml with every one of `names` in `minimumReleaseAgeExclude`, so an upgrade installs a release on the day it ships: missing names go in after the list's last `@wwchen/` entry (or its end), quoted and indented as its items are. Where only `minimumReleaseAge` is set, the key is added after it. Nothing where neither key is set (no name is exempt from the hold), the hold is off, or there is no file; the names to add when the key holds something else.
+ * pnpm-workspace.yaml with `"@wwchen/*"` in `minimumReleaseAgeExclude`, so an upgrade installs a release of any of the stack's packages on the day it ships: it takes the place of the list's first `@wwchen/` entry, keeping its quote and comment, and the other `@wwchen/` entries go; with none, it goes at the end. Where only `minimumReleaseAge` is set, the key is added after it. Nothing where the pattern is there already, neither key is set (nothing is held back), the hold is off, or there is no file; a line to do by hand where the key holds something else. 0.10's template comment above the list takes this release's.
  */
-export function releaseAgeEdit(text: string | undefined, names: string[]): WorkspaceEdit {
-  const none: WorkspaceEdit = { added: [], manual: [] };
-  if (text === undefined || names.length === 0) return none;
+export function releaseAgeEdit(text: string | undefined): WorkspaceEdit {
+  const none: WorkspaceEdit = { added: false, replaced: [], manual: [] };
+  if (text === undefined) return none;
   const lines = text.split("\n");
-  const quoted = (name: string, quote: string) => `${quote || '"'}${name}${quote || '"'}`;
+  const quoted = (quote: string) => `${quote || '"'}${SUITE_PATTERN}${quote || '"'}`;
   const keyAt = lines.findIndex((line) => line.startsWith(`${RELEASE_AGE_EXCLUDE}:`));
+  const done = (replaced: string[]): WorkspaceEdit => {
+    const at = lines.indexOf(COMMENT_0_10);
+    if (at !== -1 && lines.indexOf(COMMENT_0_10, at + 1) === -1) lines[at] = COMMENT;
+    return { text: lines.join("\n"), added: true, replaced, manual: [] };
+  };
 
   if (keyAt === -1) {
     const ageAt = lines.findIndex((line) => /^minimumReleaseAge\s*:/.test(line));
     const age = ageAt === -1 ? undefined : (lines[ageAt] as string).replace(/^[^:]*:|#.*$/g, "");
     if (age === undefined || /^\s*0*\s*$/.test(age)) return none;
-    const block = [`${RELEASE_AGE_EXCLUDE}:`, ...names.map((name) => `  - ${quoted(name, '"')}`)];
-    lines.splice(ageAt + 1, 0, ...block);
-    return { text: lines.join("\n"), added: names, manual: [] };
+    lines.splice(ageAt + 1, 0, `${RELEASE_AGE_EXCLUDE}:`, `  - ${quoted('"')}`);
+    return done([]);
   }
 
   const keyLine = lines[keyAt] as string;
   const rest = keyLine.slice(RELEASE_AGE_EXCLUDE.length + 1);
-  const missingFrom = (entries: Scalar[]) =>
-    names.filter((name) => !entries.some((entry) => exempts(entry.value, name)));
   const unreadable: WorkspaceEdit = {
-    added: [],
+    added: false,
+    replaced: [],
     manual: [
-      `${WORKSPACE}'s ${RELEASE_AGE_EXCLUDE} is not a list the upgrade can read; add these to it by hand, or the app's release-age hold, where it sets one, holds back a release of them:`,
-      ...names.map((name) => `  - ${quoted(name, '"')}`),
+      `${WORKSPACE}'s ${RELEASE_AGE_EXCLUDE} is not a list the upgrade can read; add this to it by hand, or the app's release-age hold, where it sets one, holds back a release of the stack's packages:`,
+      `  - ${quoted('"')}`,
     ],
   };
-  /** Where the new names go: after the last `@wwchen/` entry, else after the last entry. */
-  const insertAfter = (entries: Scalar[]) => {
-    const at = entries.findLastIndex((entry) => entry.value.startsWith("@wwchen/"));
-    return at === -1 ? entries.length - 1 : at;
-  };
+  const ours = (scalar: Scalar) => scalar.value.startsWith("@wwchen/");
 
   // A flow list on the key's line: `[a, "b"]`.
   const flow = /^(\s*\[)(.*)\](\s*(?:#.*)?)$/.exec(rest);
@@ -137,28 +159,31 @@ export function releaseAgeEdit(text: string | undefined, names: string[]): Works
     const entries = pieces.map(readScalar);
     if (entries.some((entry) => entry === undefined)) return unreadable;
     const read = entries as Scalar[];
-    const missing = missingFrom(read);
-    if (missing.length === 0) return none;
-    const quote = read.at(-1)?.quote ?? '"';
-    const list = missing.map((name) => quoted(name, quote)).join(", ");
+    if (read.some((entry) => entry.value === SUITE_PATTERN)) return none;
+    const first = read.findIndex(ours);
     let rewritten: string;
-    if (pieces.length === 0) {
-      rewritten = list;
+    if (first === -1) {
+      const pattern = quoted(read.at(-1)?.quote ?? '"');
+      rewritten =
+        pieces.length === 0
+          ? pattern
+          : `${inner.trimEnd()}, ${pattern}${inner.slice(inner.trimEnd().length)}`;
     } else {
-      const after = insertAfter(read);
-      const end = pieces
-        .slice(0, after + 1)
-        .join(",")
-        .trimEnd().length;
-      rewritten = `${inner.slice(0, end)}, ${list}${inner.slice(end)}`;
+      rewritten = pieces
+        .flatMap((piece, i) => {
+          const entry = read[i] as Scalar;
+          if (i === first) return [requoted(piece, entry, SUITE_PATTERN)];
+          return ours(entry) ? [] : [piece];
+        })
+        .join(",");
     }
     lines[keyAt] = `${RELEASE_AGE_EXCLUDE}:${flow[1]}${rewritten}]${flow[3]}`;
-    return { text: lines.join("\n"), added: missing, manual: [] };
+    return done(read.filter(ours).map((entry) => entry.value));
   }
   if (!/^\s*(#.*)?$/.test(rest)) return unreadable;
 
   // A block list under the key: `- item` lines, with blank and comment lines among them.
-  const items: { at: number; indent: string; scalar: Scalar }[] = [];
+  const items: { at: number; indent: string; raw: string; scalar: Scalar }[] = [];
   for (let at = keyAt + 1; at < lines.length; at++) {
     const line = lines[at] as string;
     if (/^\s*(#.*)?$/.test(line)) continue;
@@ -170,26 +195,21 @@ export function releaseAgeEdit(text: string | undefined, names: string[]): Works
     }
     const scalar = readScalar(item[2] as string);
     if (!scalar || (items[0] && items[0].indent !== item[1])) return unreadable;
-    items.push({ at, indent: item[1] as string, scalar });
+    items.push({ at, indent: item[1] as string, raw: line, scalar });
   }
-  const read = items.map((item) => item.scalar);
-  const missing = missingFrom(read);
-  if (missing.length === 0) return none;
-  const last = items[insertAfter(read)];
-  const indent = last?.indent ?? "  ";
-  const quote = items.at(-1)?.scalar.quote ?? '"';
-  // Each name goes before the first `@wwchen/` entry that sorts after it, so a sorted list stays sorted; else after the last.
-  const ours = items.filter((item) => item.scalar.value.startsWith("@wwchen/"));
-  const placed = missing.map((name, order) => ({
-    name,
-    order,
-    at: ours.find((item) => item.scalar.value > name)?.at ?? (last?.at ?? keyAt) + 1,
-  }));
+  if (items.some((item) => item.scalar.value === SUITE_PATTERN)) return none;
+  const mine = items.filter((item) => ours(item.scalar));
+  const [first] = mine;
+  if (!first) {
+    const last = items.at(-1);
+    const item = `${last?.indent ?? "  "}- ${quoted(last?.scalar.quote ?? '"')}`;
+    lines.splice((last?.at ?? keyAt) + 1, 0, item);
+    return done([]);
+  }
   // Spliced from the bottom up, so each line number still points where it did.
-  for (const { name, at } of placed.sort((a, b) => b.at - a.at || b.order - a.order)) {
-    lines.splice(at, 0, `${indent}- ${quoted(name, quote)}`);
-  }
-  return { text: lines.join("\n"), added: missing, manual: [] };
+  for (const item of mine.slice(1).reverse()) lines.splice(item.at, 1);
+  lines[first.at] = requoted(first.raw, first.scalar, SUITE_PATTERN);
+  return done(mine.map((item) => item.scalar.value));
 }
 
 /** Moves every import and export specifier (static, dynamic, `import type`, `import x = require`, `vi.mock`) off the old paths. Comments and other strings are never changed; a string that is exactly an old path is pointed out on every run while it is there. */

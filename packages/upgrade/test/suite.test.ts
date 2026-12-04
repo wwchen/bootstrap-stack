@@ -27,11 +27,11 @@ const templateWorkspace = read(
 
 /** The template's files that import an old path, and the one line each import becomes. */
 const templateImports: [path: string, from: string, to: string][] = [
-  ["src/proxy.ts", '"@wwchen/stack/auth/proxy"', '"@wwchen/stack-auth/proxy"'],
-  ["src/app/(auth)/actions.ts", '"@wwchen/stack/auth"', '"@wwchen/stack/http"'],
   ["src/app/(auth)/sign-in/page.tsx", '"@wwchen/stack/auth"', '"@wwchen/stack/http"'],
   ["tests/unit/proxy.test.ts", '"@wwchen/stack/auth/proxy"', '"@wwchen/stack-auth/proxy"'],
 ];
+/** The template's files that auth owns, which `stack sync` writes whole: recorded for it, and left as they are. */
+const ownedByAuth = ["src/app/(auth)/actions.ts", "src/proxy.ts"];
 
 describe("the suite move: an app with the template's shape", () => {
   it("adds the packages and moves every import", async () => {
@@ -43,7 +43,12 @@ describe("the suite move: an app with the template's shape", () => {
 
     const pkg = JSON.parse(read(root, "package.json"));
     const original = JSON.parse(before["package.json"] as string);
-    const added = ["@wwchen/stack-auth", "@wwchen/stack-infra", "@wwchen/stack-notify"];
+    const added = [
+      "@wwchen/stack-auth",
+      "@wwchen/stack-db",
+      "@wwchen/stack-infra",
+      "@wwchen/stack-notify",
+    ];
     for (const name of added) expect(pkg.dependencies[name], name).toBe(stackVersion);
     // Sorted in among the dependencies; every other key keeps its place.
     expect(Object.keys(pkg.dependencies)).toEqual(
@@ -53,19 +58,28 @@ describe("the suite move: an app with the template's shape", () => {
     expect(read(root, "package.json")).toBe(`${JSON.stringify(pkg, null, 2)}\n`);
     expect(pnpm).toEqual([["--dir", root, "install", "--no-frozen-lockfile"]]);
 
-    // The schema, auth and mail files read exactly as an app already on the packages.
-    for (const path of ["src/db/schema.ts", "src/lib/auth.ts", "src/lib/mail.ts"]) {
+    // The schema, database, env, auth and mail files read exactly as an app already on the packages.
+    for (const path of [
+      "src/db/schema.ts",
+      "src/lib/auth.ts",
+      "src/lib/db.ts",
+      "src/lib/env.ts",
+      "src/lib/mail.ts",
+    ]) {
       expect(read(root, path), path).toBe(fixtureFile("already-migrated", path));
     }
     for (const [path, from, to] of templateImports) {
       expect(read(root, path), path).toBe((before[path] as string).replace(from, to));
     }
-    for (const path of ["src/lib/db.ts", "src/lib/env.ts", "tsconfig.json"]) {
+    for (const path of [...ownedByAuth, "tsconfig.json"]) {
       expect(read(root, path), path).toBe(before[path]);
     }
+    expect(JSON.parse(read(root, "stack.files.json")).files).toEqual(
+      Object.fromEntries(ownedByAuth.map((path) => [path, "@wwchen/stack-auth"])),
+    );
 
     expect(out).toContain(
-      `package.json: added @wwchen/stack-auth ${stackVersion}, @wwchen/stack-infra ${stackVersion}, @wwchen/stack-notify ${stackVersion}`,
+      `package.json: added ${added.map((name) => `${name} ${stackVersion}`).join(", ")}`,
     );
     expect(out).toContain("imports moved to the suite's packages in 7 files");
     expect(out).not.toContain("by hand");
@@ -95,7 +109,7 @@ describe("the suite move: an app with the template's shape", () => {
       extra: { "node_modules/some-dependency/index.ts": dependency },
     });
     expect((await upgrade(root)).code).toBe(0);
-    expect(read(root, "src/proxy.ts")).toContain('"@wwchen/stack-auth/proxy"');
+    expect(read(root, "tests/unit/proxy.test.ts")).toContain('"@wwchen/stack-auth/proxy"');
     expect(read(root, "node_modules/some-dependency/index.ts")).toBe(dependency);
   });
 
@@ -173,11 +187,15 @@ describe("the suite move: an app with the template's shape", () => {
     });
     const { out } = await upgrade(root);
     const migrated = JSON.parse(read(root, "package.json"));
-    for (const name of ["@wwchen/stack-auth", "@wwchen/stack-infra", "@wwchen/stack-notify"]) {
-      expect(migrated.dependencies[name], name).toBe("workspace:*");
-    }
+    const added = [
+      "@wwchen/stack-auth",
+      "@wwchen/stack-db",
+      "@wwchen/stack-infra",
+      "@wwchen/stack-notify",
+    ];
+    for (const name of added) expect(migrated.dependencies[name], name).toBe("workspace:*");
     expect(out).toContain(
-      "package.json: added @wwchen/stack-auth workspace:*, @wwchen/stack-infra workspace:*, @wwchen/stack-notify workspace:*",
+      `package.json: added ${added.map((name) => `${name} workspace:*`).join(", ")}`,
     );
   });
 
@@ -270,37 +288,48 @@ describe("the suite move: an app with its own shape", () => {
 describe("the suite move: pnpm's release-age hold", () => {
   const WS = "pnpm-workspace.yaml";
   const install = (root: string) => ["--dir", root, "install", "--no-frozen-lockfile"];
-  const exempt = [
+  const PATTERN = '  - "@wwchen/*"\n';
+  /** The stack's packages by name, as the 0.10 template's list named them. */
+  const byName = [
+    "@wwchen/stack",
     "@wwchen/stack-auth",
     "@wwchen/stack-infra",
     "@wwchen/stack-notify",
     "@wwchen/stack-upgrade",
   ];
+  /** The file the 0.10 template wrote: the packages by name, and its comment saying so. */
+  const release010 = templateWorkspace
+    .replace("exempt by pattern from", "exempt by name from")
+    .replace("is among them, for an app", "is listed so the list names the whole suite, for an app")
+    .replace(PATTERN, byName.map((name) => `  - "${name}"\n`).join(""));
   /** The file an app made before the suite had more than one package. */
-  const beforeSuite = templateWorkspace.replace(
-    exempt.map((name) => `  - "${name}"\n`).join(""),
-    "",
-  );
-  const added = `stack-upgrade: pnpm-workspace.yaml: minimumReleaseAgeExclude now lists ${exempt.join(", ")}`;
+  const beforeSuite = templateWorkspace.replace(PATTERN, '  - "@wwchen/stack"\n');
+  const said = (names: string[]) =>
+    `stack-upgrade: pnpm-workspace.yaml: minimumReleaseAgeExclude exempts every package of the stack by pattern, "@wwchen/*"${names.length > 0 ? `, in place of ${names.join(", ")}` : ""}`;
 
-  it("adds the packages it adds to package.json to the list, beside @wwchen/stack, and the upgrade itself", async () => {
-    expect(beforeSuite).not.toBe(templateWorkspace);
-    const root = app("template-shaped", { extra: { [WS]: beforeSuite } });
-    const { code, out, pnpm } = await upgrade(root);
-    expect(code).toBe(0);
-    expect(read(root, WS)).toBe(templateWorkspace);
-    expect(out).toContain(added);
-    expect(pnpm).toEqual([install(root)]);
+  it("exempts the stack's packages by the pattern in place of their names, and the list ends as the template renders it", async () => {
+    for (const [before, names] of [
+      [release010, byName],
+      [beforeSuite, ["@wwchen/stack"]],
+    ] as const) {
+      expect(before).not.toBe(templateWorkspace);
+      const root = app("template-shaped", { extra: { [WS]: before } });
+      const { code, out, pnpm } = await upgrade(root);
+      expect(code).toBe(0);
+      expect(read(root, WS)).toBe(templateWorkspace);
+      expect(out).toContain(said([...names]));
+      expect(pnpm).toEqual([install(root)]);
+    }
   });
 
-  it("adds the packages an app already depends on, and installs though package.json is unchanged", async () => {
+  it("exempts the packages an app already depends on, and installs though package.json is unchanged", async () => {
     const root = app("already-migrated", { extra: { [WS]: beforeSuite } });
     const pkg = read(root, "package.json");
     const { code, out, pnpm } = await upgrade(root);
     expect(code).toBe(0);
     expect(read(root, WS)).toBe(templateWorkspace);
     expect(read(root, "package.json")).toBe(pkg);
-    expect(out).toBe(added);
+    expect(out).toBe(said(["@wwchen/stack"]));
     expect(pnpm).toEqual([install(root)]);
   });
 
@@ -312,6 +341,7 @@ describe("the suite move: pnpm's release-age hold", () => {
       "- '@lew-ds/*'",
       "# The stack, by name.",
       "- '@wwchen/stack' # pinned exactly",
+      "- '@wwchen/stack-auth'",
       "",
       "allowBuilds:",
       "  esbuild: true",
@@ -321,23 +351,26 @@ describe("the suite move: pnpm's release-age hold", () => {
     expect((await upgrade(root)).code).toBe(0);
     expect(read(root, WS)).toBe(
       before.replace(
-        "- '@wwchen/stack' # pinned exactly\n",
-        `- '@wwchen/stack' # pinned exactly\n${exempt.map((name) => `- '${name}'\n`).join("")}`,
+        "- '@wwchen/stack' # pinned exactly\n- '@wwchen/stack-auth'\n",
+        "- '@wwchen/*' # pinned exactly\n",
       ),
     );
   });
 
-  it("appends to a flow list", async () => {
-    const root = app("already-migrated", {
-      extra: { [WS]: 'minimumReleaseAgeExclude: ["@lew-ds/*", "@wwchen/stack"]\n' },
-    });
-    expect((await upgrade(root)).code).toBe(0);
-    expect(read(root, WS)).toBe(
-      `minimumReleaseAgeExclude: ["@lew-ds/*", "@wwchen/stack", ${exempt.map((name) => `"${name}"`).join(", ")}]\n`,
-    );
+  it("replaces the names in a flow list, or appends the pattern to one", async () => {
+    for (const [before, after] of [
+      ['["@lew-ds/*", "@wwchen/stack", "@wwchen/stack-auth"]', '["@lew-ds/*", "@wwchen/*"]'],
+      ['["@lew-ds/*"]', '["@lew-ds/*", "@wwchen/*"]'],
+    ]) {
+      const root = app("already-migrated", {
+        extra: { [WS]: `minimumReleaseAgeExclude: ${before}\n` },
+      });
+      expect((await upgrade(root)).code).toBe(0);
+      expect(read(root, WS)).toBe(`minimumReleaseAgeExclude: ${after}\n`);
+    }
   });
 
-  it("adds the key, with every suite package, where minimumReleaseAge is set and nothing is exempt", async () => {
+  it("adds the key, with the pattern, where minimumReleaseAge is set and nothing is exempt", async () => {
     const before = "minimumReleaseAge: 1440\nallowBuilds:\n  esbuild: true\n";
     const root = app("template-shaped", { extra: { [WS]: before } });
     const { code, out } = await upgrade(root);
@@ -346,19 +379,16 @@ describe("the suite move: pnpm's release-age hold", () => {
       [
         "minimumReleaseAge: 1440",
         "minimumReleaseAgeExclude:",
-        '  - "@wwchen/stack"',
-        ...exempt.map((name) => `  - "${name}"`),
+        '  - "@wwchen/*"',
         "allowBuilds:",
         "  esbuild: true",
         "",
       ].join("\n"),
     );
-    expect(out).toContain(
-      `pnpm-workspace.yaml: minimumReleaseAgeExclude now lists @wwchen/stack, ${exempt.join(", ")}`,
-    );
+    expect(out).toContain(said([]));
   });
 
-  it("changes nothing where every package is already exempt, by name or by pattern", async () => {
+  it("changes nothing where the pattern already exempts the stack's packages", async () => {
     for (const text of [templateWorkspace, 'minimumReleaseAgeExclude:\n  - "@wwchen/*"\n']) {
       const root = app("already-migrated", { extra: { [WS]: text } });
       const { code, out, pnpm } = await upgrade(root);
@@ -389,9 +419,8 @@ describe("the suite move: pnpm's release-age hold", () => {
     expect(pnpm).toEqual([]);
     expect(out).toBe(
       [
-        "stack-upgrade: pnpm-workspace.yaml's minimumReleaseAgeExclude is not a list the upgrade can read; add these to it by hand, or the app's release-age hold, where it sets one, holds back a release of them:",
-        '  - "@wwchen/stack"',
-        ...exempt.map((name) => `  - "${name}"`),
+        "stack-upgrade: pnpm-workspace.yaml's minimumReleaseAgeExclude is not a list the upgrade can read; add this to it by hand, or the app's release-age hold, where it sets one, holds back a release of the stack's packages:",
+        '  - "@wwchen/*"',
       ].join("\n"),
     );
   });

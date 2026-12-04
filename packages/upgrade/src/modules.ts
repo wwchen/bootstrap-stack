@@ -4,6 +4,7 @@ export const STACK = "@wwchen/stack";
 export const AUTH = "@wwchen/stack-auth";
 export const NOTIFY = "@wwchen/stack-notify";
 export const INFRA = "@wwchen/stack-infra";
+export const DB = "@wwchen/stack-db";
 export const UPGRADE = "@wwchen/stack-upgrade";
 
 /** The stack's Next.js integration: `apiHandler` and `healthRoute`. */

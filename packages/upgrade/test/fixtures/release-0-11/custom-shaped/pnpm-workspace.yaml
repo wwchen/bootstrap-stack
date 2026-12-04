@@ -1,0 +1,2 @@
+minimumReleaseAge: 1440
+minimumReleaseAgeExclude: ["@lew-ds/*", "@wwchen/stack", "@wwchen/stack-auth"]

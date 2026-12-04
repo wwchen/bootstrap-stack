@@ -6,6 +6,7 @@
   "dependencies": {
     "@wwchen/stack": "0.6.3",
     "@wwchen/stack-auth": "0.6.3",
+    "@wwchen/stack-db": "0.6.3",
     "@wwchen/stack-infra": "0.6.3",
     "@wwchen/stack-notify": "0.6.3",
     "drizzle-orm": "0.45.4",
