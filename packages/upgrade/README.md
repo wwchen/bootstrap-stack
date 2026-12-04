@@ -10,7 +10,7 @@ It is never installed in the app, and it depends on no `@wwchen/stack*` package:
 
 What it does, each step a no-op on an app already moved:
 
-- Adds `@wwchen/stack-auth`, `@wwchen/stack-infra` and `@wwchen/stack-notify` to `dependencies`, at the stack's spec, and exempts them and the upgrade itself from pnpm's release-age hold in `pnpm-workspace.yaml`.
+- Adds `@wwchen/stack-auth`, `@wwchen/stack-infra` and `@wwchen/stack-notify` to `dependencies`, at the stack's spec, and exempts every package of the stack, the upgrade among them, from pnpm's release-age hold with one pattern in `pnpm-workspace.yaml`'s `minimumReleaseAgeExclude`, `"@wwchen/*"`, in place of the list's `@wwchen/` entries.
 - Moves imports off the paths the suite's packages took over.
 - Moves the app's env (`defineEnv` over `stackEnvSchema`, or `stackEnv()`) onto the packages' env fragments, `apiHandler`'s `auth` and `admin` onto a gate, `healthRoute`'s `db` onto `databaseCheck`, gives Vitest auth's test secret, and imports `safeNext` and `clientIp` from `@wwchen/stack/http`.
 - Adds `@wwchen/stack-db` when the app uses the database (it imports 0.10's database paths, has a `drizzle.config.ts`, or lists `@wwchen/stack-auth`), and moves those imports onto it.
