@@ -47,6 +47,10 @@ jobs:
       # Builds the packages, then the example apps (`next build`).
       - run: pnpm -r build
 
+      # Every app gets fe's `.storybook/main.ts`, so a broken one fails here before a release.
+      - run: pnpm --dir examples/basic storybook:build
+      - run: pnpm --dir examples/minimal storybook:build
+
       - run: pnpm typecheck
 
       # The package tests (including the packed tarball) and the examples' tests.

@@ -16,7 +16,9 @@ function runBlock(text: string, stepName: string, indent: number): string {
   const lines = text.split("\n");
   const start = lines.findIndex((line) => line.trim() === `- name: ${stepName}`);
   expect(start, stepName).toBeGreaterThan(-1);
-  const run = lines.findIndex((line, i) => i > start && line.trim() === "run: |");
+  const run = lines.findIndex((line, i) => i > start && /^run: /.test(line.trim()));
+  const oneLine = lines[run]?.trim().match(/^run: (?!\|$)(.+)$/);
+  if (oneLine) return oneLine[1];
   const body: string[] = [];
   for (const line of lines.slice(run + 1)) {
     if (line.trim() !== "" && !line.startsWith(" ".repeat(indent))) break;
@@ -130,11 +132,9 @@ describe("workflows", () => {
       expect(buildStorybook({ "storybook:build": "storybook build" }, 1).status).not.toBe(0);
     });
 
-    it("skips an app with no Storybook", () => {
-      expect(buildStorybook({ test: "vitest run" })).toEqual({
-        status: 0,
-        pnpm: "",
-      });
+    it("runs storybook:build in an app with no such script, so CI says what the app lost", () => {
+      expect(buildStorybook({ test: "vitest run" }).pnpm).toBe("pnpm storybook:build\n");
+      expect(buildStorybook({ test: "vitest run" }, 1).status).not.toBe(0);
     });
 
     it("runs in the gate job, after the tests", () => {
@@ -154,6 +154,17 @@ describe("workflows", () => {
     expect(job).toMatch(/run: pnpm test/);
     const gate = text.slice(text.indexOf("\n  ci-passed:"));
     expect(gate).toMatch(/needs:\s*\[[^\]]*\bpostgres\b[^\]]*\]/);
+  });
+
+  it("this repository's CI builds both examples' Storybook", () => {
+    const text = read(".github/workflows/ci.yml");
+    const job = text.slice(text.indexOf("\n  check:"), text.indexOf("\n  postgres:"));
+    const build = job.indexOf("- run: pnpm -r build");
+    expect(build).toBeGreaterThan(-1);
+    for (const example of ["basic", "minimal"]) {
+      const step = `- run: pnpm --dir examples/${example} storybook:build`;
+      expect(job.indexOf(step), example).toBeGreaterThan(build);
+    }
   });
 
   // An example's `stack sync` loads the workspace's packages from its package.json: its blocks and files can be written only once they are built and the example is linked.
