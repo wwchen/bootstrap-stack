@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.11.0](https://github.com/wwchen/bootstrap-stack/compare/v0.10.1...v0.11.0) (2026-12-04)
+
+
+### ⚠ BREAKING CHANGES
+
+* take an app's packages from package.json and move the database into stack-db ([#57](https://github.com/wwchen/bootstrap-stack/issues/57))
+
+### Features
+
+* take an app's packages from package.json and move the database into stack-db ([#57](https://github.com/wwchen/bootstrap-stack/issues/57)) ([dfede4a](https://github.com/wwchen/bootstrap-stack/commit/dfede4a026de2d592d63d6f887ed665ab6c78157))
+
 ## [0.10.1](https://github.com/wwchen/bootstrap-stack/compare/v0.10.0...v0.10.1) (2026-12-04)
 
 
