@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.10.0](https://github.com/wwchen/bootstrap-stack/compare/v0.9.1...v0.10.0) (2026-12-04)
+
+
+### ⚠ BREAKING CHANGES
+
+* compose packages in stack.config.ts; add stack-infra and stack-upgrade ([#53](https://github.com/wwchen/bootstrap-stack/issues/53))
+
+### Features
+
+* compose packages in stack.config.ts; add stack-infra and stack-upgrade ([#53](https://github.com/wwchen/bootstrap-stack/issues/53)) ([8efbfd9](https://github.com/wwchen/bootstrap-stack/commit/8efbfd9b26fe5bd79dfdf88132559c5667d41af4))
+
 ## [0.9.1](https://github.com/wwchen/bootstrap-stack/compare/v0.9.0...v0.9.1) (2026-12-03)
 
 

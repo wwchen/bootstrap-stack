@@ -1,6 +1,6 @@
 {
   "name": "@wwchen/stack-infra",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "description": "Vercel's build command and a read-only audit of the Vercel project, running what each composed package contributes.",
   "license": "MIT",
   "repository": {
