@@ -38,5 +38,6 @@ export {
   packageBlocks,
   SEVERITY,
   STACK_CONFIG_FILE,
+  starterFileChecks,
   VERCEL_TARGET,
 } from "./stack/contracts.ts";

@@ -1,6 +1,6 @@
-import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { CommandContext } from "@wwchen/stack";
 import { pgTable, text } from "drizzle-orm/pg-core";
@@ -18,10 +18,32 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-/** A command's context in an app whose `drizzle/` is the fixture migrations and whose `src/db/schema.ts` is `schemaModule`. */
-function app(schemaModule: Record<string, unknown>): CommandContext {
+/** The app's own files the database's commands read. */
+const STARTERS = ["drizzle.config.ts", "src/db/schema.ts", "src/lib/db.ts", "db/seed.ts"];
+
+/** A command's context in an app that has each of `paths`, an empty file. */
+function appWith(paths: readonly string[]): CommandContext {
   const cwd = mkdtempSync(join(tmpdir(), "stack-db-"));
   dirs.push(cwd);
+  for (const path of paths) {
+    mkdirSync(dirname(join(cwd, path)), { recursive: true });
+    writeFileSync(join(cwd, path), "export {};\n");
+  }
+  return {
+    cwd,
+    env: {},
+    exec: async () => ({ stdout: "", code: 0 }),
+    log: () => {},
+    error: () => {},
+    importApp: async () => ({}),
+    packages: [],
+  };
+}
+
+/** A command's context in an app with the database's files, whose `drizzle/` is the fixture migrations and whose `src/db/schema.ts` is `schemaModule`. */
+function app(schemaModule: Record<string, unknown>): CommandContext {
+  const ctx = appWith(STARTERS);
+  const { cwd } = ctx;
   cpSync(fileURLToPath(new URL("./fixtures/drizzle", import.meta.url)), join(cwd, "drizzle"), {
     recursive: true,
   });
@@ -87,6 +109,37 @@ describe("the database's default export", () => {
       ).exports,
     );
     expect(exports).toEqual(expect.arrayContaining(["./env", "./health"]));
+  });
+
+  // The migrate build step, `dev-setup` and `db:generate` run drizzle-kit, which reads drizzle.config.ts and the schema it names; `db:check` and `db:upgrade` import the schema; `neon seed` and `dev --pglite` run db/seed.ts on src/lib/db.ts's client.
+  describe("stack check's checks of the files its commands read", () => {
+    const failures = async (ctx: CommandContext) => {
+      const lines: string[] = [];
+      for (const check of db().checks ?? []) {
+        await check.run(ctx).catch((e: Error) => lines.push(`${check.name}: ${e.message}`));
+      }
+      return lines;
+    };
+    const missing = (path: string) =>
+      `${path}: missing: write it as @wwchen/stack-db's README shows it, under "Adding the database to an app created without one".`;
+
+    it("run before db:check, one per file", () => {
+      expect(db().checks?.map((c) => c.name)).toEqual([...STARTERS, "db:check"]);
+    });
+
+    it("names each file the app lacks on a line of its own, and db:check leaves a missing schema to them", async () => {
+      expect(await failures(appWith([]))).toEqual(STARTERS.map(missing));
+    });
+
+    it("names only the file that is missing", async () => {
+      expect(await failures(appWith(STARTERS.filter((p) => p !== "db/seed.ts")))).toEqual([
+        missing("db/seed.ts"),
+      ]);
+    });
+
+    it("pass when the app has every one", async () => {
+      expect(await failures(app(schema))).toEqual([]);
+    });
   });
 
   describe("stack check's db:check", () => {

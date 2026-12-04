@@ -476,7 +476,7 @@ describe("0.11's step", () => {
     );
     // Code that runs the CLI is pointed out, on every run while it names the command.
     const line =
-      'stack-upgrade: tests/unit/blocks.test.ts:5: a string names the command "sync-blocks", which this release\'s `stack` does not have; if it runs the CLI, change it to "sync"';
+      'stack-upgrade: tests/unit/blocks.test.ts:5: a string names the command "sync-blocks", which `stack` runs as `stack sync`; renaming it to "sync" is optional';
     expect(out).toContain(line);
     expect((await upgrade(root)).out).toContain(line);
   });

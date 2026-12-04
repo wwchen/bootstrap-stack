@@ -135,6 +135,12 @@ describe("discover", () => {
     expect(found[0]?.needs).toEqual([]);
   });
 
+  it("refuses a folder with no package.json, naming the folder and the fix", () => {
+    const root = layout([{ name: "@scope/db" }]);
+    rmSync(join(root, "package.json"));
+    expect(refusal(root)).toBe(`${root} has no package.json: run \`stack\` from the app's root.`);
+  });
+
   it("refuses an app package.json that is not valid JSON, naming the file", () => {
     const root = layout([{ name: "@scope/db" }]);
     writeFileSync(join(root, "package.json"), "{ not json");

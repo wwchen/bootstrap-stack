@@ -5,13 +5,17 @@
 // `stack db:upgrade` — after the stack is upgraded, generates the migration for its tables' changes (`stack_<version>`), so the app's one history carries them. Copier runs it after `pnpm install`.
 //
 // Both run in the app's root and import its schema with Node's type stripping, so it must use relative `.ts` imports.
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { CommandContext } from "@wwchen/stack";
 import { pendingStatements } from "../schema-changes.ts";
 import { DB_PACKAGE, type DbCli } from "./context.ts";
 
+/** The app's schema, which drizzle.config.ts names. */
+const SCHEMA = "src/db/schema.ts";
+
 async function pending(ctx: Pick<CommandContext, "cwd" | "importApp">): Promise<string[]> {
-  const schema = await ctx.importApp("src/db/schema.ts");
+  const schema = await ctx.importApp(SCHEMA);
   return pendingStatements(schema, join(ctx.cwd, "drizzle"));
 }
 
@@ -26,8 +30,9 @@ export async function dbCheck(cli: DbCli): Promise<number> {
   return 1;
 }
 
-/** `stack check`'s step: what `stack db:check` reports, thrown. */
+/** `stack check`'s step: what `stack db:check` reports, thrown. An app with no schema has nothing to compare: the check of the database's files names it. */
 export async function checkMigrations(ctx: CommandContext): Promise<void> {
+  if (!existsSync(join(ctx.cwd, SCHEMA))) return;
   const statements = await pending(ctx);
   if (statements.length > 0) throw new Error(unmigrated(statements));
 }

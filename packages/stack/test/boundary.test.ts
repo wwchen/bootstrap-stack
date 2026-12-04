@@ -74,7 +74,7 @@ describe("the core's boundary", () => {
     expect(hits).toEqual([]);
   });
 
-  // Every package's `stack.config.ts` entry imports the core's root for its shared names, and every `stack` command loads those entries: the root loads the contracts alone, which import types only.
+  // Every package's `stack.config.ts` entry imports the core's root for its shared names, and every `stack` command loads those entries: the root loads the contracts alone, whose one static import is a type.
   it("keeps @wwchen/stack's root light", () => {
     const entry = readFileSync(join(src, "index.ts"), "utf8");
     const runtime = entry.match(/^export (?!type\b)[\s\S]*?from "([^"]+)";$/gm) ?? [];
@@ -84,7 +84,7 @@ describe("the core's boundary", () => {
     expect(entry.match(/^import\b/gm)).toBeNull();
   });
 
-  // `@wwchen/stack/vercel` is for packages' `stack` commands: it loads nothing but Node's own modules and the contracts, which import types only.
+  // `@wwchen/stack/vercel` is for packages' `stack` commands: it loads nothing but Node's own modules and the contracts, whose one static import is a type.
   it("keeps @wwchen/stack/vercel light", () => {
     const entry = join(src, "vercel", "index.ts");
     const specs = specifiers(readFileSync(entry, "utf8"));
@@ -135,11 +135,14 @@ describe("the core's boundary", () => {
     expect(names.filter((name) => name === "./db" || name.startsWith("./db/"))).toEqual([]);
   });
 
-  it("gives, as the built-in package, sync, check, its blocks and the check of its own secrets", () => {
+  it("gives, as the built-in package, sync (under its second name too), check, the checks of the app's files its own files import, its blocks and the check of its own secrets", () => {
     const builtin = builtinPackage();
-    expect(Object.keys(builtin.commands ?? {})).toEqual(["sync", "check"]);
+    expect(Object.keys(builtin.commands ?? {})).toEqual(["sync", "sync-blocks", "check"]);
     expect(builtin.doctorChecks?.map((check) => check.name)).toEqual(["previewOwnSecrets"]);
-    expect(builtin.checks).toBeUndefined();
+    expect(builtin.checks?.map((check) => check.name)).toEqual([
+      "src/lib/env.ts",
+      "next.config.app.ts",
+    ]);
     expect(builtin.blocks?.length).toBeGreaterThan(0);
   });
 

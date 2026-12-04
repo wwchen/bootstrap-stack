@@ -1,4 +1,4 @@
-import type { Command } from "../stack/contracts.ts";
+import { CORE_PACKAGE, type Command } from "../stack/contracts.ts";
 import { CliError } from "./context.ts";
 import { ownerOf, syncCommand } from "./sync.ts";
 
@@ -11,14 +11,13 @@ const messageOf = (thrown: unknown) => (thrown instanceof Error ? thrown.message
 export const checkCommand: Command = async (ctx, args) => {
   if (args.length > 0) throw new CliError(`check: unknown argument ${args[0]}`);
   const failures: string[] = [];
-  const core = ownerOf(ctx.packages[0] ?? { name: "stack" });
 
   try {
     if ((await syncCommand(ctx, ["--check"])) !== 0) {
-      failures.push(`${core}: sync --check: files are stale: run \`stack sync\``);
+      failures.push(`${CORE_PACKAGE}: sync --check: files are stale: run \`stack sync\``);
     }
   } catch (error) {
-    failures.push(`${core}: sync --check: ${messageOf(error)}`);
+    failures.push(`${CORE_PACKAGE}: sync --check: ${messageOf(error)}`);
   }
 
   for (const pkg of ctx.packages) {

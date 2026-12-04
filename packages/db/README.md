@@ -38,6 +38,7 @@ It gives [`@wwchen/stack-infra`](../infra)'s commands their share: the `migrate`
 
 - Commands: the table above.
 - A build step, `migrate`, and `stack doctor`'s checks of the database variables and the Neon integration.
+- `stack check`'s checks that the app has the files its commands read, one per file, each naming its file when it is missing: `drizzle.config.ts` and `src/db/schema.ts` (drizzle-kit, the migrate step, `dev-setup`, `db:generate`, `db:check` and `db:upgrade`), and `src/lib/db.ts` and `db/seed.ts` (`neon seed` and `dev --pglite`). They are the app's own code, which `stack sync` never writes: the template writes them for an app with a database, and the section below shows each.
 - `stack check`'s `db:check`.
 - A file it owns, written by `stack sync` and recorded in `stack.files.json`: `.claude/rules/stack-database.md`.
 - Blocks in `AGENTS.md`, `CLAUDE.md`, `.gitignore` and `.env.example`.
@@ -45,7 +46,7 @@ It gives [`@wwchen/stack-infra`](../infra)'s commands their share: the `migrate`
 
 ## Adding the database to an app created without one
 
-The client, the schema and the drizzle-kit config are the app's own code, so `stack sync` does not write them. The template writes them for an app created with a database (`database: true`); for one created without, do this:
+The client, the schema, the drizzle-kit config and the seed are the app's own code, so `stack sync` does not write them, and `stack check` names each one that is missing. The template writes them for an app created with a database (`database: true`); for one created without, do this:
 
 1. Add the dependencies to `package.json` and install: `@wwchen/stack-db` at the stack's version, `drizzle-orm` and `pg` in `dependencies`, and `drizzle-kit`, `@electric-sql/pglite` and `@electric-sql/pglite-socket` in `devDependencies`, at the exact versions the template's `package.json` names. Add the scripts `"db:generate": "stack db:generate"`, `"db:migrate": "stack with-neon drizzle-kit migrate"` and `"neon:seed": "stack neon seed"`, and make `dev` `stack with-neon next dev`.
 2. Write `src/lib/db.ts`, the app's one client:
@@ -114,5 +115,14 @@ export default defineConfig({
 });
 ```
 
-5. Write `drizzle/meta/_journal.json`, the empty history `db:generate` writes the first migration into (`{ "version": "7", "dialect": "postgresql", "entries": [] }`, as the template renders it for an app with a database and no sign-in), and `db/seed.ts`, whose default export takes the client and inserts the fixture rows `stack neon seed` loads.
+5. Write `drizzle/meta/_journal.json`, the empty history `db:generate` writes the first migration into (`{ "version": "7", "dialect": "postgresql", "entries": [] }`, as the template renders it for an app with a database and no sign-in), and `db/seed.ts`, whose default export takes the client and inserts the fixture rows `stack neon seed` loads:
+
+```ts
+// `stack neon seed` runs this against the `seed` branch, the parent of every dev and preview branch: fake people and fixture data only, never a real person's. Imported by the CLI with Node's type stripping: relative `.ts` imports only.
+import type { db as appDb } from "../src/lib/db.ts";
+
+/** The app's fixture rows go here: name the parameter `db` and insert each table's (`await db.insert(widgets).values([…]).onConflictDoNothing()`). */
+export default async function seed(_db: typeof appDb): Promise<void> {}
+```
+
 6. Run `pnpm exec stack sync`. It adds `@wwchen/stack-db`'s blocks and `.claude/rules/stack-database.md` and regenerates `src/stack/env.ts`, `src/stack/health.ts` and `src/stack/next.ts` with the database's env fragment, health check and tracing; an app whose `src/lib/env.ts` passes `fragments` to `defineEnv` and whose `vitest.config.ts` passes them to `stackVitestConfig` needs nothing else for its variables and test isolation. Then run `pnpm exec stack check`, and set up Neon as `docs/runbook.md`, §2, describes.

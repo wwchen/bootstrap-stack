@@ -3,7 +3,7 @@ import type { notifyEnv } from "./env.ts";
 
 /** The files `stack sync` writes mail's blocks into: the core's `BLOCK_FILES`. */
 const BLOCK_FILES = ["AGENTS.md", "CLAUDE.md", ".gitignore", ".env.example"] as const;
-/** A file `stack sync` writes a marked block into, and the block's text. */
+/** A file `stack sync` writes a marked block into, and the URL of the file the block's text is read from. */
 type Block = { file: (typeof BLOCK_FILES)[number]; source: URL };
 
 /** A finding of `stack doctor`, which runs the check below on the linked Vercel project's variable metadata: the core's `Finding`. */

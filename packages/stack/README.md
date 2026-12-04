@@ -18,7 +18,7 @@ Requires Node 24. The peer dependencies are exact pins: `next`, `react`, `react-
 | `@wwchen/stack/jobs` | multi-person scheduled jobs: `failingSince` and `isNewFailure` (alert on a failure's first 24 hours only), `mapLimit` |
 | `@wwchen/stack/ui`, `/ui/icons`, `/ui/globals.css`, `/ui/app.css` | lew-ds wiring, theme cookie, icon sprite and its usage check, and the CSS partials |
 | `@wwchen/stack/storybook` | an app's Storybook set up as its root layout sets up a page: `stackPreview({ icons, fontVariable, bodyClassName })` (the `<html>` theme classes with a light/dark toolbar, the icon sprite, a logging stand-in for the App Router's `useRouter()`, the viewports), and `PHONE` and `SMALL_PHONE` story globals |
-| `@wwchen/stack/configs/tsconfig.next.json`, `/configs/biome.json`, `/configs/vitest` | shared tool configs, consumed with `extends` or an import |
+| `@wwchen/stack/configs/tsconfig.next.json`, `/configs/biome.json`, `/configs/vitest` | shared tool configs, consumed with `extends` or an import; `/configs/vitest` is `stackVitestConfig(overrides, { fragments })`, whose `fragments` are required (an app passes the generated `src/stack/env.ts`'s, whatever packages it has, so each package's test values reach its tests; a package's own test config passes its own list or `[]`) |
 | `@wwchen/stack/testing/next` | tests only: `inServerAction` runs a function in a real Next server-action scope, `thrownBy` reads a `redirect()`/`notFound()` |
 
 Sign-in and mail are [`@wwchen/stack-auth`](../auth) and [`@wwchen/stack-notify`](../notify). Sign-in never creates users: every user is added first (`stack user:create`, a command of `@wwchen/stack-auth`), has an email, and the email is unique, trimmed and lower-cased.
@@ -49,14 +49,45 @@ The callback lands on `next` with `?connection=<provider>&result=<code>`, where 
 
 | Command | Does |
 |---|---|
-| `stack check` | runs `stack sync --check`, then every composed package's checks in package order (the database package's `db:check` among them), all of them even after a failure; names each failure as `<package>: <check>: <message>` and exits 1 if any failed; app CI runs it |
-| `stack sync [--check]` | writes each composed package's marked block (`stack` first, then the packages in the order `package.json`'s dependencies need) in `AGENTS.md`, `CLAUDE.md`, `.gitignore`, `.env.example`; the files each package owns, recorded in `stack.files.json`; and the generated modules `src/stack/env.ts` (the `fragments` the app's `defineEnv` and `stackVitestConfig` take), `src/stack/health.ts` and `src/stack/next.ts`. It removes the block and the files of a package the app no longer composes, saying each one it removes; `--check` exits 1 when anything is missing, stale or orphaned. It refuses, changing nothing, an existing file at an owned path that `stack.files.json` does not record (move your code out of it or delete it), and a path two packages own |
+| `stack check` | runs `stack sync --check`, then every composed package's checks in package order (each package's check of the files it reads from the app, below, and the database package's `db:check` among them), all of them even after a failure; names each failure as `<package>: <check>: <message>` and exits 1 if any failed; app CI runs it |
+| `stack sync [--check]` | writes each composed package's marked block (`stack` first, then the packages in the order `package.json`'s dependencies need) in `AGENTS.md`, `CLAUDE.md`, `.gitignore`, `.env.example`; the files each package owns, recorded in `stack.files.json`; and the generated modules `src/stack/env.ts` (the `fragments` the app's `defineEnv` and `stackVitestConfig` take), `src/stack/health.ts` and `src/stack/next.ts`. It removes the block and the files of a package the app no longer composes, saying each one it removes; `--check` exits 1 when anything is missing, stale or orphaned. It refuses, changing nothing, an existing file at an owned path that `stack.files.json` does not record (move your code out of it or delete it), and a path two packages own. `stack sync-blocks` is the same command under a second name, which the copier-update workflow and the tests of apps made before 0.11 run; the bare `stack` lists it once, as `sync` |
 
-The `stack` command finds the app's packages in `package.json`: each package in its `dependencies` or `devDependencies` whose `package.json` has `exports["./stack"]` is composed, and the core reads nothing else of a package but npm's fields. It refuses, one line per problem with its fix and exit 1, a stack peer the app does not list, a listed package that is not installed, two versions of the suite and a dependency cycle. Each stack package the app's `package.json` lists adds its own commands: `@wwchen/stack-db` gives the Neon branch and migration commands (`stack with-neon`, `stack dev`, `stack dev-setup`, `stack run`, `stack neon`, `stack db:check`, `stack db:generate`, `stack db:upgrade`), `@wwchen/stack-auth` gives `stack user:create` and `stack user:role`, and `@wwchen/stack-infra` gives `stack vercel-build` and `stack doctor` (their READMEs). When two composed packages give one command, `stack` runs nothing and names both; so too for a package whose `./stack` entry's default export is not a factory, or whose factory throws or returns something other than a package named as its `package.json`.
+The `stack` command finds the app's packages in `package.json`: each package in its `dependencies` or `devDependencies` whose `package.json` has `exports["./stack"]` is composed, and the core reads nothing else of a package but npm's fields.
 
-The core owns `next.config.ts` (the app's own settings are in `next.config.app.ts`), `src/app/api/health/route.ts` and `.claude/rules/stack-ui.md` in an app, and its blocks hold the rules every app follows. It has no database code, text or variable. The core gives `stack doctor` one check of its own: a warning when `CRON_SECRET` or `TOKEN_ENCRYPTION_KEY` is one variable for Production and Preview, so a preview never holds production's secret. Each composed package checks its own variables (`@wwchen/stack-db` the database's and the Neon integration's, `@wwchen/stack-auth` sign-in's secrets, `@wwchen/stack-notify` `RESEND_API_KEY`).
+Any dependency that exports `./stack` is composed, whoever publishes it, and is held to the suite's version: `stack` runs nothing until it is at the version `@wwchen/stack` is.
+
+It runs only from the app's root: a folder with no `package.json` is refused, with nothing written. It refuses, one line per problem with its fix and exit 1, a stack peer the app does not list, a listed package that is not installed, two versions of the suite and a dependency cycle. Each stack package the app's `package.json` lists adds its own commands: `@wwchen/stack-db` gives the Neon branch and migration commands (`stack with-neon`, `stack dev`, `stack dev-setup`, `stack run`, `stack neon`, `stack db:check`, `stack db:generate`, `stack db:upgrade`), `@wwchen/stack-auth` gives `stack user:create` and `stack user:role`, and `@wwchen/stack-infra` gives `stack vercel-build` and `stack doctor` (their READMEs). When two composed packages give one command, `stack` runs nothing and names both; so too for a package whose `./stack` entry's default export is not a factory, or whose factory throws or returns something other than a package named as its `package.json`.
+
+The core owns `next.config.ts` (the app's own settings are in `next.config.app.ts`), `src/app/api/health/route.ts` and `.claude/rules/stack-ui.md` in an app (the route imports the app's `src/lib/env.ts`, and `next.config.ts` its `next.config.app.ts`: "Files the app writes", below), and its blocks hold the rules every app follows. It has no database code, text or variable. The core gives `stack doctor` one check of its own: a warning when `CRON_SECRET` or `TOKEN_ENCRYPTION_KEY` is one variable for Production and Preview, so a preview never holds production's secret. Each composed package checks its own variables (`@wwchen/stack-db` the database's and the Neon integration's, `@wwchen/stack-auth` sign-in's secrets, `@wwchen/stack-notify` `RESEND_API_KEY`).
 
 `stack.config.ts` is optional: it gives the listed packages their settings (`defineStack({ settings: [authSettings({ … })] })`), and `stack` refuses settings for a package `package.json` does not list. A package that needs settings and has none refuses to build, saying what to write.
+
+## Files the app writes
+
+The core's owned files import two files that are the app's own code, which `stack sync` never writes. `stack check` names either one that is missing (`@wwchen/stack: src/lib/env.ts: missing: …`), and the template writes both.
+
+`src/lib/env.ts` exports `env`, the app's validated variables. The health route imports it as `@/lib/env`, reads `env.HEALTH_TOKEN` and hands `env` to each package's health check, so it is `defineEnv` over the generated `fragments` plus the app's own variables:
+
+```ts
+// The app's one validated config. Imported by the CLI with Node's type stripping, so imports here are relative and carry `.ts` (no `@/`).
+import { defineEnv } from "@wwchen/stack/env";
+import { fragments } from "../stack/env.ts";
+
+export const env = defineEnv({
+  fragments,
+  schema: {},
+});
+```
+
+`next.config.app.ts` default-exports the app's own Next config, which the owned `next.config.ts` imports and wraps with `withStack`:
+
+```ts
+import type { NextConfig } from "next";
+
+const appConfig: NextConfig = {};
+
+export default appConfig;
+```
 
 ## Versioning
 

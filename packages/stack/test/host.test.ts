@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
@@ -275,10 +276,9 @@ describe("the stack CLI host", () => {
       "@scope/b": factoryOf(pkg("@scope/b", ["hello", "other"], ran)),
     });
     expect(await runCli(["other"], t.deps)).toBe(1);
-    const error = t.err.join("\n");
-    expect(error).toContain("hello");
-    expect(error).toContain("@scope/a");
-    expect(error).toContain("@scope/b");
+    expect(t.err).toEqual([
+      "more than one package gives the command hello: @scope/a, @scope/b. Remove all but one of them from package.json's dependencies; nothing was run.",
+    ]);
     expect(ran).toEqual([]);
   });
 
@@ -286,12 +286,21 @@ describe("the stack CLI host", () => {
     const ran: string[] = [];
     const t = composing({ "@scope/a": factoryOf(pkg("@scope/a", ["sync"], ran)) });
     expect(await runCli(["sync"], t.deps)).toBe(1);
-    const error = t.err.join("\n");
-    expect(error).toContain("sync");
-    expect(error).toContain("stack");
-    expect(error).toContain("@scope/a");
+    expect(t.err).toEqual([
+      "sync is a command of the stack itself, and @scope/a gives it too: remove it from package.json's dependencies; nothing was run.",
+    ]);
     expect(ran).toEqual([]);
     expect(t.out).toEqual([]);
+  });
+
+  it("refuses a listed package that claims sync's second name, as it refuses sync", async () => {
+    const ran: string[] = [];
+    const t = composing({ "@scope/a": factoryOf(pkg("@scope/a", ["sync-blocks"], ran)) });
+    expect(await runCli(["sync-blocks"], t.deps)).toBe(1);
+    expect(t.err).toEqual([
+      "sync-blocks is a command of the stack itself, and @scope/a gives it too: remove it from package.json's dependencies; nothing was run.",
+    ]);
+    expect(ran).toEqual([]);
   });
 
   it("prints every command with its package for an unknown command", async () => {
@@ -301,6 +310,22 @@ describe("the stack CLI host", () => {
     expect(usage).toContain("usage: stack <command>");
     expect(usage).toContain("hello  (@scope/a)");
     expect(usage).toContain("sync  (stack)");
+  });
+
+  it("lists sync once, under that name, and runs it under its second name too", async () => {
+    const t = composing({});
+    expect(await runCli([], t.deps)).toBe(2);
+    expect(t.err.join("\n").split("\n")).toEqual([
+      "usage: stack <command>",
+      "  check  (stack)",
+      "  sync  (stack)",
+    ]);
+    t.err.length = 0;
+    expect(await runCli(["sync", "--check"], t.deps)).toBe(1);
+    const viaSync = t.err.splice(0);
+    expect(viaSync.join("\n")).toContain("stale stack blocks: AGENTS.md");
+    expect(await runCli(["sync-blocks", "--check"], t.deps)).toBe(1);
+    expect(t.err).toEqual(viaSync);
   });
 
   it("prints the usage when no command is given", async () => {
@@ -377,6 +402,20 @@ describe("the stack CLI host", () => {
       "@scope/a": factoryOf({ name: "@scope/a", commands: { fail: async () => async () => 3 } }),
     });
     expect(await runCli(["fail"], t.deps)).toBe(3);
+  });
+
+  it("refuses a folder with no package.json, naming it and the fix, and writes nothing", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "no-app-"));
+    try {
+      const t = fakeCli();
+      t.deps.cwd = dir;
+      expect(await runCli(["sync"], t.deps)).toBe(1);
+      expect(t.err).toEqual([`${dir} has no package.json: run \`stack\` from the app's root.`]);
+      expect(t.out).toEqual([]);
+      expect(readdirSync(dir)).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("reports what discover refuses as it says it, and imports nothing", async () => {

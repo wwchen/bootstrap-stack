@@ -193,7 +193,38 @@ describe("an app of the core and infra alone", () => {
   );
 });
 
+// The copier-update workflow of an app made before 0.11 runs `pnpm exec stack sync-blocks` after `copier update`, and the routes test such an app scaffolded runs `stack sync-blocks --check`: both answer as `sync` does.
+describe.each([
+  ["examples/minimal", minimal],
+  ["examples/basic", basic],
+])("the previous release's workflow step in %s", (_, example) => {
+  it("`stack sync-blocks` succeeds and changes nothing in an app sync has written", async () => {
+    const dir = copyOf(example);
+    const before = snapshot(dir);
+    const run = await stack(dir, ["sync-blocks"]);
+    expect(run.err).toEqual([]);
+    expect(run.code).toBe(0);
+    expect(run.out).toEqual(["stack is up to date"]);
+    expect(snapshot(dir)).toEqual(before);
+  });
+
+  it("`stack sync-blocks --check` passes", async () => {
+    rendered(example);
+    const run = await stack(example, ["sync-blocks", "--check"]);
+    expect(run.err).toEqual([]);
+    expect(run.code).toBe(0);
+  });
+});
+
 describe("an app with a database", () => {
+  it("stack check passes in examples/basic", async () => {
+    rendered(basic);
+    const run = await stack(basic, ["check"]);
+    expect(run.err).toEqual([]);
+    expect(run.code).toBe(0);
+    expect(run.out).toEqual(["stack check: all passed"]);
+  });
+
   it("in examples/basic, the database's migrate step runs before next build", async () => {
     rendered(basic);
     const run = await stack(basic, ["vercel-build"], {

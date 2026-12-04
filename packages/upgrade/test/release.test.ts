@@ -119,7 +119,7 @@ describe("this release's edits", () => {
         "  AGENTS.md",
         "  CLAUDE.md",
         'stack-upgrade: pnpm-workspace.yaml: minimumReleaseAgeExclude exempts every package of the stack by pattern, "@wwchen/*", in place of @wwchen/stack, @wwchen/stack-auth, @wwchen/stack-notify',
-        'stack-upgrade: tests/integration/routes.test.ts:153: a string names the command "sync-blocks", which this release\'s `stack` does not have; if it runs the CLI, change it to "sync"',
+        'stack-upgrade: tests/integration/routes.test.ts:153: a string names the command "sync-blocks", which `stack` runs as `stack sync`; renaming it to "sync" is optional',
       ].join("\n"),
     );
     expect(read(join(fixtures, "expected", "template-shaped"), "src/lib/env.ts")).toContain(

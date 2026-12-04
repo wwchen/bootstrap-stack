@@ -143,7 +143,7 @@ A hold set anywhere else does hold `pnpm dlx` back: a `minimum-release-age` in t
 
 ## 0.11: packages from `package.json`, the database in `@wwchen/stack-db`
 
-0.11 makes the app's `package.json` the only list of its stack packages: the `stack` command composes each dependency that exports `./stack`, and `stack.config.ts` holds only the settings a package takes (sign-in's, `defineStack({ settings: [authSettings({ auth: … })] })`), and is absent when none needs settings. The database (the client, its variables, the Neon branch and migration commands, the migrate build step, its doctor checks and agent rules) is `@wwchen/stack-db`, and `@wwchen/stack` has none of it. `stack sync` replaces `stack sync-blocks`: it also writes the files each package owns, recorded in `stack.files.json`, and the generated modules `src/stack/env.ts`, `src/stack/health.ts` and `src/stack/next.ts`. The codemod runs in each app's upgrade PR: Copier's task runs `@wwchen/stack-upgrade@0.11.0`, which makes the edits below and leaves a list of what it could not.
+0.11 makes the app's `package.json` the only list of its stack packages: the `stack` command composes each dependency that exports `./stack`, and `stack.config.ts` holds only the settings a package takes (sign-in's, `defineStack({ settings: [authSettings({ auth: … })] })`), and is absent when none needs settings. The database (the client, its variables, the Neon branch and migration commands, the migrate build step, its doctor checks and agent rules) is `@wwchen/stack-db`, and `@wwchen/stack` has none of it. `stack sync` writes the blocks, the files each package owns, recorded in `stack.files.json`, and the generated modules `src/stack/env.ts`, `src/stack/health.ts` and `src/stack/next.ts`; `stack` runs it under 0.10's name, `stack sync-blocks`, too, which the copier-update workflow and the routes test of an app made before 0.11 run. The codemod runs in each app's upgrade PR: Copier's task runs `@wwchen/stack-upgrade@0.11.0`, which makes the edits below and leaves a list of what it could not.
 
 ### What the upgrade rewrites
 
@@ -163,13 +163,23 @@ Each line reads `<file>:<line>: <what to change by hand>`, listed in the PR's de
 - **`<path>:1: stack sync writes this file: move your code out of it or delete it, then run stack sync`:** the app has a file at a path a package owns, and it is not marked as the stack's. `stack sync` writes nothing until it is gone, so move the app's own code out of it first.
 - `stack.config.ts: the app lists @wwchen/stack-auth, and …; write a stack.config.ts whose default export is defineStack({ settings: [authSettings({ auth: … })] })`, when the auth object is not at `src/lib/auth.ts`: without it every `stack` command refuses to run.
 - a `stack.config.ts` in a shape it does not rewrite (options besides `packages`, a package given options, a name used outside the list, the app's own code in a file that needs none): make its default export the settings and delete the file when none is needed;
-- a `defineEnv` whose `fragments` it cannot read, and a `vitest.config.ts` that does not call `stackVitestConfig` or whose options it cannot lay out: pass the generated `fragments` by hand, or the app's tests get no package's test values and could reach a real database;
+- a `defineEnv` whose `fragments` it cannot read, and a `vitest.config.ts` that does not call `stackVitestConfig` or whose options it cannot lay out: pass the generated `fragments` by hand (`stackVitestConfig` refuses a call without them), or the app's tests get no package's test values and could reach a real database;
 - a `"@wwchen/stack/testing/isolate"` in `setupFiles` or elsewhere, a use of `authTestEnv` that is not an `env` entry, and a path under `@wwchen/stack/db` that no package exports: remove it, or import the name from `@wwchen/stack-db` or one of its subpaths (`/env`, `/branches`, `/testing`);
-- a string that names a moved path outside an import (change it to the `@wwchen/stack-db` path), and a string `"sync-blocks"` passed to the CLI (change it to `"sync"`);
+- a string that names a moved path outside an import (change it to the `@wwchen/stack-db` path), and a string `"sync-blocks"` (`stack` runs it as `sync`, so renaming it to `"sync"` is optional);
 - `reword this comment: …`, `Biome could not format …; run pnpm lint:fix`, as in 0.10.
+
+### The app's own files the packages read
+
+The files a package owns import modules that are the app's own code, and the database's commands read more of it. `stack sync` never writes them; each package's README shows them, and `stack check` names each one that is missing (`<package>: <file>: missing: …`), so an upgrade PR whose app lacks one fails its CI until the file is written:
+
+- `@wwchen/stack`: `src/lib/env.ts`, which exports `env` (`defineEnv` over the generated `fragments`), for the health route, which imports it as `@/lib/env`; and `next.config.app.ts`, whose default export is the app's own Next config, for `next.config.ts`.
+- `@wwchen/stack-auth`: `src/lib/auth.ts`, which exports `auth`, the app's `createAuth` object, for its route and sign-in actions, which import it as `@/lib/auth`.
+- `@wwchen/stack-db`: `drizzle.config.ts`, `src/db/schema.ts`, `src/lib/db.ts` and `db/seed.ts`, which its commands read.
+
+The template writes every one for a new app. An app that keeps one elsewhere (its env in `src/env.ts`, say) writes a file at the stack's path that re-exports it (`export { env } from "../env.ts";`).
 
 ### Order
 
-Run the upgrade before `stack sync`, as `copier update` does: `stack sync` writes the blocks, files and generated modules of the packages `package.json` lists, which the upgrade has just completed. `stack check` is what app CI runs (`stack sync --check` and each package's checks, the database's `db:check` among them); run it on the branch before merging.
+Run the upgrade before `stack sync`, as `copier update` does: `stack sync` writes the blocks, files and generated modules of the packages `package.json` lists, which the upgrade has just completed. `stack check` is what app CI runs (`stack sync --check` and each package's checks, among them each package's check of the app's own files it reads and the database's `db:check`); run it on the branch before merging.
 
 An app without a database has no `@wwchen/stack-db` to add, and the upgrade adds none to it: `drizzle/`, `src/lib/db.ts` and the Neon commands are not part of it. To add the database to an app later, see `packages/db/README.md`.

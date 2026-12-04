@@ -2,8 +2,10 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -43,6 +45,16 @@ function tryRead(name: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** Every file under `root`, by its path relative to it, with its text. */
+function tree(root: string): Record<string, string> {
+  return Object.fromEntries(
+    readdirSync(root, { recursive: true, encoding: "utf8" })
+      .filter((path) => statSync(join(root, path)).isFile())
+      .sort()
+      .map((path) => [path, readFileSync(join(root, path), "utf8")]),
+  );
 }
 
 beforeEach(() => {
@@ -361,10 +373,12 @@ describe("the core's blocks", () => {
 });
 
 describe("stack sync", () => {
-  const run = async (args: string[]) => {
+  /** `stack <command>` in `dir`, an app that lists no stack package. */
+  const runAs = async (command: string, args: string[]) => {
+    if (tryRead("package.json") === null) write("package.json", "{}\n");
     const out: string[] = [];
     const err: string[] = [];
-    const code = await runCli(["sync", ...args], {
+    const code = await runCli([command, ...args], {
       env: {},
       cwd: dir,
       exec: async () => ({ stdout: "", code: 0 }),
@@ -373,6 +387,7 @@ describe("stack sync", () => {
     });
     return { code, out, err };
   };
+  const run = (args: string[]) => runAs("sync", args);
 
   test("writes, then --check passes", async () => {
     expect((await run([])).code).toBe(0);
@@ -384,6 +399,33 @@ describe("stack sync", () => {
     expect(r.code).toBe(1);
     expect(r.err.join("\n")).toContain("AGENTS.md");
     expect(tryRead("AGENTS.md")).toBeNull();
+  });
+
+  // `sync-blocks` is the name the copier-update workflow and the tests of apps made before 0.11 run.
+  test("sync-blocks writes what sync writes, and its --check passes after it", async () => {
+    const viaSync = await run([]);
+    const written = tree(dir);
+    rmSync(dir, { recursive: true, force: true });
+    dir = mkdtempSync(join(tmpdir(), "sync-"));
+    const viaSecondName = await runAs("sync-blocks", []);
+    expect(viaSecondName).toEqual(viaSync);
+    expect(tree(dir)).toEqual(written);
+    expect(await runAs("sync-blocks", ["--check"])).toEqual({ code: 0, out: [], err: [] });
+  });
+
+  test("sync-blocks --check exits 1 and names the stale files, as sync --check does", async () => {
+    const viaSecondName = await runAs("sync-blocks", ["--check"]);
+    expect(viaSecondName.code).toBe(1);
+    expect(viaSecondName).toEqual(await run(["--check"]));
+    expect(tryRead("AGENTS.md")).toBeNull();
+  });
+
+  test("sync-blocks refuses an argument sync refuses", async () => {
+    expect(await runAs("sync-blocks", ["--fix"])).toEqual({
+      code: 1,
+      out: [],
+      err: ["sync: unknown argument --fix"],
+    });
   });
 
   /** An app, in a folder of its own, that lists the package `@test/one` (its factory gives `composed`). */

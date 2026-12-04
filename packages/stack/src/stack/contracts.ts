@@ -1,4 +1,4 @@
-// The core's integration contracts: the values a package hands the core, through its `./stack` entry or its runtime wiring, and the names they share. None names a package or a domain concept. This module imports types only, so `stack.config.ts` and every package's `/stack` entry load it cheaply.
+// The core's integration contracts: the values a package hands the core, through its `./stack` entry or its runtime wiring, and the names they share. None names a package or a domain concept. Its one import is a type, so `stack.config.ts` and every package's `/stack` entry load it cheaply; a starter-file check loads `node:fs` only when it runs.
 import type { z } from "zod";
 
 /** The file that gives the app's packages their settings. */
@@ -24,7 +24,7 @@ export const BLOCK_FILES = {
   envExample: ".env.example",
 } as const;
 export type BlockFile = (typeof BLOCK_FILES)[keyof typeof BLOCK_FILES];
-/** A package's marked block: the file it goes in, and its text. */
+/** A package's marked block: the file it goes in, and the URL of the file its text is read from. */
 export type Block = { file: BlockFile; source: URL };
 
 /**
@@ -112,7 +112,7 @@ export type DoctorCheck = (facts: DoctorFacts) => Promise<Finding[]>;
 
 /** What a package's `./stack` entry gives the `stack` CLI. */
 export type StackPackage = {
-  /** A composed package's npm name (`@scope/name`; the built-in package is `stack`): its blocks' markers, and how the host tells an installed package from a composed one. */
+  /** The package's npm name (`@scope/name`; the built-in package is `stack`), which its factory returns as its package.json names it: its blocks' markers, the owner `stack.files.json` records for its files, its settings' key in `stack.config.ts`, and how `stack` names it in the usage and in a failure. */
   name: string;
   /** Each command's loader, called only when that command runs. */
   commands?: Record<string, () => Promise<Command>>;
@@ -137,10 +137,25 @@ export type StackPackage = {
 
 /** A step of `stack check`; a throw fails it. */
 export type Check = { name: string; run(ctx: CommandContext): Promise<void> };
-/** A whole file `stack sync` owns: its path relative to the app's root, and its text. */
+/** A whole file `stack sync` owns: its path relative to the app's root, and the URL of the file it is copied from. */
 export type OwnedFile = { path: string; source: URL };
 /** An import specifier and an export name. */
 export type Export = { from: string; name: string };
+
+/**
+ * `stack check`'s checks that the app has each of `paths`: files of the app's own that a package's owned files or commands read, which `pkg`'s README shows under `section`. One check per file, named by its path, so each missing file fails on a line of its own with where to find it.
+ */
+export function starterFileChecks(pkg: string, section: string, paths: readonly string[]): Check[] {
+  return paths.map((path) => ({
+    name: path,
+    async run(ctx) {
+      const { existsSync } = await import("node:fs");
+      if (!existsSync(`${ctx.cwd}/${path}`)) {
+        throw new Error(`missing: write it as ${pkg}'s README shows it, under "${section}".`);
+      }
+    },
+  }));
+}
 
 /** A package's `./stack` entry's default export: the package, from the app's settings for it (undefined when `stack.config.ts` gives none). It throws, naming the setting, when it needs settings and has none. */
 export type StackFactory<S = never> = (settings: S | undefined) => StackPackage;

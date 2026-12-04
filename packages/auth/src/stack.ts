@@ -7,6 +7,7 @@ import {
   packageBlocks,
   type StackFactory,
   type StackPackage,
+  starterFileChecks,
   type VariableOf,
 } from "@wwchen/stack";
 import type { AuthLoader } from "./commands/users.ts";
@@ -24,6 +25,9 @@ const OWNED_FILES = [
   "src/app/api/auth/[...all]/route.ts",
   "src/app/(auth)/actions.ts",
 ] as const;
+
+/** The app's own file sign-in reads: `auth`, which its route and sign-in actions import from `@/lib/auth` and `stack.config.ts`'s loader imports for the user commands. */
+const STARTER_FILES = ["src/lib/auth.ts"] as const;
 
 /** Sign-in's secrets, which a preview must hold its own values of. */
 const PREVIEW_OWN_SECRETS = [
@@ -44,7 +48,7 @@ export function authSettings(settings: AuthSettings): PackageSettings<AuthSettin
 }
 
 /**
- * Sign-in's package: `stack user:create` and `stack user:role`, its check for `stack doctor`, its agent rules and `.env.example` variables, its request hook, routes and sign-in actions, all written by `stack sync`, and its env fragment, for the app's generated env module. It refuses to build without its settings, because the commands need the app's auth object.
+ * Sign-in's package: `stack user:create` and `stack user:role`, its check for `stack doctor`, `stack check`'s check that the app has its auth object, its agent rules and `.env.example` variables, its request hook, routes and sign-in actions, all written by `stack sync`, and its env fragment, for the app's generated env module. It refuses to build without its settings, because the commands need the app's auth object.
  */
 function auth(settings: AuthSettings | undefined) {
   if (settings === undefined) {
@@ -63,6 +67,7 @@ function auth(settings: AuthSettings | undefined) {
       "user:role": command("userRole"),
     },
     doctorChecks: [previewOwnSecrets],
+    checks: starterFileChecks("@wwchen/stack-auth", "Files the app writes", STARTER_FILES),
     blocks: packageBlocks(BLOCKS, [BLOCK_FILES.agents, BLOCK_FILES.claude, BLOCK_FILES.envExample]),
     files: OWNED_FILES.map((path) => ({ path, source: new URL(path, FILES) })),
     runtime: { env: { from: "@wwchen/stack-auth/env", name: "authEnv" } },

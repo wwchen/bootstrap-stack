@@ -1,4 +1,4 @@
-// `stack sync-blocks` is `stack sync` in this release, which writes the files packages own and the generated modules as well as the blocks. package.json's scripts are rewritten; a string in the app's code that is exactly `sync-blocks` is pointed out on every run while it is there, since no such command runs.
+// `stack sync` writes the files packages own and the generated modules as well as the blocks, and `stack` runs it under its second name, `sync-blocks`, too. package.json's scripts are rewritten to `stack sync`; a string in the app's code that is exactly `sync-blocks` is pointed out on every run while it is there, as a rename the app may make.
 import type * as TS from "typescript";
 import type { FileChange, Todo, Ts } from "../syntax.ts";
 
@@ -32,7 +32,7 @@ export function syncBlocksStrings(ts: Ts, sf: TS.SourceFile, path: string): File
       todos.push({
         pos: node.getStart(sf),
         say: (line) =>
-          `${path}:${line}: a string names the command "${OLD}", which this release's \`stack\` does not have; if it runs the CLI, change it to "sync"`,
+          `${path}:${line}: a string names the command "${OLD}", which \`stack\` runs as \`stack sync\`; renaming it to "sync" is optional`,
       });
     }
     ts.forEachChild(node, visit);

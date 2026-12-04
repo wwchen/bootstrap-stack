@@ -85,12 +85,17 @@ function onCycle(stuck: Installed[]): string[] {
 }
 
 /**
- * The stack packages the app at `cwd` lists in `dependencies` and `devDependencies`, each after the ones it needs (ties by name). Refuses with a `CliError` when a listed package is not installed, a package is not at `coreVersion`, a stack peer is not listed, packages need each other, a package.json does not parse, or a package's `./stack` entry does not exist.
+ * The stack packages the app at `cwd` lists in `dependencies` and `devDependencies`, each after the ones it needs (ties by name). Refuses with a `CliError` when `cwd` has no package.json, a listed package is not installed, a package is not at `coreVersion`, a stack peer is not listed, packages need each other, a package.json does not parse, or a package's `./stack` entry does not exist.
  */
 export function discover(cwd: string, coreVersion: string): Installed[] {
+  const manifest = join(cwd, "package.json");
+  // Every command reads the app from its root, and `stack sync` writes there: a folder with no package.json is not an app's root.
+  if (!existsSync(manifest)) {
+    throw new CliError(`${cwd} has no package.json: run \`stack\` from the app's root.`);
+  }
   let app: { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
   try {
-    app = (readJsonFile(join(cwd, "package.json")) ?? {}) as typeof app;
+    app = (readJsonFile(manifest) ?? {}) as typeof app;
   } catch {
     throw new CliError("package.json is not valid JSON: fix it, then run again.");
   }

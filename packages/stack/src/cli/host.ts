@@ -3,12 +3,13 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
+  BUILTIN_PACKAGE,
   type CommandContext,
   type PackageSettings,
   STACK_CONFIG_FILE,
   type StackPackage,
 } from "../stack/contracts.ts";
-import { builtinPackage } from "./builtin.ts";
+import { builtinPackage, SYNC_SECOND_NAME } from "./builtin.ts";
 import { type Cli, CliError, importApp, STACK_PACKAGE } from "./context.ts";
 import { discover } from "./discover.ts";
 
@@ -120,9 +121,21 @@ function commandOwners(packages: readonly StackPackage[]): Map<string, StackPack
   return new Map([...owners].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 }
 
+/** Why `command`, which every package of `pkgs` gives, cannot run, and which dependency to remove. */
+function clash(command: string, pkgs: StackPackage[]): string {
+  const listed = pkgs.filter((p) => p.name !== BUILTIN_PACKAGE).map((p) => p.name);
+  if (listed.length < pkgs.length) {
+    return `${command} is a command of the stack itself, and ${listed.join(", ")} ${listed.length === 1 ? "gives" : "give"} it too: remove ${listed.length === 1 ? "it" : "them"} from package.json's dependencies; nothing was run.`;
+  }
+  return `more than one package gives the command ${command}: ${listed.join(", ")}. Remove all but one of them from package.json's dependencies; nothing was run.`;
+}
+
+/** Every command but `sync`'s second name, each with the package that gives it. */
 function usage(owners: Map<string, StackPackage[]>): string {
   const lines = ["usage: stack <command>"];
-  for (const [command, [pkg]] of owners) lines.push(`  ${command}  (${pkg?.name})`);
+  for (const [command, [pkg]] of owners) {
+    if (command !== SYNC_SECOND_NAME) lines.push(`  ${command}  (${pkg?.name})`);
+  }
   return lines.join("\n");
 }
 
@@ -131,16 +144,7 @@ export async function runCommand(cli: Cli, argv: string[]): Promise<number> {
   const packages = await loadPackages(cli);
   const owners = commandOwners(packages);
   const clashes = [...owners].filter(([, pkgs]) => pkgs.length > 1);
-  if (clashes.length > 0) {
-    throw new CliError(
-      clashes
-        .map(
-          ([command, pkgs]) =>
-            `${STACK_CONFIG_FILE}: more than one package gives the command ${command}: ${pkgs.map((p) => p.name).join(", ")}. Compose only one of them; nothing was run.`,
-        )
-        .join("\n"),
-    );
-  }
+  if (clashes.length > 0) throw new CliError(clashes.map(([c, pkgs]) => clash(c, pkgs)).join("\n"));
   const [command, ...args] = argv;
   const load = command === undefined ? undefined : owners.get(command)?.[0]?.commands?.[command];
   if (!load) {

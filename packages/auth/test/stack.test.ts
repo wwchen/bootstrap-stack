@@ -1,8 +1,9 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { DoctorFacts } from "@wwchen/stack";
-import { describe, expect, it } from "vitest";
+import type { CommandContext, DoctorFacts } from "@wwchen/stack";
+import { afterEach, describe, expect, it } from "vitest";
 import { authEnv } from "../src/env.ts";
 import auth, { authSettings } from "../src/stack.ts";
 
@@ -61,6 +62,48 @@ describe("the auth factory", () => {
       );
     }
     expect(pkg.files).toContain("files");
+  });
+
+  // Its owned route and sign-in actions import `auth` from `@/lib/auth`, and `stack.config.ts`'s loader imports it for the user commands: the app writes it.
+  describe("stack check's check of the app's auth object", () => {
+    const dirs: string[] = [];
+    afterEach(() => {
+      for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+    });
+    const appWith = (paths: string[]): CommandContext => {
+      const cwd = mkdtempSync(join(tmpdir(), "stack-auth-"));
+      dirs.push(cwd);
+      for (const path of paths) {
+        mkdirSync(dirname(join(cwd, path)), { recursive: true });
+        writeFileSync(join(cwd, path), "export {};\n");
+      }
+      return {
+        cwd,
+        env: {},
+        exec: async () => ({ stdout: "", code: 0 }),
+        log: () => {},
+        error: () => {},
+        importApp: async () => ({}),
+        packages: [],
+      };
+    };
+    const failures = async (ctx: CommandContext) => {
+      const lines: string[] = [];
+      for (const check of composed.checks) {
+        await check.run(ctx).catch((e: Error) => lines.push(`${check.name}: ${e.message}`));
+      }
+      return lines;
+    };
+
+    it("names src/lib/auth.ts when the app lacks it, with where the README shows it", async () => {
+      expect(await failures(appWith([]))).toEqual([
+        'src/lib/auth.ts: missing: write it as @wwchen/stack-auth\'s README shows it, under "Files the app writes".',
+      ]);
+    });
+
+    it("passes when the app has it", async () => {
+      expect(await failures(appWith(["src/lib/auth.ts"]))).toEqual([]);
+    });
   });
 
   it("gives its env fragment, for the app's generated env module", () => {

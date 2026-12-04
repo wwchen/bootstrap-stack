@@ -46,7 +46,7 @@ describe("shared configs", () => {
 
 describe("stackVitestConfig", () => {
   it("runs setup files and forks, and sets only TZ", () => {
-    const { test } = stackVitestConfig();
+    const { test } = stackVitestConfig({}, { fragments: [] });
     expect(test?.setupFiles).toEqual([]);
     expect(test?.environment).toBe("node");
     expect(test?.pool).toBe("forks");
@@ -81,16 +81,19 @@ describe("stackVitestConfig", () => {
   });
 
   it("merges overrides instead of replacing setupFiles, env and include", () => {
-    const base = stackVitestConfig().test;
-    const { test, resolve } = stackVitestConfig({
-      resolve: { alias: { "~": "/app/src" } },
-      test: {
-        setupFiles: ["tests/setup.ts"],
-        env: { EXTRA: "1", TZ: "Europe/Paris" },
-        include: ["custom/**/*.test.ts"],
-        testTimeout: 5000,
+    const base = stackVitestConfig({}, { fragments: [] }).test;
+    const { test, resolve } = stackVitestConfig(
+      {
+        resolve: { alias: { "~": "/app/src" } },
+        test: {
+          setupFiles: ["tests/setup.ts"],
+          env: { EXTRA: "1", TZ: "Europe/Paris" },
+          include: ["custom/**/*.test.ts"],
+          testTimeout: 5000,
+        },
       },
-    });
+      { fragments: [] },
+    );
     expect(test?.setupFiles).toEqual(["tests/setup.ts"]);
     expect(test?.env).toEqual({ EXTRA: "1", TZ: "Europe/Paris" });
     expect(test?.include).toEqual([...(base?.include ?? []), "custom/**/*.test.ts"]);
@@ -99,22 +102,42 @@ describe("stackVitestConfig", () => {
   });
 
   it("aliases @ to <root>/src, defaulting to the working directory", () => {
-    expect(stackVitestConfig({}, { root: "/app" }).resolve?.alias).toEqual({ "@": "/app/src" });
-    expect(stackVitestConfig().resolve?.alias).toEqual({ "@": `${process.cwd()}/src` });
+    expect(stackVitestConfig({}, { root: "/app", fragments: [] }).resolve?.alias).toEqual({
+      "@": "/app/src",
+    });
+    expect(stackVitestConfig({}, { fragments: [] }).resolve?.alias).toEqual({
+      "@": `${process.cwd()}/src`,
+    });
   });
 
   it("merges an override alias with the @ alias", () => {
     const { resolve } = stackVitestConfig(
       { resolve: { alias: { "~": "/x", "@": "/custom" } } },
-      { root: "/app" },
+      { root: "/app", fragments: [] },
     );
     expect(resolve?.alias).toEqual({ "~": "/x", "@": "/custom" });
-    const merged = stackVitestConfig({ resolve: { alias: { "~": "/x" } } }, { root: "/app" });
+    const merged = stackVitestConfig(
+      { resolve: { alias: { "~": "/x" } } },
+      { root: "/app", fragments: [] },
+    );
     expect(merged.resolve?.alias).toEqual({ "@": "/app/src", "~": "/x" });
   });
 
   it("accepts a single-string setupFiles override", () => {
-    const { test } = stackVitestConfig({ test: { setupFiles: "tests/setup.ts" } });
+    const { test } = stackVitestConfig(
+      { test: { setupFiles: "tests/setup.ts" } },
+      { fragments: [] },
+    );
     expect(test?.setupFiles).toEqual(["tests/setup.ts"]);
+  });
+
+  // Without the fragments an app's tests would get no package's test values, the database's closed-port DATABASE_URL among them, and could reach a real database.
+  it("refuses a call that passes no fragments, saying what to pass", () => {
+    const refusal =
+      'stackVitestConfig: pass the packages\' test values: stackVitestConfig(…, { fragments }), with `fragments` from "./src/stack/env.ts".';
+    const loose = stackVitestConfig as (...args: unknown[]) => unknown;
+    expect(() => loose()).toThrow(refusal);
+    expect(() => loose({})).toThrow(refusal);
+    expect(() => loose({}, { root: "/app" })).toThrow(refusal);
   });
 });

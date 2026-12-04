@@ -3,9 +3,11 @@ import type { coreEnv } from "../env/core-env.ts";
 import {
   BLOCK_FILES,
   BUILTIN_PACKAGE,
+  CORE_PACKAGE,
   type DoctorCheck,
   packageBlocks,
   type StackPackage,
+  starterFileChecks,
   type VariableOf,
 } from "../stack/contracts.ts";
 
@@ -32,16 +34,27 @@ const OWNED_FILES = [
   ".claude/rules/stack-ui.md",
 ] as const;
 
+/** `sync`'s second name, which the copier-update workflow and the tests of apps made before 0.11 run; the bare `stack` lists the command once, as `sync`. */
+export const SYNC_SECOND_NAME = "sync-blocks";
+
+/** The app's own files the core's owned files import: the health route's `env` (`@/lib/env`) and `next.config.ts`'s `next.config.app.ts`. */
+const STARTER_FILES = ["src/lib/env.ts", "next.config.app.ts"] as const;
+
+/** The section of the core's README that shows its starter files. */
+const STARTER_SECTION = "Files the app writes";
+
 /**
- * The core's own command, doctor check, blocks and files, as the package the host always runs first: `sync`, which loads its module when it runs and writes every composed package's blocks, files and generated modules; `check`, which loads its module when it runs, checks that sync is current and runs every package's checks; the check of the core's secrets, which a hosting package's `stack doctor` runs; the core's blocks; `next.config.ts`, the health route and its UI rules, which it owns; and its env fragment, for the app's generated env module.
+ * The core's own commands, checks, doctor check, blocks and files, as the package the host always runs first: `sync` (also run as `sync-blocks`), which loads its module when it runs and writes every composed package's blocks, files and generated modules; `check`, which loads its module when it runs, checks that sync is current and runs every package's checks; its checks that the app has the files its owned files import; the check of the core's secrets, which a hosting package's `stack doctor` runs; the core's blocks; `next.config.ts`, the health route and its UI rules, which it owns; and its env fragment, for the app's generated env module.
  */
 export function builtinPackage(): StackPackage {
   return {
     name: BUILTIN_PACKAGE,
     commands: {
       sync: async () => (await import("./sync.ts")).syncCommand,
+      [SYNC_SECOND_NAME]: async () => (await import("./sync.ts")).syncCommand,
       check: async () => (await import("./check.ts")).checkCommand,
     },
+    checks: starterFileChecks(CORE_PACKAGE, STARTER_SECTION, STARTER_FILES),
     doctorChecks: [previewOwnSecrets],
     blocks: packageBlocks(BLOCKS, Object.values(BLOCK_FILES)),
     files: OWNED_FILES.map((path) => ({ path, source: new URL(path, FILES) })),
