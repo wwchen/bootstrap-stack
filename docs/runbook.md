@@ -185,11 +185,12 @@ npm configures a trusted publisher only on a package that exists, so a name the 
 
 Do it right before merging that release's release-please PR: the trusted publisher must be used by a publish within two days of being added, or it has to be added again.
 
-1. Publish a `0.0.0` placeholder of each name in the release that npm does not have yet, by hand, from an empty folder outside the repository. The loop names every package of the release (add any the release gains) and skips each one npm already has:
+1. Publish a `0.0.0` placeholder of each name in the release that npm does not have yet, by hand, from an empty folder outside the repository. The loop names every package of the release (add any the release gains), skips each one npm already has, and stops at any npm error other than "not found":
    ```sh
    npm login
    for name in stack stack-db stack-auth stack-notify stack-infra stack-upgrade; do
-     npm view "@wwchen/$name" version >/dev/null 2>&1 && continue
+     err=$(npm view "@wwchen/$name" version 2>&1 >/dev/null) && continue
+     case "$err" in *E404*) ;; *) printf '%s: %s\n' "$name" "$err"; break ;; esac
      mkdir "$name" && printf '{ "name": "@wwchen/%s", "version": "0.0.0" }\n' "$name" > "$name/package.json"
      (cd "$name" && npm publish --access public)
    done
