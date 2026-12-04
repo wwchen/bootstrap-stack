@@ -6,7 +6,7 @@ import type { HealthCheck } from "../stack/contracts.ts";
  *
  * Without the token the answer is `{ ok: true }` and no check runs, so an anonymous caller cannot make the app touch what the checks probe. With `Authorization: Bearer $HEALTH_TOKEN` each check runs in turn and its fields join the answer in order; a check that throws reports `{ [name]: "unknown" }`. `HEALTH_TOKEN` is its own secret, never `CRON_SECRET`.
  *
- * `export const GET = healthRoute({ token: env.HEALTH_TOKEN, checks: [databaseCheck(db)] })`, with `dynamic = "force-dynamic"`.
+ * `export const GET = healthRoute({ token: env.HEALTH_TOKEN, checks: healthChecks(env) })`, with `dynamic = "force-dynamic"`.
  */
 export function healthRoute(opts: {
   token?: string;

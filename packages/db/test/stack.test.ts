@@ -58,6 +58,22 @@ describe("the database's default export", () => {
     expect(built.doctorChecks).toHaveLength(1);
   });
 
+  it("gives its env fragment, its health check and the migrations it traces into the health route", () => {
+    expect(db().runtime).toEqual({
+      env: { from: "@wwchen/stack-db/env", name: "dbEnv" },
+      health: { from: "@wwchen/stack-db/health", name: "databaseCheck" },
+      tracing: { "/api/health": ["./drizzle/**"] },
+    });
+    const exports = Object.keys(
+      (
+        JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
+          exports: Record<string, unknown>;
+        }
+      ).exports,
+    );
+    expect(exports).toEqual(expect.arrayContaining(["./env", "./health"]));
+  });
+
   describe("stack check's db:check", () => {
     const check = () => {
       const found = db().checks?.find((c) => c.name === "db:check");

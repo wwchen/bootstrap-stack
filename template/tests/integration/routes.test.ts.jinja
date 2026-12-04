@@ -17,31 +17,33 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.doUnmock("@/stack/health");
   vi.doUnmock("@/lib/db");
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
 describe("GET /api/health", () => {
-  it("answers 200 { ok: true } without a token, and never touches the database", async () => {
-    const touched: string[] = [];
-    const db = new Proxy(
-      {},
-      {
-        get(_target, key) {
-          touched.push(String(key));
-          throw new Error("the health route touched the database");
+  it("answers 200 { ok: true } without a token, and runs no health check", async () => {
+    const probed: string[] = [];
+    vi.doMock("@/stack/health", () => ({
+      healthChecks: () => [
+        {
+          name: "probe",
+          check: async () => {
+            probed.push("probe");
+            return {};
+          },
         },
-      },
-    );
-    vi.doMock("@/lib/db", () => ({ db }));
+      ],
+    }));
     const { GET } = await import("@/app/api/health/route");
 
     const response = await GET(new Request("http://localhost:3000/api/health"));
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });
-    expect(touched).toEqual([]);
+    expect(probed).toEqual([]);
   });
 });
 {%- if cron_route %}

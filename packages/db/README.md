@@ -10,9 +10,9 @@ Listing `@wwchen/stack-db` in the app's `package.json` composes it: `@wwchen/sta
 
 | Import | What it gives you |
 |---|---|
-| `@wwchen/stack-db` | `createDb` (the pooled client), `migrationStatus`, `databaseCheck(db)`, the dev-database guard that refuses production (`assertDevDatabase`), `explicitSslMode` |
+| `@wwchen/stack-db` | `createDb` (the pooled client), `migrationStatus`, `databaseCheck(env)`, the dev-database guard that refuses production (`assertDevDatabase`), `explicitSslMode` |
 | `@wwchen/stack-db/env` | `dbEnv`: `DATABASE_URL` (required in production, a placeholder during a build), `DATABASE_URL_UNPOOLED`, `PRODUCTION_DATABASE_HOST` |
-| `@wwchen/stack-db/health` | `databaseCheck(db, { migrationsFolder })`: the database's `HealthCheck` for `healthRoute` (`db` up or down, `migrations` applied, pending or unknown) |
+| `@wwchen/stack-db/health` | `databaseCheck(env, { migrationsFolder })`: the database's `HealthCheck` for `healthRoute`, on its own one-connection pool opened at the first probe (`db` up or down, `migrations` applied, pending or unknown) |
 | `@wwchen/stack-db/branches` | `databaseEnv(ctx, { preview })`, for a package's `stack` command that reaches the app's database: your Neon dev branch's connection variables (nothing when `DATABASE_URL` or `ENV_FILE` already names one), or with `preview` the shared `preview` branch's; never part of the app's runtime |
 | `@wwchen/stack-db/testing` | test databases: PGlite by default, a real Postgres when `TEST_DATABASE_URL` is set |
 

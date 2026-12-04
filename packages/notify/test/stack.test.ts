@@ -28,6 +28,10 @@ describe("notify", () => {
     ]);
   });
 
+  it("gives its env fragment, for the app's generated env module", () => {
+    expect(composed.runtime).toEqual({ env: { from: "@wwchen/stack-notify", name: "notifyEnv" } });
+  });
+
   it("points each block at a file the published package ships", () => {
     expect(pkg.files).toContain("blocks");
     expect(Object.keys(pkg.exports)).toContain("./stack");

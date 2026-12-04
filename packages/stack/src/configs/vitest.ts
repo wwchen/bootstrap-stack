@@ -1,18 +1,19 @@
 import { resolve as resolvePath } from "node:path";
 import type { ViteUserConfig as UserConfig } from "vitest/config";
+import type { EnvFragment } from "../stack/contracts.ts";
 
 type TestOptions = NonNullable<UserConfig["test"]>;
 
 const toArray = (value: string | string[] | undefined): string[] =>
   value === undefined ? [] : Array.isArray(value) ? value : [value];
 
-// Vitest settings shared by every app. `overrides` is merged, not substituted: an app's `setupFiles`, `include`, `exclude` and `env` are added to the preset's, and any other key the app sets wins.
+// Vitest settings shared by every app. `overrides` is merged, not substituted: an app's `setupFiles`, `include`, `exclude` and `env` are added to the preset's, and any other key the app sets wins. `fragments` (the app's generated `src/stack/env.ts`) put each package's test values in `test.env`, under the app's own `env`.
 export function stackVitestConfig(
   overrides: UserConfig = {},
-  options: { root?: string } = {},
+  options: { root?: string; fragments?: readonly EnvFragment[] } = {},
 ): UserConfig {
   const { test: appTest = {}, resolve: appResolve, ...appRest } = overrides;
-  const { root = process.cwd() } = options;
+  const { root = process.cwd(), fragments = [] } = options;
   const alias = { "@": resolvePath(root, "src") };
   const appAlias = appResolve?.alias;
   const { setupFiles, include, exclude, env, ...appTestRest } = appTest as TestOptions;
@@ -43,7 +44,7 @@ export function stackVitestConfig(
         ...toArray(include),
       ],
       exclude: ["node_modules/**", ".next/**", "dist/**", "tests/e2e/**", ...toArray(exclude)],
-      env: { TZ: "UTC", ...env },
+      env: { TZ: "UTC", ...Object.assign({}, ...fragments.map((f) => f.testValues)), ...env },
     },
   };
 }

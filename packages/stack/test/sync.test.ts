@@ -19,6 +19,7 @@ import {
   CORE_PACKAGE,
   type CommandContext,
   FILES_RECORD,
+  GENERATED,
   type StackPackage,
 } from "../src/stack/contracts.ts";
 import { fakeCli } from "./helpers/fake-cli.ts";
@@ -434,6 +435,8 @@ describe("stack sync", () => {
 });
 
 describe("stack sync owned files", () => {
+  /** The built-in package without its owned files and runtime pieces, so the records here hold only these tests' packages and the generated modules. */
+  const BARE = [{ ...builtinPackage(), files: undefined, runtime: undefined }];
   let sources: string;
   beforeEach(() => {
     sources = mkdtempSync(join(tmpdir(), "sync-sources-"));
@@ -454,8 +457,23 @@ describe("stack sync owned files", () => {
     };
   }
 
-  const record = () => (JSON.parse(read(FILES_RECORD)) as { files: Record<string, string> }).files;
-  const recordText = (files: Record<string, string>) => `${JSON.stringify({ files }, null, 2)}\n`;
+  /** The core's own files, which every sync writes: its generated modules. */
+  const generated = Object.fromEntries(
+    Object.values(GENERATED).map((path) => [path, CORE_PACKAGE]),
+  );
+  /** The record's entries other than the core's. */
+  const record = () =>
+    Object.fromEntries(
+      Object.entries(
+        (JSON.parse(read(FILES_RECORD)) as { files: Record<string, string> }).files,
+      ).filter(([, owner]) => owner !== CORE_PACKAGE),
+    );
+  /** The record's text for these files, with the core's generated modules, keys in order. */
+  const recordText = (files: Record<string, string>) => {
+    const all = { ...generated, ...files };
+    const sorted = Object.fromEntries(Object.entries(all).sort(([a], [b]) => (a < b ? -1 : 1)));
+    return `${JSON.stringify({ files: sorted }, null, 2)}\n`;
+  };
   const run = async (packages: StackPackage[], args: string[] = []) => {
     const out: string[] = [];
     const err: string[] = [];
@@ -466,7 +484,7 @@ describe("stack sync owned files", () => {
       log: (m) => out.push(m),
       error: (m) => err.push(m),
       importApp: async () => ({}),
-      packages: [...CORE, ...packages],
+      packages: [...BARE, ...packages],
     };
     const code = await syncCommand(ctx, args);
     return { code, out, err };
@@ -514,9 +532,9 @@ describe("stack sync owned files", () => {
     expect((await run([a], ["--check"])).code).toBe(0);
   });
 
-  test("writes nothing about files, and no record, when no package owns one", async () => {
+  test("records only the core's generated modules when no other package owns a file", async () => {
     expect((await run([])).code).toBe(0);
-    expect(existsSync(join(dir, FILES_RECORD))).toBe(false);
+    expect(read(FILES_RECORD)).toBe(recordText({}));
     expect((await run([], ["--check"])).code).toBe(0);
   });
 
@@ -573,12 +591,12 @@ describe("stack sync owned files", () => {
     expect(record()).toEqual({ "a.ts": "@test/a" });
   });
 
-  test("removes the record with its last entry", async () => {
+  test("drops a package's last entry from the record, leaving the core's", async () => {
     await run([owning("@scope/gone", { "src/x.ts": "x\n" })]);
-    expect(existsSync(join(dir, FILES_RECORD))).toBe(true);
+    expect(record()).toEqual({ "src/x.ts": "@scope/gone" });
     const r = await run([]);
     expect(r.out).toContain("deleted src/x.ts (@scope/gone)");
-    expect(existsSync(join(dir, FILES_RECORD))).toBe(false);
+    expect(read(FILES_RECORD)).toBe(recordText({}));
     expect((await run([], ["--check"])).code).toBe(0);
   });
 

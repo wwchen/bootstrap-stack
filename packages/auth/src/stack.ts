@@ -34,7 +34,7 @@ export function authSettings(settings: AuthSettings): PackageSettings<AuthSettin
 }
 
 /**
- * Sign-in's package: `stack user:create` and `stack user:role`, its check for `stack doctor`, and its agent rules and `.env.example` variables, written by `stack sync`. It refuses to build without its settings, because the commands need the app's auth object.
+ * Sign-in's package: `stack user:create` and `stack user:role`, its check for `stack doctor`, its agent rules and `.env.example` variables, written by `stack sync`, and its env fragment, for the app's generated env module. It refuses to build without its settings, because the commands need the app's auth object.
  */
 function auth(settings: AuthSettings | undefined) {
   if (settings === undefined) {
@@ -54,6 +54,7 @@ function auth(settings: AuthSettings | undefined) {
     },
     doctorChecks: [previewOwnSecrets],
     blocks: packageBlocks(BLOCKS, [BLOCK_FILES.agents, BLOCK_FILES.claude, BLOCK_FILES.envExample]),
+    runtime: { env: { from: "@wwchen/stack-auth/env", name: "authEnv" } },
   } satisfies StackPackage;
 }
 

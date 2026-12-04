@@ -54,8 +54,30 @@ describe("withStack", () => {
     expect(rules.at(-1)).toEqual({ source: "/x", headers: [{ key: "X-App", value: "1" }] });
   });
 
-  it("traces the migrations folder into the health route", () => {
-    expect(withStack({}).outputFileTracingIncludes?.["/api/health"]).toContain("./drizzle/**");
+  it("adds no tracing without any, and names no folder itself", () => {
+    expect(withStack({}).outputFileTracingIncludes).toEqual({});
+    expect(withStack({}, { tracing: {} }).outputFileTracingIncludes).toEqual({});
+  });
+
+  it("merges the tracing it is given into the app's own", () => {
+    const config = withStack(
+      { outputFileTracingIncludes: { "/api/report": ["./templates/**"] } },
+      { tracing: { "/api/health": ["./drizzle/**"] } },
+    );
+    expect(config.outputFileTracingIncludes).toEqual({
+      "/api/report": ["./templates/**"],
+      "/api/health": ["./drizzle/**"],
+    });
+  });
+
+  it("adds the stack's globs to the app's own for one route, without repeats", () => {
+    const config = withStack(
+      { outputFileTracingIncludes: { "/api/health": ["./extra/**", "./drizzle/**"] } },
+      { tracing: { "/api/health": ["./drizzle/**", "./more/**"] } },
+    );
+    expect(config.outputFileTracingIncludes).toEqual({
+      "/api/health": ["./extra/**", "./drizzle/**", "./more/**"],
+    });
   });
 
   it("keeps the app's other settings and tracing includes", () => {
@@ -64,10 +86,7 @@ describe("withStack", () => {
       outputFileTracingIncludes: { "/api/report": ["./templates/**"] },
     });
     expect(config.reactStrictMode).toBe(false);
-    expect(config.outputFileTracingIncludes).toMatchObject({
-      "/api/report": ["./templates/**"],
-      "/api/health": ["./drizzle/**"],
-    });
+    expect(config.outputFileTracingIncludes).toEqual({ "/api/report": ["./templates/**"] });
   });
 
   it("defaults to the CSP exactly when NODE_ENV is production", () => {

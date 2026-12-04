@@ -45,6 +45,11 @@ describe("the auth factory", () => {
     expect(loaded).toBe(false);
   });
 
+  it("gives its env fragment, for the app's generated env module", () => {
+    expect(composed.runtime).toEqual({ env: { from: "@wwchen/stack-auth/env", name: "authEnv" } });
+    expect(Object.keys(pkg.exports)).toContain("./env");
+  });
+
   it("points each block at a file the published package ships", () => {
     expect(pkg.files).toContain("blocks");
     expect(Object.keys(pkg.exports)).toContain("./stack");

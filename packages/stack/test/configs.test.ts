@@ -55,6 +55,31 @@ describe("stackVitestConfig", () => {
     expect(test?.env).toEqual({ TZ: "UTC" });
   });
 
+  it("sets test.env to TZ, each fragment's test values and the app's env, the app's winning", () => {
+    const fragments = [
+      { name: "aEnv", schema: {}, testValues: { A: "a", SHARED: "fragment-a" } },
+      { name: "bEnv", schema: {}, testValues: { B: "b", SHARED: "fragment-b" } },
+      { name: "cEnv", schema: {} },
+    ];
+    const { test } = stackVitestConfig(
+      { test: { env: { APP: "1", A: "app", TZ: "Europe/Paris" } } },
+      { fragments },
+    );
+    expect(test?.env).toEqual({
+      TZ: "Europe/Paris",
+      A: "app",
+      B: "b",
+      SHARED: "fragment-b",
+      APP: "1",
+    });
+    expect(stackVitestConfig({}, { fragments }).test?.env).toEqual({
+      TZ: "UTC",
+      A: "a",
+      B: "b",
+      SHARED: "fragment-b",
+    });
+  });
+
   it("merges overrides instead of replacing setupFiles, env and include", () => {
     const base = stackVitestConfig().test;
     const { test, resolve } = stackVitestConfig({

@@ -7,7 +7,7 @@ const databaseChecks: DoctorCheck = async (facts) =>
   (await import("./doctor.ts")).databaseChecks(facts);
 
 /**
- * The database's package, which takes no settings: the Neon branch commands (`with-neon`, `dev`, `dev-setup`, `run`, `neon`) and the migration commands (`db:check`, `db:generate`, `db:upgrade`); the migrate step `stack vercel-build` runs before `next build`; its `stack doctor` checks; and `stack check`'s check that every schema change has its migration.
+ * The database's package, which takes no settings: the Neon branch commands (`with-neon`, `dev`, `dev-setup`, `run`, `neon`) and the migration commands (`db:check`, `db:generate`, `db:upgrade`); the migrate step `stack vercel-build` runs before `next build`; its `stack doctor` checks; `stack check`'s check that every schema change has its migration; and the pieces `stack sync` wires into the app's generated modules: its env fragment, its health check and the migrations folder the health route reads.
  */
 function db() {
   return {
@@ -20,6 +20,11 @@ function db() {
       },
     ],
     doctorChecks: [databaseChecks],
+    runtime: {
+      env: { from: "@wwchen/stack-db/env", name: "dbEnv" },
+      health: { from: "@wwchen/stack-db/health", name: "databaseCheck" },
+      tracing: { "/api/health": ["./drizzle/**"] },
+    },
     checks: [
       {
         name: "db:check",

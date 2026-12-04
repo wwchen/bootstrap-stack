@@ -15,7 +15,8 @@
   "files": [
     "dist",
     "configs",
-    "blocks"
+    "blocks",
+    "files"
   ],
   "bin": {
     "stack": "dist/cli/index.js"

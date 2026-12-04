@@ -8,6 +8,8 @@ type Block = { file: (typeof BLOCK_FILES)[number]; source: URL };
 
 /** A finding of `stack doctor`, which runs the check below on the linked Vercel project's variable metadata: the core's `Finding`. */
 type Finding = { severity: "error" | "warning" | "info"; message: string };
+/** The core's `Export`: an import specifier and an export name. */
+type Export = { from: string; name: string };
 type Facts = { envs: { key: string; target: string[] }[] };
 
 /** The core's `VERCEL_TARGET`, the two the check compares. */
@@ -38,16 +40,18 @@ const block = (file: Block["file"]): Block => ({
 });
 
 /**
- * Mail's package, which takes no settings: its check for `stack doctor`, and its agent rules, `.gitignore` entries and `.env.example` variables, written by `stack sync`. Its shape is the stack's `StackPackage`, written out here because this package imports no stack package.
+ * Mail's package, which takes no settings: its check for `stack doctor`, its agent rules, `.gitignore` entries and `.env.example` variables, written by `stack sync`, and its env fragment, for the app's generated env module. Its shape is the stack's `StackPackage`, written out here because this package imports no stack package.
  */
 export default function notify(): {
   name: string;
   doctorChecks: ((facts: Facts) => Promise<Finding[]>)[];
   blocks: Block[];
+  runtime: { env: Export };
 } {
   return {
     name: "@wwchen/stack-notify",
     doctorChecks: [sharedSecret],
     blocks: BLOCK_FILES.map(block),
+    runtime: { env: { from: "@wwchen/stack-notify", name: "notifyEnv" } },
   };
 }
