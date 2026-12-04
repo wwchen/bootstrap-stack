@@ -4,7 +4,7 @@ Hosting on Vercel for an app on [`@wwchen/stack`](../stack): Vercel's build comm
 
 Peer: [`@wwchen/stack`](../stack), at this package's version.
 
-Listing `@wwchen/stack-infra` in the app's `package.json` composes it: `@wwchen/stack-infra/stack`'s default export is its factory, and it takes no settings. Its agent rules are written by `stack sync`.
+Listing `@wwchen/stack-infra` in the app's `package.json` composes it: `@wwchen/stack-infra/stack`'s default export is its factory, and it takes no settings. It adds the two commands below and blocks in `AGENTS.md` and `CLAUDE.md`, written by `stack sync`; it owns no files and has no build step of its own.
 
 ## Commands
 

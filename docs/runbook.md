@@ -10,9 +10,13 @@ cd my-app
 cp .env.example .env     # fill in names listed there; never commit .env
 ```
 
-Copier's tasks run `git init` on `main` (unless the folder is already in a repository), install dependencies and write the stack blocks. `AGENTS.md` ships with Next's own agent rules block, so the first `next dev` leaves it as committed; commit everything, then create the GitHub repository and push.
+Copier asks which packages the app starts with: `database` (Postgres on Neon, `@wwchen/stack-db`), `sign_in` (asked only with a database), `mail` (asked only without sign-in, which brings it), then `google_sign_in` (only with sign-in) and `cron_route`. The defaults keep all of them on. The app's `package.json` lists the packages it has: add or drop one there, then run `pnpm exec stack sync`. An app without a database skips §2 and the database variables in §3.
+
+Copier's tasks run `git init` on `main` (unless the folder is already in a repository), install dependencies, and run `stack sync`, which writes the stack's blocks, the files its packages own (recorded in `stack.files.json`) and the generated modules in `src/stack/`. `AGENTS.md` ships with Next's own agent rules block, so the first `next dev` leaves it as committed; commit everything, then create the GitHub repository and push.
 
 ## 2. Neon: project, `seed` branch, shared `preview` branch
+
+For an app with a database (`@wwchen/stack-db` in `package.json`). An app without one has no Neon project, no `seed` and no migrations to run, and `stack vercel-build` runs no migrate step.
 
 1. Create a Neon project for the app. Production lives on its default branch, whatever it is named (Neon calls a new project's `main`): every `stack` command that means production (the parent of `seed`, the host `with-neon` and `dev-setup` refuse) finds it by Neon's default flag, never by name.
 2. Set `NEON_PROJECT_ID` in your shell, and `PRODUCTION_DATABASE_HOST` (production's direct host, without `-pooler`) so local tooling and `stack vercel-build` can refuse it.
@@ -55,7 +59,7 @@ pnpm exec stack user:create you@example.com --admin --preview
 
 Create the project with `vercel link` in the app's folder. It connects the GitHub repository only if Vercel's GitHub app can see it: a new private repository is often outside the repositories the app was granted, and `vercel link` then says "Failed to connect". Grant the app access to the repository (GitHub, Settings, Applications, Vercel, Repository access) and run `vercel git connect`. Until then `vercel deploy` (a preview) and `vercel deploy --prod` deploy from your machine.
 
-Production variables are the names in `.env.example`: `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `PRODUCTION_DATABASE_HOST`, `BETTER_AUTH_SECRET`, `RESEND_API_KEY`, `EMAIL_FROM`, `CRON_SECRET`, `HEALTH_TOKEN`, plus `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` when the app offers Google sign-in. Leave `APP_URL` unset on Vercel: production derives it from the project's production domain (`VERCEL_PROJECT_PRODUCTION_URL`, a custom domain once one is added), so the first deploy boots before anyone knows the domain. Set it only to send sign-in links to another address. `vercel.json` is the app's: keep its `"framework": "nextjs"` (it overrides the Vercel project's framework preset, which an existing project moved onto the stack may still have set to "Other"), its `installCommand` and `buildCommand` (`pnpm exec stack vercel-build`), and add a cron per scheduled job. An app made before this line was in the template adds it by hand: `copier update` never rewrites `vercel.json`.
+Production variables are the names in `.env.example` (the blocks of the packages the app has): `DATABASE_URL`, `DATABASE_URL_UNPOOLED` and `PRODUCTION_DATABASE_HOST` (with a database), `BETTER_AUTH_SECRET` (with sign-in), `RESEND_API_KEY` and `EMAIL_FROM` (with mail), `CRON_SECRET`, `HEALTH_TOKEN`, plus `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` when the app offers Google sign-in. Leave `APP_URL` unset on Vercel: production derives it from the project's production domain (`VERCEL_PROJECT_PRODUCTION_URL`, a custom domain once one is added), so the first deploy boots before anyone knows the domain. Set it only to send sign-in links to another address. `vercel.json` is the app's: keep its `"framework": "nextjs"` (it overrides the Vercel project's framework preset, which an existing project moved onto the stack may still have set to "Other"), its `installCommand` and `buildCommand` (`pnpm exec stack vercel-build`), and add a cron per scheduled job. An app made before this line was in the template adds it by hand: `copier update` never rewrites `vercel.json`.
 
 **`PRODUCTION_DATABASE_HOST` goes in all environments** (Production, Preview and Development): production's direct host, without `-pooler`. It is not a secret. It is what lets `stack vercel-build` refuse a preview whose database is production, and a preview build with it unset is refused.
 
@@ -122,16 +126,17 @@ Set it up once, in the Vercel dashboard:
 
 ## 4. Moving an existing app onto the stack
 
-An app that already runs in production keeps its Vercel project and its Neon project, and moves over in this order:
+An app that already runs in production keeps its Vercel project and its Neon project (when it has a database), and moves over in this order:
 
-1. **Expect the old `.env` to point at production.** The stack's local tooling refuses it ("Refusing to use the production database"): that is the guard working. Never weaken it or set `ALLOW_REMOTE_DATABASE` to get past it; move local work onto a dev branch (§2) and take `DATABASE_URL` out of `.env`. A production command is a deliberate `ENV_FILE`.
-2. **The framework preset.** A project created for a non-Next app has the preset "Other", and Vercel then does not serve the app as Next.js. Set `"framework": "nextjs"` in `vercel.json` (it overrides the preset) or change the preset in Project Settings.
-3. **`DATABASE_URL_UNPOOLED`** for Production: production's direct (non `-pooler`) URL, so the build migrates through the direct endpoint.
-4. **`seed` and `preview` before the first preview build.** Run `stack neon seed`, then `stack neon reset-preview --set-vercel`, before pushing the branch that moves the app; a preview build with no Preview `DATABASE_URL` fails. Set `PRODUCTION_DATABASE_HOST` in all three environments (§3) and give Preview its own secrets. If the Neon Vercel integration was connected, turn off its preview branches and remove the variables it created.
-5. **Run `stack doctor`** and fix every error before merging.
-6. **Keep the old tables** until the move is checked in production: migrations are expand-then-contract, so the stack's tables are added beside the old ones and the old ones are dropped in a later migration. Or skip moving data and have people set up again: connections are re-made by each person.
-7. **The first admin** is added with `user:create` and `ENV_FILE`, as in "First admin (production)" above; `stack user:role` promotes anyone else.
-8. **Never change `TOKEN_ENCRYPTION_KEY` if tokens move.** A new key cannot decrypt the stored tokens, and every connection breaks. Keep the old value in Production (Preview still gets its own).
+1. **List the packages, then `stack sync`.** The app's `package.json` is the only list of the stack packages it uses: `@wwchen/stack`, `@wwchen/stack-infra`, and `@wwchen/stack-db`, `@wwchen/stack-auth` and `@wwchen/stack-notify` for what the app has. Install them, then run `pnpm exec stack sync`, which writes each package's blocks, the files it owns and `src/stack/{env,health,next}.ts`, and `pnpm exec stack check`, which app CI runs. `stack sync` refuses a file the app already has at a path a package owns and says which: move your code out of it or delete it, then run it again. The app's `src/lib/env.ts` passes the generated `fragments` to `defineEnv`, and its `vitest.config.ts` passes them to `stackVitestConfig`, so each package's variables and test values arrive with the package (the template's `src/lib/env.ts` and `vitest.config.ts` are the reference).
+2. **Expect the old `.env` to point at production.** The stack's local tooling refuses it ("Refusing to use the production database"): that is the guard working. Never weaken it or set `ALLOW_REMOTE_DATABASE` to get past it; move local work onto a dev branch (§2) and take `DATABASE_URL` out of `.env`. A production command is a deliberate `ENV_FILE`.
+3. **The framework preset.** A project created for a non-Next app has the preset "Other", and Vercel then does not serve the app as Next.js. Set `"framework": "nextjs"` in `vercel.json` (it overrides the preset) or change the preset in Project Settings.
+4. **`DATABASE_URL_UNPOOLED`** for Production: production's direct (non `-pooler`) URL, so the build migrates through the direct endpoint.
+5. **`seed` and `preview` before the first preview build.** Run `stack neon seed`, then `stack neon reset-preview --set-vercel`, before pushing the branch that moves the app; a preview build with no Preview `DATABASE_URL` fails. Set `PRODUCTION_DATABASE_HOST` in all three environments (§3) and give Preview its own secrets. If the Neon Vercel integration was connected, turn off its preview branches and remove the variables it created.
+6. **Run `stack doctor`** and fix every error before merging.
+7. **Keep the old tables** until the move is checked in production: migrations are expand-then-contract, so the stack's tables are added beside the old ones and the old ones are dropped in a later migration. Or skip moving data and have people set up again: connections are re-made by each person.
+8. **The first admin** is added with `user:create` and `ENV_FILE`, as in "First admin (production)" above; `stack user:role` promotes anyone else.
+9. **Never change `TOKEN_ENCRYPTION_KEY` if tokens move.** A new key cannot decrypt the stored tokens, and every connection breaks. Keep the old value in Production (Preview still gets its own).
 
 ## 5. Email: a verified Resend domain
 

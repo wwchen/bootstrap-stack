@@ -14,6 +14,14 @@ Peers: [`@wwchen/stack`](../stack) and [`@wwchen/stack-db`](../db), at this pack
 
 An app reaches Better Auth only through `createAuth`: the provider does not hand out the instance behind it. A session carries `createdAt`, when it signed in, which decides whether a password may be replaced without the current one.
 
+## What it adds to an app
+
+- Commands: `stack user:create` and `stack user:role` (below).
+- A `stack doctor` check: a warning when `BETTER_AUTH_SECRET` or `GOOGLE_CLIENT_SECRET` is one variable for Production and Preview.
+- Files it owns, written by `stack sync` and recorded in `stack.files.json`: `src/proxy.ts`, `src/app/api/auth/[...all]/route.ts` and `src/app/(auth)/actions.ts`.
+- Blocks in `AGENTS.md`, `CLAUDE.md` and `.env.example`, and its env fragment, `authEnv`, in the generated `src/stack/env.ts`.
+- No build step. It needs its settings in `stack.config.ts` and refuses to build without them.
+
 ## Commands
 
 With `defineStack({ settings: [authSettings({ auth: () => import("./src/lib/auth.ts").then((m) => m.auth) })] })` in the app's `stack.config.ts`:
