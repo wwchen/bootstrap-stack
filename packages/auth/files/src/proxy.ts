@@ -1,6 +1,6 @@
 // Owned by @wwchen/stack-auth: `stack sync` writes this file.
 //
-// Next's request hook. It only checks that a session cookie is present and sends anyone without one to `/sign-in?next=<path>`; the real check is `requireSession()` in the `(app)` layout.
+// Next's request hook. It only checks that a session cookie is present and sends anyone without one to `/sign-in?next=<path>`; the real check is `requireSession()` in the `(app)` layout. The pages anyone may see are `publicPaths` in `stack.config.ts`'s `authSettings`, which `stack sync` writes here.
 import { sessionProxy } from "@wwchen/stack-auth/proxy";
 
 export const proxy = sessionProxy();

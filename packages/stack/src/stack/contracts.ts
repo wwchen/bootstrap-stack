@@ -137,8 +137,8 @@ export type StackPackage = {
 
 /** A step of `stack check`; a throw fails it. */
 export type Check = { name: string; run(ctx: CommandContext): Promise<void> };
-/** A whole file `stack sync` owns: its path relative to the app's root, and the URL of the file it is copied from. */
-export type OwnedFile = { path: string; source: URL };
+/** A whole file `stack sync` owns: its path relative to the app's root, the URL of the file it is written from, and, for a file that carries the package's settings, `render`, which makes the text written from the source's. */
+export type OwnedFile = { path: string; source: URL; render?: (source: string) => string };
 /** An import specifier and an export name. */
 export type Export = { from: string; name: string };
 

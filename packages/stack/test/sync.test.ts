@@ -558,6 +558,34 @@ describe("stack sync owned files", () => {
     ]);
   });
 
+  test("ownedOutputs writes a file with a render as its render makes the source's text", () => {
+    const pkg = owning("@test/a", { "a.ts": "const a = 1;\n" });
+    const [file] = pkg.files ?? [];
+    const rendered = { ...pkg, files: [{ ...file, render: (text: string) => `// set\n${text}` }] };
+    expect(ownedOutputs([rendered as StackPackage])).toEqual([
+      { path: "a.ts", owner: "@test/a", text: "// set\nconst a = 1;\n" },
+    ]);
+  });
+
+  test("refuses a render that throws, naming the package, the file and its message", () => {
+    const pkg = owning("@test/a", { "a.ts": "a\n" });
+    const [file] = pkg.files ?? [];
+    const broken = {
+      ...pkg,
+      files: [
+        {
+          ...file,
+          render: () => {
+            throw new Error("no line to replace");
+          },
+        },
+      ],
+    };
+    expect(() => ownedOutputs([broken as StackPackage])).toThrow(
+      "@test/a: its file a.ts cannot be written from its source (no line to replace). Reinstall the package; nothing was changed.",
+    );
+  });
+
   test("writes each package's owned files and records them in stack.files.json", async () => {
     const a = owning("@test/a", { "src/x.ts": "x\n", "deep/er/y.txt": "y\n" });
     const r = await run([a]);

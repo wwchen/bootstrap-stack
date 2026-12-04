@@ -19,12 +19,39 @@ const BLOCKS = new URL("../blocks/", import.meta.url);
 /** `files/` mirrors the app's paths, beside `src/` and `dist/`. */
 const FILES = new URL("../files/", import.meta.url);
 
-/** The files sign-in owns in an app, each read from `files/` at its own path: the request hook, Better Auth's routes and the sign-in page's server actions. They do not depend on the settings. */
+/** The request hook, which carries the settings' public paths. */
+const PROXY = "src/proxy.ts";
+
+/** The files sign-in owns in an app, each read from `files/` at its own path: the request hook, Better Auth's routes and the sign-in page's server actions. */
 const OWNED_FILES = [
-  "src/proxy.ts",
+  PROXY,
   "src/app/api/auth/[...all]/route.ts",
   "src/app/(auth)/actions.ts",
 ] as const;
+
+/** The shipped proxy's line that the public paths replace. */
+const PROXY_CALL = "export const proxy = sessionProxy();";
+
+/** A path `sessionProxy` can match: `/`, or `/`-separated segments of URL-safe characters with no trailing `/`. */
+const PAGE_PATH = /^\/(?:[A-Za-z0-9._~-]+(?:\/[A-Za-z0-9._~-]+)*)?$/;
+
+/** `const publicPaths = [...]` as Biome lays it out under the shared config's 100 columns: one line when it fits, else one path a line. */
+function publicPathsConst(paths: readonly string[]): string {
+  const items = paths.map((path) => JSON.stringify(path));
+  const line = `const publicPaths = [${items.join(", ")}];`;
+  return line.length <= 100
+    ? line
+    : `const publicPaths = [\n${items.map((item) => `  ${item},`).join("\n")}\n];`;
+}
+
+/** The shipped proxy, with `paths` open to anyone. */
+function withPublicPaths(source: string, paths: readonly string[]): string {
+  if (!source.includes(PROXY_CALL)) throw new Error(`it has no \`${PROXY_CALL}\` line`);
+  return source.replace(
+    PROXY_CALL,
+    () => `${publicPathsConst(paths)}\n\nexport const proxy = sessionProxy({ publicPaths });`,
+  );
+}
 
 /** The app's own file sign-in reads: `auth`, which its route and sign-in actions import from `@/lib/auth` and `stack.config.ts`'s loader imports for the user commands. */
 const STARTER_FILES = ["src/lib/auth.ts"] as const;
@@ -39,8 +66,8 @@ const PREVIEW_OWN_SECRETS = [
 const previewOwnSecrets: DoctorCheck = async (facts) =>
   (await import("@wwchen/stack/vercel")).previewOwnSecretsCheck(PREVIEW_OWN_SECRETS)(facts);
 
-/** What `stack.config.ts` gives sign-in: `auth` loads the app's auth object (`() => import("./src/lib/auth.ts").then((m) => m.auth)`); a command calls it only once its database is set, and nothing calls it at load. */
-export type AuthSettings = { auth: AuthLoader };
+/** What `stack.config.ts` gives sign-in: `auth` loads the app's auth object (`() => import("./src/lib/auth.ts").then((m) => m.auth)`); a command calls it only once its database is set, and nothing calls it at load. `publicPaths` are the pages anyone may see, each with everything under it (`/` only itself), which `stack sync` writes into the app's `src/proxy.ts`. */
+export type AuthSettings = { auth: AuthLoader; publicPaths?: readonly string[] };
 
 /** Sign-in's settings for `defineStack({ settings })`. */
 export function authSettings(settings: AuthSettings): PackageSettings<AuthSettings> {
@@ -48,12 +75,24 @@ export function authSettings(settings: AuthSettings): PackageSettings<AuthSettin
 }
 
 /**
- * Sign-in's package: `stack user:create` and `stack user:role`, its check for `stack doctor`, `stack check`'s check that the app has its auth object, its agent rules and `.env.example` variables, its request hook, routes and sign-in actions, all written by `stack sync`, and its env fragment, for the app's generated env module. It refuses to build without its settings, because the commands need the app's auth object.
+ * Sign-in's package: `stack user:create` and `stack user:role`, its check for `stack doctor`, `stack check`'s check that the app has its auth object, its agent rules and `.env.example` variables, its request hook (with the settings' public paths), routes and sign-in actions, all written by `stack sync`, and its env fragment, for the app's generated env module. It refuses to build without its settings, because the commands need the app's auth object, and with a public path the proxy cannot match.
  */
 function auth(settings: AuthSettings | undefined) {
   if (settings === undefined) {
     throw new Error(
       'needs its settings in stack.config.ts: `defineStack({ settings: [authSettings({ auth: () => import("./src/lib/auth.ts").then((m) => m.auth) })] })`',
+    );
+  }
+  const publicPaths = settings.publicPaths ?? [];
+  const unmatchable = publicPaths.filter((path) => !PAGE_PATH.test(path));
+  if (unmatchable.length > 0) {
+    throw new Error(
+      unmatchable
+        .map(
+          (path) =>
+            `stack.config.ts: authSettings publicPaths ${JSON.stringify(path)} is not a page path: write it as / or /segment/segment, in letters, digits and - . _ ~, with no trailing /.`,
+        )
+        .join("\n"),
     );
   }
   const command = (name: "userCreate" | "userRole") => async (): Promise<Command> => {
@@ -69,7 +108,13 @@ function auth(settings: AuthSettings | undefined) {
     doctorChecks: [previewOwnSecrets],
     checks: starterFileChecks("@wwchen/stack-auth", "Files the app writes", STARTER_FILES),
     blocks: packageBlocks(BLOCKS, [BLOCK_FILES.agents, BLOCK_FILES.claude, BLOCK_FILES.envExample]),
-    files: OWNED_FILES.map((path) => ({ path, source: new URL(path, FILES) })),
+    files: OWNED_FILES.map((path) => ({
+      path,
+      source: new URL(path, FILES),
+      ...(path === PROXY && publicPaths.length > 0
+        ? { render: (text: string) => withPublicPaths(text, publicPaths) }
+        : {}),
+    })),
     runtime: { env: { from: "@wwchen/stack-auth/env", name: "authEnv" } },
   } satisfies StackPackage;
 }

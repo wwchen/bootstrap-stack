@@ -10,7 +10,7 @@ import { type NextRequest, NextResponse } from "next/server.js";
 const SESSION_COOKIES = ["better-auth.session_token", "__Secure-better-auth.session_token"];
 
 /**
- * Paths the proxy never redirects, matching what `proxyMatcher` leaves out — so the proxy is right even when an app widens its matcher.
+ * Paths the proxy never redirects: the same ones `proxyMatcher` leaves out, so the proxy does not rely on its matcher to skip them.
  *
  * `/api/**` is excluded for a reason, not for tidiness: an unauthenticated API call must answer 401 with the `{ error: { code, message } }` envelope from its own route; a redirect would hand the caller a 307 to an HTML page. Sign-in must stay out too, or an anonymous visitor redirects to it forever.
  */

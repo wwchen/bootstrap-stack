@@ -19,15 +19,24 @@ export const ownerOf = (pkg: StackPackage): string =>
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** Each package's `files`, read from their sources, in package order. */
+/** Each package's `files`, read from their sources and made by their `render` where they have one, in package order. */
 export function ownedOutputs(packages: readonly StackPackage[]): Output[] {
   return packages.flatMap((pkg) =>
-    (pkg.files ?? []).map(({ path, source }) => {
+    (pkg.files ?? []).map(({ path, source, render }) => {
+      let text: string;
       try {
-        return { path, owner: ownerOf(pkg), text: readFileSync(fileURLToPath(source), "utf8") };
+        text = readFileSync(fileURLToPath(source), "utf8");
       } catch (error) {
         throw new CliError(
           `${ownerOf(pkg)}: its file ${path} cannot be read from ${source.href} (${messageOf(error)}). Reinstall the package; nothing was changed.`,
+        );
+      }
+      if (render === undefined) return { path, owner: ownerOf(pkg), text };
+      try {
+        return { path, owner: ownerOf(pkg), text: render(text) };
+      } catch (error) {
+        throw new CliError(
+          `${ownerOf(pkg)}: its file ${path} cannot be written from its source (${messageOf(error)}). Reinstall the package; nothing was changed.`,
         );
       }
     }),
