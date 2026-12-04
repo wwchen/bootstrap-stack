@@ -82,7 +82,7 @@ const words = (comment: string) =>
     .trim();
 
 /**
- * The comments before each top-level statement that holds one of `nodes`, once per statement however many of `nodes` it holds: one that is `comment.template09` (however it is wrapped or indented) becomes `comment.template`; one in the app's own words that `comment.stale` matches is a line to do by hand.
+ * The comments before each top-level statement that holds one of `nodes`, once per statement however many of `nodes` it holds: one that is `comment.template09` (however it is wrapped or indented) becomes `comment.template`; one in the app's own words that `comment.stale` matches, read as one line, is a line to do by hand.
  */
 export function templateCommentEdits(
   ts: Ts,
@@ -104,7 +104,7 @@ export function templateCommentEdits(
       const text = sf.text.slice(range.pos, range.end);
       if (words(text) === words(comment.template09)) {
         edits.push({ start: range.pos, end: range.end, text: comment.template });
-      } else if (comment.stale.test(text)) {
+      } else if (comment.stale.test(words(text))) {
         todos.push({
           pos: range.pos,
           say: (line) => `${path}:${line}: reword this comment: ${comment.why}`,

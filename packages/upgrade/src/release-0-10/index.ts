@@ -16,20 +16,35 @@ export { stackConfig } from "./stack-config.ts";
 export const ADDED = [INFRA];
 
 /** What the edits need to know of the whole app. */
-export type AppFacts = { dependsOn(name: string): boolean; importsConnections: boolean };
+export type AppFacts = { dependsOn(name: string): boolean; usesConnections: boolean };
 
 /** Whether a file refers to `@wwchen/stack/connections` (or one of its subpaths) in any form. */
-export const importsConnections = (ts: Ts, sf: TS.SourceFile): boolean =>
+const importsConnections = (ts: Ts, sf: TS.SourceFile): boolean =>
   moduleReferences(ts, sf).some(
     ({ literal }) => literal.text === CONNECTIONS || literal.text.startsWith(`${CONNECTIONS}/`),
   );
 
-/** The fragments the app's env lists: the core's and the database's always, connections' when any file imports it, auth's and notify's when the app depends on them. */
+/** Whether a file names one of `vars` as an identifier (`env.X`, `{ X }`) or a string (`productionRequired: ["X"]`). */
+const namesVariable = (ts: Ts, sf: TS.SourceFile, vars: readonly string[]): boolean => {
+  const visit = (node: TS.Node): boolean =>
+    ((ts.isIdentifier(node) || ts.isStringLiteralLike(node)) && vars.includes(node.text)) ||
+    (ts.forEachChild(node, visit) ?? false);
+  return visit(sf);
+};
+
+/** The names a file that uses connections has in its text: a cheap test before it is parsed. */
+export const CONNECTIONS_NAMES: readonly string[] = [CONNECTIONS, ...FRAGMENTS.connections.vars];
+
+/** Whether a file uses connections: it imports the module, or names a variable its fragment defines, which the core's env defined before this release. */
+export const usesConnections = (ts: Ts, sf: TS.SourceFile): boolean =>
+  importsConnections(ts, sf) || namesVariable(ts, sf, FRAGMENTS.connections.vars);
+
+/** The fragments the app's env lists: the core's and the database's always, connections' when any file uses it, auth's and notify's when the app depends on them. */
 export function fragmentsFor(facts: AppFacts): Fragment[] {
   return [
     FRAGMENTS.core,
     FRAGMENTS.db,
-    ...(facts.importsConnections ? [FRAGMENTS.connections] : []),
+    ...(facts.usesConnections ? [FRAGMENTS.connections] : []),
     ...(facts.dependsOn(AUTH) ? [FRAGMENTS.auth] : []),
     ...(facts.dependsOn(NOTIFY) ? [FRAGMENTS.notify] : []),
   ];

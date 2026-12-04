@@ -12,17 +12,18 @@ import {
   type UpgradeDeps,
   UpgradeError,
 } from "./context.ts";
-import { CONNECTIONS, STACK, UPGRADE } from "./modules.ts";
+import { STACK, UPGRADE } from "./modules.ts";
 import { PACKAGE_JSON, STACK_CONFIG, WORKSPACE } from "./paths.ts";
 import {
   ADDED,
   type AppFacts,
   BLOCK_FILE_COMMENTS,
   blockFileCommentEdit,
+  CONNECTIONS_NAMES,
   type FileEdit,
   fileEdits,
-  importsConnections,
   stackConfig,
+  usesConnections,
 } from "./release-0-10/index.ts";
 import { relocate } from "./relocate.ts";
 import {
@@ -105,8 +106,11 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
   }
   const facts: AppFacts = {
     dependsOn: (name) => dependsOn(packages.text, name),
-    importsConnections: [...texts].some(
-      ([path, text]) => text.includes(CONNECTIONS) && importsConnections(ts, parse(ts, path, text)),
+    // Only a file that names the module or one of its variables is parsed for it.
+    usesConnections: [...texts].some(
+      ([path, text]) =>
+        CONNECTIONS_NAMES.some((name) => text.includes(name)) &&
+        usesConnections(ts, parse(ts, path, text)),
     ),
   };
   const moved: string[] = [];

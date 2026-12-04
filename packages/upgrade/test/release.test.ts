@@ -129,6 +129,20 @@ describe("this release's edits", () => {
     );
   });
 
+  // The core's env defined TOKEN_ENCRYPTION_KEY before this release, so an app may read it without importing connections.
+  for (const [name, file] of [
+    ["reads", 'import { env } from "./env.ts";\n\nexport const key = env.TOKEN_ENCRYPTION_KEY;\n'],
+    ["requires in production", 'export const required = ["TOKEN_ENCRYPTION_KEY"];\n'],
+  ]) {
+    it(`lists connectionsEnv where a file ${name} TOKEN_ENCRYPTION_KEY, and no import of connections`, async () => {
+      const root = app("template-shaped", { extra: { "src/lib/key.ts": file } });
+      expect((await upgrade(root)).code).toBe(0);
+      expect(read(root, "src/lib/env.ts")).toContain(
+        "fragments: [coreEnv, dbEnv, connectionsEnv, authEnv, notifyEnv]",
+      );
+    });
+  }
+
   it("changes nothing on an app already upgraded, and installs nothing", async () => {
     const root = app("already-upgraded");
     installModules(root);
@@ -534,6 +548,19 @@ export const env = defineEnv({ schema: { ...stackEnvSchema } });
       expect(lines).toEqual([
         "stack-upgrade: src/lib/env.ts:7: reword this comment: each package gives its own variables (a fragment) and its own `.env.example` block",
         "stack-upgrade: vitest.config.ts:5: reword this comment: the preset supplies no secret; `authTestEnv` is auth's test-only secret",
+      ]);
+    });
+
+    it("prints a line for the app's own wording wrapped across its lines", async () => {
+      const root = app("already-upgraded", {
+        extra: {
+          "src/lib/env.ts": env("/**\n * Our variables, outside the\n * stack block.\n */"),
+        },
+      });
+      const { code: exit, out } = await upgrade(root);
+      expect(exit).toBe(0);
+      expect(out.split("\n").filter((line) => line.includes("reword this comment"))).toEqual([
+        "stack-upgrade: src/lib/env.ts:7: reword this comment: each package gives its own variables (a fragment) and its own `.env.example` block",
       ]);
     });
 
