@@ -41,6 +41,37 @@ describe("finding a position again once Biome has formatted the file", () => {
     expect(lineAfter("call(")).toBe(11);
   });
 
+  it("keeps a position in a comment with the statement under it, when an import moves above them", () => {
+    const commented = `import { z } from "zod";
+import { fragments } from "../stack/env.ts";
+
+// The app's env.
+/**
+ * Reword this comment.
+ */
+export const env = defineEnv({ fragments, schema: { A: z.string() } });
+`;
+    const sorted = commented.replace(
+      'import { z } from "zod";\nimport { fragments } from "../stack/env.ts";',
+      'import { fragments } from "../stack/env.ts";\nimport { z } from "zod";',
+    );
+    const at = (needle: string, to: string) => {
+      const pos = relocate(
+        ts,
+        parse(ts, PATH, commented),
+        parse(ts, PATH, to),
+        commented.indexOf(needle),
+      );
+      return pos === undefined ? undefined : lineOf(to, pos);
+    };
+    expect(at("/**", sorted)).toBe(5);
+    expect(at("Reword", sorted)).toBe(6);
+    expect(at("// The app's env.", sorted)).toBe(4);
+    // A comment that is no longer at the same place among the statement's is found by its text, where it occurs once.
+    const added = sorted.replace("// The app's env.\n", "// The app's env.\n// Added.\n");
+    expect(at("Reword", added)).toBe(7);
+  });
+
   it("finds nothing where the tokens are gone", () => {
     expect(lineAfter("call(", 0, after.replace("call(x)", "other(x)"))).toBeUndefined();
   });
