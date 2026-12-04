@@ -8,5 +8,6 @@ dist
 *.tsbuildinfo
 !.env.example
 
-# The template rendered: `pnpm example` writes it, CI renders it fresh.
+# The template rendered, with every package and with the core and infra alone: `pnpm example` writes them, CI renders them fresh.
 /examples/basic/
+/examples/minimal/

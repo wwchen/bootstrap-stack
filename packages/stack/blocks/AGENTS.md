@@ -1,4 +1,4 @@
-<!-- Owned by @wwchen/stack: `stack sync-blocks` rewrites everything between these markers. Put your own text outside them. -->
+<!-- Owned by @wwchen/stack: `stack sync` rewrites everything between these markers. Put your own text outside them. -->
 
 ## Commands (stack apps)
 
@@ -6,28 +6,23 @@
 |---|---|
 | Install | `pnpm install --frozen-lockfile` |
 | Dev server | `pnpm dev` (http://localhost:3000) |
-| Your own Neon dev branch | `stack dev-setup` once; `stack with-neon <command>` runs a command against it |
-| Dev server with no Neon | `stack dev --pglite` (PGlite in `.local-db/`, migrated and seeded) |
-| Run an app script | `stack run <script> [args]` (your dev branch and `.env`, like `with-neon`) |
 | Build | `pnpm build` |
 | Typecheck | `pnpm typecheck` |
 | Lint / format | `pnpm lint` · `pnpm lint:fix` |
 | Tests | `pnpm test` · one file: `pnpm test tests/unit/<name>.test.ts` |
 | Storybook | `pnpm storybook` (http://localhost:6006) · every story built, as CI does: `pnpm storybook:build` |
-| Migrate | `pnpm db:migrate` (your dev branch) |
-| Rebuild the `seed` branch (fake data; every dev and preview branch is cut from it) | `pnpm exec stack neon seed` |
-| Refresh the stack blocks in this file | `stack sync-blocks` (`--check` in CI) |
+| Refresh what the stack writes: its blocks in this file, the files it owns and its generated modules (recorded in `stack.files.json`) | `stack sync` |
+| Check the app against the stack: `stack sync --check`, then every package's checks (what CI runs) | `stack check` |
 
 **Gate:** `pnpm typecheck && pnpm lint && pnpm test` must pass before any task is marked done.
 
 ## Stack rules
 
 1. Never commit secrets or `.env`. `.env.example` lists names only, with empty values.
-2. Never edit a generated migration by hand. Migrations run in the build or as an explicit command, never on app boot, and every migration is expand-then-contract.
-3. Relative imports carry `.ts`. The `@/` alias is only for `src/app/**`, `src/components/**` and `tests/**`; code the CLI imports as plain Node (`src/lib/**`, `src/db/**`, `db/seed.ts`) uses relative imports.
-4. Server components by default. `"use client"` only for state, effects or event handlers, on the smallest leaf, never on a layout.
-5. Validate at the edge: parse every route handler's input with zod before any logic.
-6. Authorization is server-side on every request. Another user's row answers 404, never 403.
+2. Relative imports carry `.ts`. The `@/` alias is only for `src/app/**`, `src/components/**` and `tests/**`; code the CLI imports as plain Node (`src/lib/**`) uses relative imports.
+3. Server components by default. `"use client"` only for state, effects or event handlers, on the smallest leaf, never on a layout.
+4. Validate at the edge: parse every route handler's input with zod before any logic.
+5. Authorization is server-side on every request. Another user's row answers 404, never 403.
 
 ## Next.js notes
 
@@ -44,13 +39,6 @@ The design system is LDS (Lew Design System), product theme: `@lew-ds/lds`, `@le
 - A design change lands in the component and its stories (narrow and wide) in the same change, and carries to every component that shows the same thing.
 - Stories live beside their component as `*.stories.tsx` and render the real components from fixture data; a story never hand-builds a look. `PHONE` (390px) and `SMALL_PHONE` (320px) from `@wwchen/stack/storybook` open a story narrow, and the toolbar switches light and dark.
 
-## Database
-
-- Postgres on Neon, with Drizzle. Local dev runs on your own Neon branch cut from `seed`, never from production; previews get their own branch, also from `seed`. Other people's data stays out of dev and previews.
-- Local tooling refuses the production database unless you opt in deliberately.
-- Tests run on PGlite (one connection only) and, in CI, a real Postgres.
-- Schema changes go through `pnpm db:generate <name>` and a reviewed migration, never through the Neon console or a database MCP server.
-
 ## Security
 
 1. `CRON_SECRET` can only trigger scheduled jobs; admin and data access never accept it.
@@ -58,4 +46,4 @@ The design system is LDS (Lew Design System), product theme: `@lew-ds/lds`, `@le
 3. Mutations require JSON and a same-origin request.
 4. Connected-account tokens are encrypted at rest.
 5. Previews get their own secrets and no production third-party keys.
-6. Never write a deployment's domain in the repo. Name variables (`APP_URL`, `NEON_PROJECT_ID`), never a host.
+6. Never write a deployment's domain in the repo. Name variables (`APP_URL`), never a host.

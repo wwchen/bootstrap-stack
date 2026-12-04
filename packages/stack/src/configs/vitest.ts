@@ -1,18 +1,24 @@
 import { resolve as resolvePath } from "node:path";
 import type { ViteUserConfig as UserConfig } from "vitest/config";
+import type { EnvFragment } from "../stack/contracts.ts";
 
 type TestOptions = NonNullable<UserConfig["test"]>;
 
 const toArray = (value: string | string[] | undefined): string[] =>
   value === undefined ? [] : Array.isArray(value) ? value : [value];
 
-// Vitest settings shared by every app. `overrides` is merged, not substituted: an app's `setupFiles`, `include`, `exclude` and `env` are added to the preset's, and any other key the app sets wins.
+// Vitest settings shared by every app. `overrides` is merged, not substituted: an app's `setupFiles`, `include`, `exclude` and `env` are added to the preset's, and any other key the app sets wins. `fragments` put each package's test values in `test.env`, under the app's own `env`, and are required, so an app's tests never run without them (a database package's keep every test off a real database): an app passes its generated `src/stack/env.ts`'s, whatever packages it has, and a package's own test config passes its own list or `[]`.
 export function stackVitestConfig(
-  overrides: UserConfig = {},
-  options: { root?: string } = {},
+  overrides: UserConfig,
+  options: { root?: string; fragments: readonly EnvFragment[] },
 ): UserConfig {
+  if (!Array.isArray(options?.fragments)) {
+    throw new Error(
+      'stackVitestConfig: pass the packages\' test values: stackVitestConfig(…, { fragments }), with `fragments` from "./src/stack/env.ts".',
+    );
+  }
   const { test: appTest = {}, resolve: appResolve, ...appRest } = overrides;
-  const { root = process.cwd() } = options;
+  const { root = process.cwd(), fragments } = options;
   const alias = { "@": resolvePath(root, "src") };
   const appAlias = appResolve?.alias;
   const { setupFiles, include, exclude, env, ...appTestRest } = appTest as TestOptions;
@@ -34,8 +40,7 @@ export function stackVitestConfig(
       testTimeout: 60000,
       hookTimeout: 60000,
       ...appTestRest,
-      // Runs before anything loads `.env`, so a test can never reach a real database.
-      setupFiles: ["@wwchen/stack/db/testing/isolate", ...toArray(setupFiles)],
+      setupFiles: toArray(setupFiles),
       include: [
         "tests/unit/**/*.test.{ts,tsx}",
         "tests/integration/**/*.test.{ts,tsx}",
@@ -43,7 +48,7 @@ export function stackVitestConfig(
         ...toArray(include),
       ],
       exclude: ["node_modules/**", ".next/**", "dist/**", "tests/e2e/**", ...toArray(exclude)],
-      env: { TZ: "UTC", ...env },
+      env: { TZ: "UTC", ...Object.assign({}, ...fragments.map((f) => f.testValues)), ...env },
     },
   };
 }

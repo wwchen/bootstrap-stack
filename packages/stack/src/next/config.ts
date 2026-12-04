@@ -2,7 +2,7 @@ import type { NextConfig } from "next";
 import { isProductionEnv } from "../env/index.ts";
 
 /**
- * `next.config.ts`: `export default withStack({ ...the app's own config })`.
+ * `next.config.ts`: `export default withStack({ ...the app's own config }, { tracing })`.
  *
  * Sentry (or any monitor) is initialised at runtime from `instrumentation.ts`, not through a build-time config wrapper, so there is nothing to compose here.
  */
@@ -61,7 +61,21 @@ export type WithStackOptions = {
   isProduction?: boolean;
   /** Extra `connect-src` origins (an API or analytics host the browser calls). */
   cspConnectSrc?: string[];
+  /** Files a route reads at run time, by route, merged into `outputFileTracingIncludes`: Vercel bundles only traced files. The generated `src/stack/next.ts` holds the packages' share. */
+  tracing?: Record<string, string[]>;
 };
+
+/** The app's tracing and the stack's, each route's globs joined without repeats. */
+function mergeTracing(
+  app: Record<string, string[]> = {},
+  stack: Record<string, string[]> = {},
+): Record<string, string[]> {
+  const merged: Record<string, string[]> = { ...app };
+  for (const [route, globs] of Object.entries(stack)) {
+    merged[route] = [...new Set([...(merged[route] ?? []), ...globs])];
+  }
+  return merged;
+}
 
 export function withStack(appConfig: NextConfig = {}, opts: WithStackOptions = {}): NextConfig {
   const isProduction = opts.isProduction ?? isProductionEnv();
@@ -79,11 +93,7 @@ export function withStack(appConfig: NextConfig = {}, opts: WithStackOptions = {
     reactStrictMode: true,
     ...appConfig,
     poweredByHeader: false,
-    // The health route checks the migrations folder at runtime. Vercel bundles only traced files, so without this the read fails and migrations always report "unknown".
-    outputFileTracingIncludes: {
-      ...appConfig.outputFileTracingIncludes,
-      "/api/health": ["./drizzle/**"],
-    },
+    outputFileTracingIncludes: mergeTracing(appConfig.outputFileTracingIncludes, opts.tracing),
     // The stack's headers first, then the app's own.
     async headers() {
       return [

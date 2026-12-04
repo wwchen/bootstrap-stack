@@ -1,4 +1,4 @@
-<!-- Owned by @wwchen/stack-infra: `stack sync-blocks` rewrites everything between these markers. Put your own text outside them. -->
+<!-- Owned by @wwchen/stack-infra: `stack sync` rewrites everything between these markers. Put your own text outside them. -->
 
 ## Hosting
 

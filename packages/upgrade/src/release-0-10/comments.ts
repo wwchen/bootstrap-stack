@@ -3,13 +3,19 @@ import type * as TS from "typescript";
 import { BLOCK_FILES, type BlockFile } from "../paths.ts";
 import type { Edit, FileChange, Ts } from "../syntax.ts";
 
-/** A comment the 0.9 template wrote, the template's text of it now, and what makes an app's own wording of it false. */
-export type TemplateComment = { template09: string; template: string; stale: RegExp; why: string };
+/** A comment earlier templates wrote, the text this release's template writes, and what makes an app's own wording of it false (`why`, said when `stale` matches). */
+export type TemplateComment = {
+  earlier: readonly string[];
+  template: string;
+  stale?: RegExp;
+  why?: string;
+};
 
 /** `src/lib/env.ts`'s comment on the app's `defineEnv` call. */
 export const ENV_COMMENT: TemplateComment = {
-  template09:
+  earlier: [
     "/**\n * The stack's variables plus this app's. Add a variable to `schema` (and `.env.example`, outside the stack block); add it to `productionRequired` if production cannot run without it.\n */",
+  ],
   template:
     "/**\n * Each package's variables (its fragment) plus this app's. Add a variable to `schema` (and `.env.example`, outside the stack's blocks); add it to `productionRequired` if production cannot run without it.\n */",
   stale: /\bthe stack block\b|\bthe stack's variables plus\b/i,
@@ -18,8 +24,9 @@ export const ENV_COMMENT: TemplateComment = {
 
 /** `vitest.config.ts`'s comment on its `stackVitestConfig` call. */
 export const VITEST_COMMENT: TemplateComment = {
-  template09:
+  earlier: [
     "// The stack's preset (tests/unit and tests/integration, an isolated database, the `@/` alias, test-only secrets) plus this app's own settings: `include`, `exclude`, `setupFiles` and `env` are added to the preset's.",
+  ],
   template:
     "// The stack's preset (tests/unit and tests/integration, an isolated database, the `@/` alias) plus this app's own settings: `include`, `exclude`, `setupFiles` and `env` are added to the preset's. `authTestEnv` is auth's test-only secret.",
   stale: /\btest-only secrets?\b/i,
@@ -82,7 +89,7 @@ const words = (comment: string) =>
     .trim();
 
 /**
- * The comments before each top-level statement that holds one of `nodes`, once per statement however many of `nodes` it holds: one that is `comment.template09` (however it is wrapped or indented) becomes `comment.template`; one in the app's own words that `comment.stale` matches, read as one line, is a line to do by hand.
+ * The comments before each top-level statement that holds one of `nodes`, once per statement however many of `nodes` it holds: one that is one of `comment.earlier` (however it is wrapped or indented) becomes `comment.template`; one in the app's own words that `comment.stale` matches, read as one line, is a line to do by hand.
  */
 export function templateCommentEdits(
   ts: Ts,
@@ -102,9 +109,9 @@ export function templateCommentEdits(
   for (const statement of statements) {
     for (const range of ts.getLeadingCommentRanges(sf.text, statement.getFullStart()) ?? []) {
       const text = sf.text.slice(range.pos, range.end);
-      if (words(text) === words(comment.template09)) {
+      if (comment.earlier.some((earlier) => words(text) === words(earlier))) {
         edits.push({ start: range.pos, end: range.end, text: comment.template });
-      } else if (comment.stale.test(words(text))) {
+      } else if (comment.stale?.test(words(text))) {
         todos.push({
           pos: range.pos,
           say: (line) => `${path}:${line}: reword this comment: ${comment.why}`,

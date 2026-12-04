@@ -1,72 +1,113 @@
-// The `stack` CLI host: it composes the built-in package with the packages the app's `stack.config.ts` lists, refuses a command two packages claim, says what the app does not compose, and runs the one command asked for.
+// The `stack` CLI host: it composes the built-in package with the stack packages the app's package.json lists, each built by its `./stack` entry's factory from the settings `stack.config.ts` gives it, refuses a command two packages claim, and runs the one command asked for.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { type CommandContext, STACK_CONFIG_FILE, type StackPackage } from "../stack/contracts.ts";
-import { readJsonFile } from "../vercel/index.ts";
-import { builtinPackage } from "./builtin.ts";
-import { type Cli, CliError, importApp } from "./context.ts";
-
-/** The `exports` entry that makes a dependency a stack package: its `stack.config.ts` entry. */
-const STACK_ENTRY = "./stack";
+import { pathToFileURL } from "node:url";
+import {
+  BUILTIN_PACKAGE,
+  type CommandContext,
+  type PackageSettings,
+  STACK_CONFIG_FILE,
+  type StackPackage,
+} from "../stack/contracts.ts";
+import { builtinPackage, SYNC_SECOND_NAME } from "./builtin.ts";
+import { type Cli, CliError, importApp, STACK_PACKAGE } from "./context.ts";
+import { discover } from "./discover.ts";
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** What every command says first when the app has no `stack.config.ts`. */
-const NO_CONFIG = `${STACK_CONFIG_FILE} is missing: the app composes no packages, so only the stack's built-in commands run and \`stack sync-blocks\` writes only the stack's own blocks.`;
+/** What a value is, for a message: `null`, or its `typeof`, with its article. */
+const describeValue = (value: unknown) =>
+  value === null ? "null" : `${/^[aeiou]/.test(typeof value) ? "an" : "a"} ${typeof value}`;
 
-/**
- * The built-in package, then the packages `stack.config.ts` composes, in its order. Only the built-in one when the app has no `stack.config.ts`, which it says in one line on stderr; with one, a line on stderr for each stack package the app depends on and does not compose. Neither line changes what runs or its exit code, and stdout stays the command's own.
- */
-export async function loadPackages(cli: Cli): Promise<StackPackage[]> {
-  const builtin = builtinPackage(cli);
-  if (!existsSync(join(cli.cwd, STACK_CONFIG_FILE))) {
-    cli.error(NO_CONFIG);
-    return [builtin];
-  }
+const REWRITE = `export \`defineStack({ settings })\`. \`pnpm dlx @wwchen/stack-upgrade\` rewrites it.`;
+
+/** Node's link-time refusal of a named import from a package's `/stack` entry: a stack.config.ts from 0.10 imports each package's factory by name, and an entry's factory is its default export. */
+const OLD_FACTORY_IMPORT =
+  /The requested module '(@wwchen\/stack[\w-]*\/stack)' does not provide an export named '([^']+)'/;
+
+/** The settings `stack.config.ts` gives, by package; empty when the app has no such file. */
+async function readSettings(cli: Cli): Promise<Map<string, unknown>> {
+  const settings = new Map<string, unknown>();
+  if (!existsSync(join(cli.cwd, STACK_CONFIG_FILE))) return settings;
   let config: unknown;
   try {
     config = (await importApp(cli, STACK_CONFIG_FILE)).default;
   } catch (error) {
     const message = messageOf(error);
+    const old = OLD_FACTORY_IMPORT.exec(message);
+    if (old) {
+      throw new CliError(
+        `${STACK_CONFIG_FILE}: ${old[2]} is not an export of ${old[1]}: a stack.config.ts from 0.10 imports packages' factories by name and lists packages, which come from package.json: ${REWRITE}`,
+      );
+    }
     throw new CliError(
       message.startsWith(`${STACK_CONFIG_FILE}:`) ? message : `${STACK_CONFIG_FILE}: ${message}`,
     );
   }
-  const packages = (config as { packages?: unknown } | undefined)?.packages;
-  if (!Array.isArray(packages)) {
+  const given = (config as { settings?: unknown; packages?: unknown } | null | undefined)?.settings;
+  if (!Array.isArray(given)) {
+    const listsPackages = Array.isArray((config as { packages?: unknown } | null)?.packages);
     throw new CliError(
-      `${STACK_CONFIG_FILE}: its default export is not a composition. Export \`defineStack({ packages: [...] })\` as its default.`,
+      listsPackages
+        ? `${STACK_CONFIG_FILE}: its default export lists packages, which come from package.json: ${REWRITE}`
+        : `${STACK_CONFIG_FILE}: its default export is not a composition: export \`defineStack({ settings })\` as its default.`,
     );
   }
-  const problems = packages.flatMap((entry, index) => {
-    const problem = notAPackage(entry);
-    return problem ? [`${STACK_CONFIG_FILE}: packages[${index}] ${problem}`] : [];
+  const problems: string[] = [];
+  given.forEach((entry: Partial<PackageSettings> | null, index) => {
+    if (typeof entry?.package === "string" && entry.package !== "") {
+      settings.set(entry.package, entry.settings);
+    } else {
+      problems.push(
+        `${STACK_CONFIG_FILE}: settings[${index}] is not a package's settings: make it with the package's helper, \`{ package, settings }\`.`,
+      );
+    }
   });
   if (problems.length > 0) throw new CliError([...problems, "Nothing was run."].join("\n"));
-  const composed = [builtin, ...(packages as StackPackage[])];
-  for (const name of uncomposed(cli.cwd, composed)) {
-    cli.error(
-      `${name} is installed but ${STACK_CONFIG_FILE} does not compose it: add its \`/stack\` entry to \`packages\`, or remove the dependency.`,
-    );
+  return settings;
+}
+
+/** Why `built` is not the package `name` named: undefined when it is. */
+function notThePackage(name: string, built: unknown): string | undefined {
+  if (typeof built !== "object" || built === null) {
+    return `its factory returned ${describeValue(built)}, not a package: return an object named ${name}.`;
   }
-  return composed;
+  const given = (built as { name?: unknown }).name;
+  if (given === name) return undefined;
+  return typeof given === "string"
+    ? `its factory returned a package named "${given}": name it ${name}, as package.json does.`
+    : `its factory returned an object with no name: name it ${name}, as package.json does.`;
 }
 
 /**
- * Why a `packages` entry is not a package, or undefined when it is one: a non-null object, not a function, with a non-empty string `name`. A package's factory listed without its call (`infra` for `infra()`) has a string `name` too; composed as is it would give no commands and no blocks, and `sync-blocks` would remove its blocks.
+ * The built-in package, then each stack package the app's package.json lists (`discover` orders them), built by calling its `./stack` entry's default export with the settings `stack.config.ts` gives it, or undefined. Refuses with every problem found, then `Nothing was run.`
  */
-function notAPackage(entry: unknown): string | undefined {
-  if (typeof entry === "function") {
-    const name = entry.name || "the factory";
-    return `is a function, not a package; call it: \`${name}(${entry.length > 0 ? "…" : ""})\``;
+export async function loadPackages(cli: Cli): Promise<StackPackage[]> {
+  const installed = discover(cli.cwd, STACK_PACKAGE.version);
+  const settings = await readSettings(cli);
+  const problems = [...settings.keys()]
+    .filter((name) => !installed.some((p) => p.name === name))
+    .map((name) => `${STACK_CONFIG_FILE}: settings for ${name}, which package.json does not list.`);
+  const packages: StackPackage[] = [builtinPackage()];
+  for (const { name, entry } of installed) {
+    try {
+      const factory = (await cli.importModule(pathToFileURL(entry).href)).default;
+      if (typeof factory !== "function") {
+        problems.push(
+          `${name}: its ./stack entry's default export is not a function: export the package's factory as the default.`,
+        );
+        continue;
+      }
+      const built: unknown = factory(settings.get(name));
+      const problem = notThePackage(name, built);
+      if (problem) problems.push(`${name}: ${problem}`);
+      else packages.push(built as StackPackage);
+    } catch (error) {
+      problems.push(`${name}: ${messageOf(error)}`);
+    }
   }
-  if (entry === null) return "is null, not a package";
-  if (typeof entry !== "object") return `is a ${typeof entry}, not a package`;
-  const { name } = entry as { name?: unknown };
-  if (typeof name !== "string" || name === "") {
-    return "has no name: a package is an object with a non-empty string `name`";
-  }
-  return undefined;
+  if (problems.length > 0) throw new CliError([...problems, "Nothing was run."].join("\n"));
+  return packages;
 }
 
 /** Each command, sorted, with the packages that give it. */
@@ -80,37 +121,22 @@ function commandOwners(packages: readonly StackPackage[]): Map<string, StackPack
   return new Map([...owners].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 }
 
+/** Why `command`, which every package of `pkgs` gives, cannot run, and which dependency to remove. */
+function clash(command: string, pkgs: StackPackage[]): string {
+  const listed = pkgs.filter((p) => p.name !== BUILTIN_PACKAGE).map((p) => p.name);
+  if (listed.length < pkgs.length) {
+    return `${command} is a command of the stack itself, and ${listed.join(", ")} ${listed.length === 1 ? "gives" : "give"} it too: remove ${listed.length === 1 ? "it" : "them"} from package.json's dependencies; nothing was run.`;
+  }
+  return `more than one package gives the command ${command}: ${listed.join(", ")}. Remove all but one of them from package.json's dependencies; nothing was run.`;
+}
+
+/** Every command but `sync`'s second name, each with the package that gives it. */
 function usage(owners: Map<string, StackPackage[]>): string {
   const lines = ["usage: stack <command>"];
-  for (const [command, [pkg]] of owners) lines.push(`  ${command}  (${pkg?.name})`);
-  return lines.join("\n");
-}
-
-/** A JSON file's object, or undefined when it is missing or does not parse: a broken install is pnpm's and the typecheck's to report, not the host's. */
-function manifest(path: string): Record<string, unknown> | undefined {
-  try {
-    return readJsonFile(path);
-  } catch {
-    return undefined;
+  for (const [command, [pkg]] of owners) {
+    if (command !== SYNC_SECOND_NAME) lines.push(`  ${command}  (${pkg?.name})`);
   }
-}
-
-/**
- * The app's dependencies (`dependencies` and `devDependencies` in its package.json) that are stack packages, by the `./stack` entry in their installed package.json's `exports`, and that no composed package is named for: each would otherwise do nothing, with no word. Only the listed dependencies are read, none of theirs.
- */
-function uncomposed(cwd: string, packages: readonly StackPackage[]): string[] {
-  const app = manifest(join(cwd, "package.json"));
-  const names = new Set(
-    [app?.dependencies, app?.devDependencies].flatMap((deps) =>
-      typeof deps === "object" && deps !== null ? Object.keys(deps) : [],
-    ),
-  );
-  const composed = new Set(packages.map((p) => p.name));
-  return [...names].filter((name) => {
-    if (composed.has(name)) return false;
-    const exports = manifest(join(cwd, "node_modules", name, "package.json"))?.exports;
-    return typeof exports === "object" && exports !== null && STACK_ENTRY in exports;
-  });
+  return lines.join("\n");
 }
 
 /** Runs `argv`'s command from whichever package gives it, and resolves to its exit code: 2 with the usage for no command or an unknown one. */
@@ -118,16 +144,7 @@ export async function runCommand(cli: Cli, argv: string[]): Promise<number> {
   const packages = await loadPackages(cli);
   const owners = commandOwners(packages);
   const clashes = [...owners].filter(([, pkgs]) => pkgs.length > 1);
-  if (clashes.length > 0) {
-    throw new CliError(
-      clashes
-        .map(
-          ([command, pkgs]) =>
-            `${STACK_CONFIG_FILE}: more than one package gives the command ${command}: ${pkgs.map((p) => p.name).join(", ")}. Compose only one of them; nothing was run.`,
-        )
-        .join("\n"),
-    );
-  }
+  if (clashes.length > 0) throw new CliError(clashes.map(([c, pkgs]) => clash(c, pkgs)).join("\n"));
   const [command, ...args] = argv;
   const load = command === undefined ? undefined : owners.get(command)?.[0]?.commands?.[command];
   if (!load) {
@@ -140,6 +157,7 @@ export async function runCommand(cli: Cli, argv: string[]): Promise<number> {
     exec: cli.exec,
     log: cli.log,
     error: cli.error,
+    importApp: (path) => importApp(cli, path),
     packages,
   };
   return (await load())(ctx, args);

@@ -10,8 +10,8 @@ import {
   parseEncryptionKey,
   TokenKeyError,
 } from "../src/connections/index.ts";
-import { startTestDatabase, type TestDatabase } from "../src/db/testing/index.ts";
 import * as fixture from "./fixtures/schema.ts";
+import { type MemoryDatabase, memoryDatabase } from "./helpers/database.ts";
 
 const { appUser, connection } = fixture;
 const migrationsFolder = "test/fixtures/drizzle";
@@ -92,7 +92,7 @@ function fakeProvider() {
 }
 
 describe("the connect flow", () => {
-  let database: TestDatabase<typeof fixture>;
+  let database: MemoryDatabase<typeof fixture>;
   let fake: ReturnType<typeof fakeProvider>;
   let clock: number;
   let connections: Connections;
@@ -153,7 +153,7 @@ describe("the connect flow", () => {
   const users = () => database.db.select().from(appUser);
 
   beforeAll(async () => {
-    database = await startTestDatabase({ schema: fixture, migrationsFolder });
+    database = await memoryDatabase({ schema: fixture, migrationsFolder });
   });
 
   afterAll(async () => {

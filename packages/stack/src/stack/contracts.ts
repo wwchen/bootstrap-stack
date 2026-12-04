@@ -1,12 +1,22 @@
-// The core's integration contracts: the values a package hands the core, through the app's `stack.config.ts` or its runtime wiring, and the names they share. None names a package or a domain concept. This module imports types only, so `stack.config.ts` and every package's `/stack` entry load it cheaply.
+// The core's integration contracts: the values a package hands the core, through its `./stack` entry or its runtime wiring, and the names they share. None names a package or a domain concept. Its one import is a type, so `stack.config.ts` and every package's `/stack` entry load it cheaply; a starter-file check loads `node:fs` only when it runs.
 import type { z } from "zod";
 
-/** The file that composes the app's packages. */
+/** The file that gives the app's packages their settings. */
 export const STACK_CONFIG_FILE = "stack.config.ts";
 /** The built-in package's name, which its blocks' markers carry. */
 export const BUILTIN_PACKAGE = "stack";
+/** The core's npm name, which owns its files in the files record and in headers. */
+export const CORE_PACKAGE = "@wwchen/stack";
+/** The file recording which package owns each file `stack sync` writes. */
+export const FILES_RECORD = "stack.files.json";
+/** The modules `stack sync` generates from the packages' runtime pieces, relative to the app's root. */
+export const GENERATED = {
+  env: "src/stack/env.ts",
+  health: "src/stack/health.ts",
+  next: "src/stack/next.ts",
+} as const;
 
-/** The files `stack sync-blocks` writes packages' marked blocks into. */
+/** The files `stack sync` writes packages' marked blocks into. */
 export const BLOCK_FILES = {
   agents: "AGENTS.md",
   claude: "CLAUDE.md",
@@ -14,7 +24,7 @@ export const BLOCK_FILES = {
   envExample: ".env.example",
 } as const;
 export type BlockFile = (typeof BLOCK_FILES)[keyof typeof BLOCK_FILES];
-/** A package's marked block: the file it goes in, and its text. */
+/** A package's marked block: the file it goes in, and the URL of the file its text is read from. */
 export type Block = { file: BlockFile; source: URL };
 
 /**
@@ -63,6 +73,8 @@ export type CommandContext = {
   exec(command: string, args: string[], options?: ExecOptions): Promise<ExecResult>;
   log(message: string): void;
   error(message: string): void;
+  /** Imports a file of the app by its root-relative path. */
+  importApp(path: string): Promise<Record<string, unknown>>;
   /** Every composed package, the built-in one first. */
   packages: readonly StackPackage[];
 };
@@ -98,30 +110,69 @@ export type DoctorFacts = {
 };
 export type DoctorCheck = (facts: DoctorFacts) => Promise<Finding[]>;
 
-/** What a package's `/stack` entry gives the app's `stack.config.ts`. */
+/** What a package's `./stack` entry gives the `stack` CLI. */
 export type StackPackage = {
-  /** A composed package's npm name (`@scope/name`; the built-in package is `stack`): its blocks' markers, and how the host tells an installed package from a composed one. */
+  /** The package's npm name (`@scope/name`; the built-in package is `stack`), which its factory returns as its package.json names it: its blocks' markers, the owner `stack.files.json` records for its files, its settings' key in `stack.config.ts`, and how `stack` names it in the usage and in a failure. */
   name: string;
   /** Each command's loader, called only when that command runs. */
   commands?: Record<string, () => Promise<Command>>;
   buildSteps?: BuildStep[];
   doctorChecks?: DoctorCheck[];
-  /** The marked blocks `sync-blocks` writes. */
+  /** The marked blocks `sync` writes. */
   blocks?: Block[];
+  /** Checks `stack check` runs, which CI runs. */
+  checks?: Check[];
+  /** Whole files `stack sync` owns in the app. */
+  files?: OwnedFile[];
+  /** The pieces `stack sync` wires into the app's generated modules. */
+  runtime?: {
+    /** An `EnvFragment`, for `src/stack/env.ts`. */
+    env?: Export;
+    /** A `(env) => HealthCheck`, for `src/stack/health.ts`. */
+    health?: Export;
+    /** Files a route reads at run time, by route, for `src/stack/next.ts`. */
+    tracing?: Record<string, string[]>;
+  };
 };
 
-export type StackConfig = { packages: StackPackage[] };
+/** A step of `stack check`; a throw fails it. */
+export type Check = { name: string; run(ctx: CommandContext): Promise<void> };
+/** A whole file `stack sync` owns: its path relative to the app's root, the URL of the file it is written from, and, for a file that carries the package's settings, `render`, which makes the text written from the source's. */
+export type OwnedFile = { path: string; source: URL; render?: (source: string) => string };
+/** An import specifier and an export name. */
+export type Export = { from: string; name: string };
 
-/** A function has `call`, so a package's factory listed without its call (`infra` for `infra()`) is a type error in `defineStack`. */
-type NotAFactory = { call?: never };
+/**
+ * `stack check`'s checks that the app has each of `paths`: files of the app's own that a package's owned files or commands read, which `pkg`'s README shows under `section`. One check per file, named by its path, so each missing file fails on a line of its own with where to find it.
+ */
+export function starterFileChecks(pkg: string, section: string, paths: readonly string[]): Check[] {
+  return paths.map((path) => ({
+    name: path,
+    async run(ctx) {
+      const { existsSync } = await import("node:fs");
+      if (!existsSync(`${ctx.cwd}/${path}`)) {
+        throw new Error(`missing: write it as ${pkg}'s README shows it, under "${section}".`);
+      }
+    },
+  }));
+}
 
-/** The app's composition, the default export of its `stack.config.ts`. Throws on two packages with one name; the `stack` CLI refuses an entry that is not a package. */
-export function defineStack(config: { packages: (StackPackage & NotAFactory)[] }): StackConfig {
+/** A package's `./stack` entry's default export: the package, from the app's settings for it (undefined when `stack.config.ts` gives none). It throws, naming the setting, when it needs settings and has none. */
+export type StackFactory<S = never> = (settings: S | undefined) => StackPackage;
+
+/** A package's settings in `stack.config.ts`, made by that package's helper (`authSettings({ … })`). */
+export type PackageSettings<S = unknown> = { package: string; settings: S };
+
+/** The app's `stack.config.ts`: the settings it gives the packages its package.json lists. */
+export type StackConfig = { settings: PackageSettings[] };
+
+/** The default export of the app's `stack.config.ts`. Throws on two settings for one package; the `stack` CLI refuses settings for a package package.json does not list. */
+export function defineStack(config: { settings: PackageSettings[] }): StackConfig {
   const seen = new Set<string>();
-  for (const entry of config.packages) {
-    const name: unknown = (entry as Partial<StackPackage> | null)?.name;
+  for (const entry of config.settings ?? []) {
+    const name: unknown = (entry as Partial<PackageSettings> | null)?.package;
     if (typeof name !== "string") continue;
-    if (seen.has(name)) throw new Error(`${STACK_CONFIG_FILE}: two packages are named ${name}`);
+    if (seen.has(name)) throw new Error(`${STACK_CONFIG_FILE}: two settings for ${name}`);
     seen.add(name);
   }
   return config;
@@ -132,7 +183,7 @@ export type GateResult<P> = { ok: true; principal: P } | { ok: false; status: 40
 export type Gate<P> = (headers: Headers) => Promise<GateResult<P>>;
 /** A health probe; its fields join the health response. */
 export type HealthCheck = { name: string; check(): Promise<Record<string, string>> };
-/** A fragment's variable names: a name checked against them (`"DATABASE_URL" satisfies VariableOf<typeof dbEnv>`) fails the typecheck when the fragment drops it. */
+/** A fragment's variable names: a name checked against them (`"SOME_NAME" satisfies VariableOf<typeof someEnv>`) fails the typecheck when the fragment drops it. */
 export type VariableOf<F extends EnvFragment> = keyof F["schema"] & string;
 /** A package's share of the app's env schema, which the app merges in `defineEnv({ fragments })`. */
 export type EnvFragment<S extends z.ZodRawShape = z.ZodRawShape> = {
@@ -145,4 +196,6 @@ export type EnvFragment<S extends z.ZodRawShape = z.ZodRawShape> = {
   groups?: Readonly<Record<string, readonly (keyof S & string)[]>>;
   /** Values an unset variable takes during a build or with validation skipped, where nothing connects to what it names. */
   buildPlaceholders?: Partial<Record<keyof S & string, string>>;
+  /** Values `stackVitestConfig` puts in `test.env`. */
+  testValues?: Partial<Record<keyof S & string, string>>;
 };

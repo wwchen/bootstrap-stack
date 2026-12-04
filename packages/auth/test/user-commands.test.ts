@@ -5,7 +5,7 @@ import type { Env } from "@wwchen/stack";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AuthUsers } from "../src/commands/users.ts";
 import type { StackAuth } from "../src/index.ts";
-import { authCommands } from "../src/stack.ts";
+import auth from "../src/stack.ts";
 import type { AppUser, Role } from "../src/types.ts";
 import { hostOf, neonContext } from "./helpers/neon.ts";
 
@@ -27,7 +27,7 @@ function envFile(name: string, text = ""): string {
 }
 
 /**
- * `authCommands` composed around an app whose auth object has `users` (none when undefined), in a context whose `exec` plays the Neon CLI. `run` does what the `stack` host does once it has picked the command: loads it, then runs it with the context. A refusal rejects with its message, which the host prints before exiting 1.
+ * The auth package composed around an app whose auth object has `users` (none when undefined), in a context whose `exec` plays the Neon CLI. `run` does what the `stack` host does once it has picked the command: loads it, then runs it with the context. A refusal rejects with its message, which the host prints before exiting 1.
  */
 function app(
   users: Partial<StackAuth["users"]> | undefined,
@@ -36,7 +36,7 @@ function app(
   const t = neonContext({ cwd: dir, ...opts });
   /** DATABASE_URL as the app's modules would read it, each time the auth object is loaded. */
   const databaseUrls: (string | undefined)[] = [];
-  const composed = authCommands({
+  const composed = auth({
     auth: async () => {
       databaseUrls.push(t.ctx.env.DATABASE_URL);
       return (users === undefined ? {} : { users }) as AuthUsers;
@@ -231,7 +231,7 @@ describe("stack user:create", () => {
   it("fails clearly when the auth loader returns no auth object", async () => {
     const t = app(undefined);
     await expect(t.run("user:create", ["a@b.co"])).rejects.toThrow(
-      "stack.config.ts: authCommands' `auth` loader must return a StackAuth.",
+      "stack.config.ts: the `auth` setting must load a StackAuth.",
     );
   });
 });
@@ -350,7 +350,7 @@ describe("stack user:role", () => {
   it("fails clearly when the auth loader returns no auth object", async () => {
     const t = app(undefined);
     await expect(t.run("user:role", ["a@b.co", "admin"])).rejects.toThrow(
-      "stack.config.ts: authCommands' `auth` loader must return a StackAuth.",
+      "stack.config.ts: the `auth` setting must load a StackAuth.",
     );
   });
 });

@@ -1,60 +1,63 @@
+import type { connectionsEnv } from "../connections/env.ts";
+import type { coreEnv } from "../env/core-env.ts";
 import {
   BLOCK_FILES,
   BUILTIN_PACKAGE,
-  type Command,
+  CORE_PACKAGE,
   type DoctorCheck,
   packageBlocks,
   type StackPackage,
+  starterFileChecks,
+  type VariableOf,
 } from "../stack/contracts.ts";
-import type { Cli } from "./context.ts";
-
-/** A built-in command: the full `Cli` and the arguments, to the exit code. */
-type Builtin = (cli: Cli, args: string[]) => Promise<number>;
 
 /** The package's `blocks/`, beside `src/` and `dist/`, so one relative path serves both and an installed package. */
 const BLOCKS = new URL("../../blocks/", import.meta.url);
 
-/** The database's and the core's variables, checked by `stack doctor`; named, so a failure names it. */
-const databaseChecks: DoctorCheck = async (facts) =>
-  (await import("../db/doctor.ts")).databaseChecks(facts);
+/** The package's `files/`, which mirrors the app's paths, beside `src/` and `dist/`. */
+const FILES = new URL("../../files/", import.meta.url);
+
+/** The core's secrets, which a preview must hold its own values of. */
+const PREVIEW_OWN_SECRETS = [
+  "CRON_SECRET" satisfies VariableOf<typeof coreEnv>,
+  "TOKEN_ENCRYPTION_KEY" satisfies VariableOf<typeof connectionsEnv>,
+] as const;
+
+/** `stack doctor`'s check of the core's secrets, which a preview must hold its own values of, never production's (runbook §3); named, so a failure names it. The Vercel reader loads only when the doctor runs it. */
+const previewOwnSecrets: DoctorCheck = async (facts) =>
+  (await import("../vercel/index.ts")).previewOwnSecretsCheck(PREVIEW_OWN_SECRETS)(facts);
+
+/** The files the core owns in an app, each read from `files/` at its own path. */
+const OWNED_FILES = [
+  "next.config.ts",
+  "src/app/api/health/route.ts",
+  ".claude/rules/stack-ui.md",
+] as const;
+
+/** `sync`'s second name, which the copier-update workflow and the tests of apps made before 0.11 run; the bare `stack` lists the command once, as `sync`. */
+export const SYNC_SECOND_NAME = "sync-blocks";
+
+/** The app's own files the core's owned files import: the health route's `env` (`@/lib/env`) and `next.config.ts`'s `next.config.app.ts`. */
+const STARTER_FILES = ["src/lib/env.ts", "next.config.app.ts"] as const;
+
+/** The section of the core's README that shows its starter files. */
+const STARTER_SECTION = "Files the app writes";
 
 /**
- * The core's own commands, build step, doctor checks and blocks, as the package the host always runs first. Each loader imports its command's module when that command runs. A command that needs the full `Cli` closes over it (its `sql`, `startLocalDatabase` and `username` are the built-in commands' own, not the context's); `sync-blocks` takes the context, whose `packages` it writes the blocks of.
+ * The core's own commands, checks, doctor check, blocks and files, as the package the host always runs first: `sync` (also run as `sync-blocks`), which loads its module when it runs and writes every composed package's blocks, files and generated modules; `check`, which loads its module when it runs, checks that sync is current and runs every package's checks; its checks that the app has the files its owned files import; the check of the core's secrets, which a hosting package's `stack doctor` runs; the core's blocks; `next.config.ts`, the health route and its UI rules, which it owns; and its env fragment, for the app's generated env module.
  */
-export function builtinPackage(cli: Cli): StackPackage {
-  const command = (load: () => Promise<Builtin>) => async (): Promise<Command> => {
-    const run = await load();
-    return (_ctx, args) => run(cli, args);
-  };
+export function builtinPackage(): StackPackage {
   return {
     name: BUILTIN_PACKAGE,
     commands: {
-      "with-neon": command(async () => (await import("./neon.ts")).withNeon),
-      dev: command(async () => (await import("./dev.ts")).dev),
-      "dev-setup": command(async () => (await import("./neon.ts")).devSetup),
-      run: command(async () => (await import("./run.ts")).runScript),
-      neon: command(async () => {
-        const { neonSeed, resetPreview } = await import("./neon.ts");
-        return async (c, [sub, ...rest]) => {
-          if (sub === "seed") return neonSeed(c);
-          if (sub === "reset-preview") return resetPreview(c, rest);
-          c.error("usage: stack neon seed | stack neon reset-preview [--set-vercel]");
-          return 2;
-        };
-      }),
-      "sync-blocks": async () => (await import("./sync-blocks.ts")).syncBlocksCommand,
-      "db:check": command(async () => (await import("./db.ts")).dbCheck),
-      "db:generate": command(async () => (await import("./db.ts")).dbGenerate),
-      "db:upgrade": command(async () => (await import("./db.ts")).dbUpgrade),
+      sync: async () => (await import("./sync.ts")).syncCommand,
+      [SYNC_SECOND_NAME]: async () => (await import("./sync.ts")).syncCommand,
+      check: async () => (await import("./check.ts")).checkCommand,
     },
-    // A composed hosting package's `stack vercel-build` and `stack doctor` run these; each loads the database's module only when it runs.
-    buildSteps: [
-      {
-        name: "migrate",
-        run: async (ctx) => (await import("../db/doctor.ts")).migrateStep.run(ctx),
-      },
-    ],
-    doctorChecks: [databaseChecks],
+    checks: starterFileChecks(CORE_PACKAGE, STARTER_SECTION, STARTER_FILES),
+    doctorChecks: [previewOwnSecrets],
     blocks: packageBlocks(BLOCKS, Object.values(BLOCK_FILES)),
+    files: OWNED_FILES.map((path) => ({ path, source: new URL(path, FILES) })),
+    runtime: { env: { from: "@wwchen/stack/env", name: "coreEnv" } },
   };
 }

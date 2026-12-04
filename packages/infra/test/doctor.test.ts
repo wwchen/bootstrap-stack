@@ -5,7 +5,7 @@ import type { DoctorFacts, Finding, StackPackage } from "@wwchen/stack";
 import { envVarMeta } from "@wwchen/stack/vercel";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { hostingChecks } from "../src/hosting.ts";
-import { infra } from "../src/stack.ts";
+import infra from "../src/stack.ts";
 import { fakeContext } from "./helpers/context.ts";
 
 // Every value in these fixtures is an obvious fake, and none may ever reach the output.

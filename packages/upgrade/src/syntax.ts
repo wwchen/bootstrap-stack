@@ -197,7 +197,7 @@ export function propertyValue(
 }
 
 /** An expression without the `as`, `satisfies` and parentheses around it. */
-function unwrap(ts: Ts, expr: TS.Expression): TS.Expression {
+export function unwrap(ts: Ts, expr: TS.Expression): TS.Expression {
   let at = expr;
   while (
     ts.isAsExpression(at) ||

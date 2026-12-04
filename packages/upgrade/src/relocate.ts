@@ -6,8 +6,8 @@ import type { Ts } from "./syntax.ts";
 
 type Token = { text: string; start: number };
 
-/** A top-level statement's tokens, and its key: those tokens' texts, which another text of the file matches. A statement with no tokens (`;`) is left out. */
-type Statement = { key: string; tokens: Token[] };
+/** A top-level statement, its tokens, and its key: those tokens' texts, which another text of the file matches. A statement with no tokens (`;`) is left out. */
+type Statement = { node: TS.Statement; key: string; tokens: Token[] };
 
 /** The tokens of a node, in the order they are written, with the names in an import or export's braces sorted. */
 function tokensOf(ts: Ts, sf: TS.SourceFile, node: TS.Node): Token[] {
@@ -74,9 +74,9 @@ function statementsOf(ts: Ts, sf: TS.SourceFile): Statement[] {
   let statements = cache.get(sf);
   if (!statements) {
     statements = sf.statements
-      .map((s) => tokensOf(ts, sf, s))
-      .filter((tokens) => tokens.length > 0)
-      .map((tokens) => ({ key: textOf(tokens), tokens }));
+      .map((node) => ({ node, tokens: tokensOf(ts, sf, node) }))
+      .filter(({ tokens }) => tokens.length > 0)
+      .map(({ node, tokens }) => ({ node, key: textOf(tokens), tokens }));
     cache.set(sf, statements);
   }
   return statements;
@@ -86,7 +86,7 @@ function statementsOf(ts: Ts, sf: TS.SourceFile): Statement[] {
 const REACH = 4;
 
 /**
- * Where the token at or after `pos` in `before` sits in `after`, the same file formatted; undefined when it cannot be found for certain. Its statement is found by its tokens, among those with the same tokens by its order (only when both texts have as many of them); failing that, by the tokens around it, when they occur once in `after`.
+ * Where `pos` in `before` sits in `after`, the same file formatted; undefined when it cannot be found for certain. A position in a statement's leading comments goes with that statement, as Biome moves a comment with the statement under it: it is found in the comment at the same place among the statement's comments in `after` (when both have as many), or else at the statement's first token. Any other position is the token at or after it. Its statement is found by its tokens, among those with the same tokens by its order (only when both texts have as many of them); failing that, by the tokens around it, when they occur once in `after`.
  */
 export function relocate(
   ts: Ts,
@@ -96,13 +96,42 @@ export function relocate(
 ): number | undefined {
   const was = statementsOf(ts, before);
   const is = statementsOf(ts, after);
-  // The statement `pos` is in: the last that starts at or before it, or the first.
+  // The statement `pos` is in, its leading comments included: the last that starts at or before it, or the first.
   const at = Math.max(
     0,
-    was.findLastIndex((s) => (s.tokens[0] as Token).start <= pos),
+    was.findLastIndex((s) => s.node.getFullStart() <= pos),
   );
   const statement = was[at];
   if (!statement) return undefined;
+  const token = tokenIn(was, is, at, pos);
+  if (token === undefined || pos >= (statement.tokens[0] as Token).start) return token;
+  const moved = is.find((s) => s.tokens[0]?.start === token);
+  return (moved && inComment(ts, before, statement.node, after, moved.node, pos)) ?? token;
+}
+
+/** Where `pos`, in a comment before `from`, sits in `after`: in the comment at the same place before `to` when both statements have as many comments, else in the one comment of `after` with its text; at the same offset when the comment's text is unchanged. */
+function inComment(
+  ts: Ts,
+  before: TS.SourceFile,
+  from: TS.Node,
+  after: TS.SourceFile,
+  to: TS.Node,
+  pos: number,
+): number | undefined {
+  const was = ts.getLeadingCommentRanges(before.text, from.getFullStart()) ?? [];
+  const is = ts.getLeadingCommentRanges(after.text, to.getFullStart()) ?? [];
+  const old = was.find((c) => c.pos <= pos && pos < c.end);
+  if (!old) return undefined;
+  const text = before.text.slice(old.pos, old.end);
+  const now = was.length === is.length ? is[was.indexOf(old)] : undefined;
+  if (now) return after.text.slice(now.pos, now.end) === text ? now.pos + (pos - old.pos) : now.pos;
+  const at = after.text.indexOf(text);
+  return at !== -1 && after.text.indexOf(text, at + 1) === -1 ? at + (pos - old.pos) : undefined;
+}
+
+/** Where the token at or after `pos`, in statement `at` of `was`, sits among `is`. */
+function tokenIn(was: Statement[], is: Statement[], at: number, pos: number): number | undefined {
+  const statement = was[at] as Statement;
   const first = statement.tokens.findIndex((t) => t.start >= pos);
   const index = first === -1 ? statement.tokens.length - 1 : first;
 

@@ -1,7 +1,7 @@
 import { ConfigError, defineEnv } from "@wwchen/stack/env";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { authEnv, authTestEnv } from "../src/env.ts";
+import { authEnv } from "../src/env.ts";
 
 const schema = z.object(authEnv.schema);
 
@@ -63,10 +63,11 @@ describe("authEnv through defineEnv", () => {
   });
 });
 
-describe("authTestEnv", () => {
-  it("is a test-only secret long enough for the schema", () => {
-    expect(authTestEnv.BETTER_AUTH_SECRET).toContain("test-only");
-    expect(authTestEnv.BETTER_AUTH_SECRET.length).toBeGreaterThanOrEqual(32);
-    expect(schema.parse(authTestEnv).BETTER_AUTH_SECRET).toBe(authTestEnv.BETTER_AUTH_SECRET);
+describe("authEnv's test values", () => {
+  it("are a test-only secret long enough for the schema", () => {
+    const secret = authEnv.testValues.BETTER_AUTH_SECRET;
+    expect(secret).toBe("test-only-better-auth-secret-not-a-real-secret");
+    expect(secret.length).toBeGreaterThanOrEqual(32);
+    expect(schema.parse(authEnv.testValues).BETTER_AUTH_SECRET).toBe(secret);
   });
 });

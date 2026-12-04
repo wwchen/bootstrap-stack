@@ -1,12 +1,12 @@
 # Upgrading an app
 
-A stack release (`vX.Y.Z`) moves four things together: the `@wwchen/stack` package, the exact versions of its peers (`next`, `react`, `react-dom`, `drizzle-orm`, the lew-ds packages), the shared CI workflow (`app-ci.yml@vX.Y.Z`) and the Copier template's files. CI runs `stack sync-blocks --check` and the template's tests against the package, so an app takes all four in **one PR per release**, opened by its `copier-update` workflow.
+A stack release (`vX.Y.Z`) moves four things together: the `@wwchen/stack` package, the exact versions of its peers (`next`, `react`, `react-dom`, `drizzle-orm`, the lew-ds packages), the shared CI workflow (`app-ci.yml@vX.Y.Z`) and the Copier template's files. CI runs `stack check` and the template's tests against the package, so an app takes all four in **one PR per release**, opened by its `copier-update` workflow.
 
 1. **Let `copier-update` open the PR.** Weekly (Monday 06:00 UTC), or now from the Actions tab (`workflow_dispatch`, optionally with a `version`), it moves the app to the latest release:
-   - sets `@wwchen/stack` in `package.json` to the exact version, with the suite's other packages the app has (`@wwchen/stack-auth`, `@wwchen/stack-infra`, `@wwchen/stack-notify`), and the stack's peers to the exact versions that release names;
+   - sets `@wwchen/stack` in `package.json` to the exact version, with the suite's other packages the app has (`@wwchen/stack-auth`, `@wwchen/stack-db`, `@wwchen/stack-infra`, `@wwchen/stack-notify`), and the stack's peers to the exact versions that release names;
    - points `.github/workflows/ci.yml` at `app-ci.yml@vX.Y.Z`;
-   - runs `pnpm install`, then `copier update --vcs-ref vX.Y.Z`, whose tasks run, in order, `pnpm install`, the release's upgrade (`pnpm dlx @wwchen/stack-upgrade@X.Y.Z`, below), `stack db:upgrade` (below) and `stack sync-blocks`; then the workflow runs `stack sync-blocks` again;
-   - commits and opens `stack/vX.Y.Z`, listing in its description every line the upgrade left to change by hand (except the 0.10 PR, whose lines are on the workflow run's page: see [the lines it leaves to change by hand](#the-lines-it-leaves-to-change-by-hand)).
+   - runs `pnpm install`, then `copier update --vcs-ref vX.Y.Z`, whose tasks run, in order, `pnpm install`, the release's upgrade (`pnpm dlx @wwchen/stack-upgrade@X.Y.Z`, below), `stack db:upgrade` (below) and `stack sync`; then the workflow runs `stack sync` again;
+   - commits and opens `stack/vX.Y.Z`, listing in its description every line the upgrade left to change by hand (except a PR that 0.9's workflow opens, which is the 0.10 PR or, for an app that takes 0.11 straight from 0.9, the 0.11 PR: its lines are on the workflow run's page; see [the lines it leaves to change by hand](#the-lines-it-leaves-to-change-by-hand)).
 2. **Review and merge it** once CI is green. Read the release notes and the lines the upgrade left for anything to do by hand. Copier changes stack-owned files; scaffold-once files (including `vercel.json`, `src/lib/*.ts`, `src/app/globals.css`, `package.json` beyond the versions above) it never does, and what a release needs changed in them is the upgrade's to edit (below). If Copier could not merge a change it leaves `.rej` files or conflict markers: the PR is opened as a **draft**, the workflow run fails and lists the files. Resolve them on the branch, then mark it ready. A later run never overwrites your commits: while the branch holds any commit it did not make, it leaves the branch alone and says so on the PR (delete the branch to have it rebuilt).
 
 **Releasing the stack:** a release that drops or contracts something an earlier release stopped using sets `"stack": { "requiresDeployed": "X.Y.Z" }` in `packages/stack/package.json`, naming the release that must already be deployed. An app's `copier-update` reads it from the release it is about to take; when the app's `@wwchen/stack` is older than `X.Y.Z`, it takes `X.Y.Z` instead and says so on the PR, and the later release follows on the next run. An app already on `X.Y.Z` or newer, or on a version that is not a plain `X.Y.Z`, is not stopped. The workflow an app runs is the copy from its previous upgrade, so the field only works once the release that adds it is out before any release that sets it.
@@ -25,10 +25,10 @@ version=X.Y.Z
 # .github/workflows/ci.yml: app-ci.yml@vX.Y.Z
 pnpm install && git commit -am "chore: bump @wwchen/stack to $version"
 uvx --from copier==9.19.1 copier update --trust --defaults --vcs-ref "v$version" --data "stack_version=$version"
-pnpm exec stack sync-blocks
+pnpm exec stack sync
 ```
 
-`copier update` runs its tasks in the order above. To run them one at a time instead, keep that order: `pnpm install`, `pnpm dlx @wwchen/stack-upgrade@$version`, `pnpm exec stack db:upgrade`, `pnpm exec stack sync-blocks`. The upgrade always comes before `stack sync-blocks`, which writes the blocks of the packages `stack.config.ts` composes as the upgrade leaves it.
+`copier update` runs its tasks in the order above. To run them one at a time instead, keep that order: `pnpm install`, `pnpm dlx @wwchen/stack-upgrade@$version`, `pnpm exec stack db:upgrade`, `pnpm exec stack sync`. The upgrade always comes before `stack sync`, which writes the blocks of the packages `package.json` lists as the upgrade leaves it.
 
 ## The release's upgrade: `@wwchen/stack-upgrade`
 
@@ -38,7 +38,7 @@ It reads the code's syntax tree, never searches text, and formats each file it r
 
 ## A change to the stack's tables
 
-An app's `drizzle/` is its own migration history: `copier update` never writes into it. When a release changes a table the stack owns, the Copier task `stack db:upgrade` generates the migration into `drizzle/` as `stack_<version>`, and it lands in the upgrade PR; review it there. App CI runs `stack db:check`, which fails while `src/db/schema.ts` has a change `drizzle/` has no migration for. The Vercel build applies the migration before the new code serves, so merge it with the upgrade, never after.
+An app's `drizzle/` is its own migration history: `copier update` never writes into it. When a release changes a table the stack owns, the Copier task `stack db:upgrade` generates the migration into `drizzle/` as `stack_<version>`, and it lands in the upgrade PR; review it there. App CI runs `stack check`, whose database check fails while `src/db/schema.ts` has a change `drizzle/` has no migration for. The Vercel build applies the migration before the new code serves, so merge it with the upgrade, never after.
 
 **Releasing the stack:** a release that changes a package's tables says so under a **Database** heading in its release notes, naming the tables and what changed, so an app's owner knows the upgrade PR carries a migration to review. release-please writes the notes from commit subjects only, so the owner adds the heading to the release-please PR before merging it.
 
@@ -120,7 +120,7 @@ It also moves any import still on a path the suite's packages took (`@wwchen/sta
 
 ### The lines it leaves to change by hand
 
-Each line reads `<file>:<line>: <what to change by hand>`. The 0.10 PR's description does not list them: an app's `copier-update` is the copy from its previous release, and 0.9's does not collect them. They are on the page of the workflow run that opened the PR (from the PR's checks, or the Actions tab): the run's summary lists every one under **stack-upgrade left these to change by hand**, and warning annotations mark the first ones on their files (GitHub keeps only the first few per step). Read them in the summary: a second run does not say every one again (`NAME is defined by …`, below, is said only on the run that moves the env onto fragments). From the next release on, the PR's description lists them. Among them:
+Each line reads `<file>:<line>: <what to change by hand>`. A PR that 0.9's `copier-update` opens (the 0.10 PR, and the 0.11 PR of an app that takes 0.11 straight from 0.9) does not list them in its description: an app's `copier-update` is the copy from its previous release, and 0.9's does not collect them. They are on the page of the workflow run that opened the PR (from the PR's checks, or the Actions tab): the run's summary lists every one under **stack-upgrade left these to change by hand**, and warning annotations mark the first ones on their files (GitHub keeps only the first few per step). Read them in the summary: a second run does not say every one again (`NAME is defined by …`, below, is said only on the run that moves the env onto fragments). Once the app's `copier-update` is 0.10's or later, the PR's description lists them. Among them:
 
 - a call in a shape it does not rewrite: `apiHandler` options that spread an object or name both `auth` and `gate`, `healthRoute` with both `db` and `checks`, a `defineEnv` whose options it cannot lay out, a `vitest.config.ts` that does not call `stackVitestConfig`;
 - `StackEnv`, which `@wwchen/stack/env` does not export: use the type of the app's env (`typeof env`);
@@ -137,6 +137,53 @@ Without the `copier-update` workflow, follow the hand path above (`copier update
 
 ### pnpm's release-age hold
 
-Nothing to add by hand for this release. pnpm 12.14.0 holds a version back only where `minimumReleaseAge` is set, and a `minimumReleaseAge` in `pnpm-workspace.yaml` holds `pnpm install` but not `pnpm dlx`, so Copier's task runs the upgrade on the day it ships whether or not the app's `minimumReleaseAgeExclude` lists `@wwchen/stack-upgrade`. The upgrade then lists `@wwchen/stack-infra`, and itself, in `minimumReleaseAgeExclude` before its own install, so that install is not held either.
+Nothing to add by hand for this release. pnpm 12.14.0 refuses a version younger than the hold only where `minimumReleaseAge` is set; where the app sets none, its default of a day applies loosely: it installs the newer version and writes it, with its version, into `pnpm-workspace.yaml`'s `minimumReleaseAgeExclude`, and the workflow's bump commit carries that line. A `minimumReleaseAge` in `pnpm-workspace.yaml` holds `pnpm install` but not `pnpm dlx`, so Copier's task runs the upgrade on the day it ships whether or not the app's `minimumReleaseAgeExclude` lists `@wwchen/stack-upgrade`. The upgrade then lists `@wwchen/stack-infra`, and itself, in `minimumReleaseAgeExclude` before its own install, so that install is not held either.
 
 A hold set anywhere else does hold `pnpm dlx` back: a `minimum-release-age` in the app's `.npmrc`, a `minimumReleaseAge` in your user-level pnpm config (`~/.config/pnpm/config.yaml`, which matters on the hand path on your own machine), or a `--config.minimum-release-age` flag. Neither `minimumReleaseAgeExclude` nor a `--config` flag exempts a package from it there. With one, move the app's setting into `pnpm-workspace.yaml`, leave the user-level one out for the upgrade's run, or run the upgrade once the release is older than the hold.
+
+## 0.11: packages from `package.json`, the database in `@wwchen/stack-db`
+
+0.11 makes the app's `package.json` the only list of its stack packages: the `stack` command composes each dependency that exports `./stack`, and `stack.config.ts` holds only the settings a package takes (sign-in's, `defineStack({ settings: [authSettings({ auth: … })] })`), and is absent when none needs settings. The database (the client, its variables, the Neon branch and migration commands, the migrate build step, its doctor checks and agent rules) is `@wwchen/stack-db`, and `@wwchen/stack` has none of it. `stack sync` writes the blocks, the files each package owns, recorded in `stack.files.json`, and the generated modules `src/stack/env.ts`, `src/stack/health.ts` and `src/stack/next.ts`; `stack` runs it under 0.10's name, `stack sync-blocks`, too, which the copier-update workflow and the routes test of an app made before 0.11 run. The codemod runs in each app's upgrade PR: Copier's task runs `@wwchen/stack-upgrade@0.11.0`, which makes the edits below and leaves a list of what it could not.
+
+**Before the upgrade, so it installs on release day.** Where the app sets `minimumReleaseAge` and lists `@wwchen/stack-auth`, add `"@wwchen/stack-db"` to its `minimumReleaseAgeExclude` by hand first (or put `"@wwchen/*"` in place of its `@wwchen/` entries, which is what the upgrade writes). The workflow moves `@wwchen/stack-auth` to 0.11 and installs before any of this release's code runs, and that install brings in `@wwchen/stack-db`, which sign-in needs as a peer and which ships the same day; a list that names the packages one by one does not exempt it, so pnpm holds it back and the run fails before it opens the PR. An app without `@wwchen/stack-auth` needs nothing, and nor does one without a `minimumReleaseAge` of its own: pnpm's default day installs `@wwchen/stack-db` anyway and writes `@wwchen/stack-db@0.11.0` into the list, which the upgrade folds into the pattern.
+
+### What the upgrade rewrites
+
+- **`package.json`:** adds `@wwchen/stack-db` to `dependencies` at the stack's version when the app uses the database (it imports 0.10's `@wwchen/stack/db` paths, has a `drizzle.config.ts`, or lists `@wwchen/stack-auth`). In `scripts`, `stack sync-blocks` becomes `stack sync`.
+- **`pnpm-workspace.yaml`:** `minimumReleaseAgeExclude` exempts every package of the stack, the upgrade among them, with one pattern, `"@wwchen/*"`, which takes the place of the list's `@wwchen/` entries (keeping the first one's quote and comment), so a package a later release adds is exempt before its first install. Where only `minimumReleaseAge` is set, the key is added after it; with neither, nothing changes. 0.10's template comment above the list takes this release's.
+- **Database imports:** `@wwchen/stack/db`, `/db/env`, `/db/branches` and `/db/testing` become `@wwchen/stack-db`, `@wwchen/stack-db/env`, `/branches` and `/testing`, in static and dynamic imports, `import type`, and `vi.mock`.
+- **`stack.config.ts`:** 0.10's `defineStack({ packages: [...] })` becomes `defineStack({ settings: [...] })`, `authCommands({ auth })` becoming `authSettings({ auth })` with its loader as it is. The file is deleted when no package the app lists takes settings, and written when the app lists `@wwchen/stack-auth` and has none.
+- **The env, onto the generated fragments:** `defineEnv({ fragments: [coreEnv, dbEnv, …] })` takes `fragments` from `src/stack/env.ts`, followed by any fragment of the app's own (`connectionsEnv`, which no package contributes, stays: `fragments: [...fragments, connectionsEnv]`), and the app's own schema drops `ALLOW_REMOTE_DATABASE` and `ENV_FILE`, which `dbEnv` defines. A list that names only some of the packages' fragments is the app's choice, and is left as it is.
+- **`vitest.config.ts`:** `stackVitestConfig(…, { fragments })`, with `fragments` from `./src/stack/env.ts`. `authTestEnv` and the `setupFiles` entry for 0.10's isolate module go, because each package's test values (auth's secret, the database's closed-port `DATABASE_URL`) arrive through `fragments`.
+- **`stack.files.json`:** the files the packages own at these paths are recorded when they carry the stack's `Owned by` mark, so `stack sync` writes them from then on: `src/app/api/health/route.ts`, `next.config.ts` and `.claude/rules/stack-ui.md` (`@wwchen/stack`), `.claude/rules/stack-database.md` (`@wwchen/stack-db`), and `src/proxy.ts`, `src/app/api/auth/[...all]/route.ts` and `src/app/(auth)/actions.ts` (`@wwchen/stack-auth`).
+
+It then formats the files it rewrote with the app's Biome, writes them and installs, so Copier's next tasks, `stack db:upgrade` and `stack sync`, find the packages.
+
+### The lines it leaves to change by hand
+
+Each line reads `<file>:<line>: <what to change by hand>`, listed in the PR's description (on the workflow run's page instead for an app that takes 0.11 straight from 0.9, as [0.10's lines](#the-lines-it-leaves-to-change-by-hand) say). Among them:
+
+- **`<path>:1: stack sync writes this file: move your code out of it or delete it, then run stack sync`:** the app has a file at a path a package owns, and it is not marked as the stack's. `stack sync` writes nothing until it is gone, so move the app's own code out of it first.
+- `stack.config.ts: the app lists @wwchen/stack-auth, and …; write a stack.config.ts whose default export is defineStack({ settings: [authSettings({ auth: … })] })`, when the auth object is not at `src/lib/auth.ts`: without it every `stack` command refuses to run.
+- a `stack.config.ts` in a shape it does not rewrite (options besides `packages`, a package given options, a name used outside the list, the app's own code in a file that needs none): make its default export the settings and delete the file when none is needed;
+- a `defineEnv` whose `fragments` it cannot read, and a `vitest.config.ts` that does not call `stackVitestConfig` or whose options it cannot lay out: pass the generated `fragments` by hand (`stackVitestConfig` refuses a call without them), or the app's tests get no package's test values and could reach a real database;
+- a `"@wwchen/stack/testing/isolate"` in `setupFiles` or elsewhere, a use of `authTestEnv` that is not an `env` entry, and a path under `@wwchen/stack/db` that no package exports: remove it, or import the name from `@wwchen/stack-db` or one of its subpaths (`/env`, `/branches`, `/testing`);
+- a string that names a moved path outside an import (change it to the `@wwchen/stack-db` path), and a string `"sync-blocks"` (`stack` runs it as `sync`, so renaming it to `"sync"` is optional);
+- `the health route runs its checks from @/stack/health and never imports @/lib/db, so this mock does not reach it: …`, for a test that mocks `@/lib/db` where it loads `@/app/api/health/route`, as the template's routes test of an app made before 0.11 does (`copier update` never rewrites `tests/`): a test that keeps the route off the database this way passes whatever the route does, so mock `@/stack/health`'s `healthChecks` instead, as the template's `tests/integration/routes.test.ts` does; a test that points the route at a test database this way sets `DATABASE_URL` instead, which the database check opens its own connection to;
+- `reword this comment: …`, `Biome could not format …; run pnpm lint:fix`, as in 0.10.
+
+### The app's own files the packages read
+
+The files a package owns import modules that are the app's own code, and the database's commands read more of it. `stack sync` never writes them; each package's README shows them, and `stack check` names each one that is missing (`<package>: <file>: missing: …`), so an upgrade PR whose app lacks one fails its CI until the file is written:
+
+- `@wwchen/stack`: `src/lib/env.ts`, which exports `env` (`defineEnv` over the generated `fragments`), for the health route, which imports it as `@/lib/env`; and `next.config.app.ts`, whose default export is the app's own Next config, for `next.config.ts`.
+- `@wwchen/stack-auth`: `src/lib/auth.ts`, which exports `auth`, the app's `createAuth` object, for its route and sign-in actions, which import it as `@/lib/auth`.
+- `@wwchen/stack-db`: `drizzle.config.ts`, `src/db/schema.ts`, `src/lib/db.ts` and `db/seed.ts`, which its commands read.
+
+The template writes every one for a new app. An app that keeps one elsewhere (its env in `src/env.ts`, say) writes a file at the stack's path that re-exports it (`export { env } from "../env.ts";`).
+
+### Order
+
+Run the upgrade before `stack sync`, as `copier update` does: `stack sync` writes the blocks, files and generated modules of the packages `package.json` lists, which the upgrade has just completed. `stack check` is what app CI runs (`stack sync --check` and each package's checks, among them each package's check of the app's own files it reads and the database's `db:check`); run it on the branch before merging.
+
+An app without a database has no `@wwchen/stack-db` to add, and the upgrade adds none to it: `drizzle/`, `src/lib/db.ts` and the Neon commands are not part of it. To add the database to an app later, see `packages/db/README.md`.

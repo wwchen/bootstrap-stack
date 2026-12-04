@@ -10,9 +10,13 @@ cd my-app
 cp .env.example .env     # fill in names listed there; never commit .env
 ```
 
-Copier's tasks run `git init` on `main` (unless the folder is already in a repository), install dependencies and write the stack blocks. `AGENTS.md` ships with Next's own agent rules block, so the first `next dev` leaves it as committed; commit everything, then create the GitHub repository and push.
+Copier asks which packages the app starts with: `database` (Postgres on Neon, `@wwchen/stack-db`), `sign_in` (asked only with a database), `mail` (asked only without sign-in, which brings it), then `google_sign_in` (only with sign-in) and `cron_route`. The defaults keep all of them on. The app's `package.json` lists the packages it has: add or drop one there, then run `pnpm exec stack sync`. Dropping one also means setting its answer to false in `.copier-answers.yml` (`database` for `@wwchen/stack-db`, `sign_in` for `@wwchen/stack-auth`, `mail` for `@wwchen/stack-notify`), or the next `copier update` writes its scaffold-once files again; and `stack.config.ts`, which gives sign-in its settings, goes when `@wwchen/stack-auth` goes, because `stack` refuses settings for a package `package.json` does not list. An app without a database skips §2 and the database variables in §3.
+
+Copier's tasks run `git init` on `main` (unless the folder is already in a repository), install dependencies, and run `stack sync`, which writes the stack's blocks, the files its packages own (recorded in `stack.files.json`) and the generated modules in `src/stack/`. `AGENTS.md` ships with Next's own agent rules block, so the first `next dev` leaves it as committed; commit everything, then create the GitHub repository and push.
 
 ## 2. Neon: project, `seed` branch, shared `preview` branch
+
+For an app with a database (`@wwchen/stack-db` in `package.json`). An app without one has no Neon project, no `seed` and no migrations to run, and `stack vercel-build` runs no migrate step.
 
 1. Create a Neon project for the app. Production lives on its default branch, whatever it is named (Neon calls a new project's `main`): every `stack` command that means production (the parent of `seed`, the host `with-neon` and `dev-setup` refuse) finds it by Neon's default flag, never by name.
 2. Set `NEON_PROJECT_ID` in your shell, and `PRODUCTION_DATABASE_HOST` (production's direct host, without `-pooler`) so local tooling and `stack vercel-build` can refuse it.
@@ -55,7 +59,7 @@ pnpm exec stack user:create you@example.com --admin --preview
 
 Create the project with `vercel link` in the app's folder. It connects the GitHub repository only if Vercel's GitHub app can see it: a new private repository is often outside the repositories the app was granted, and `vercel link` then says "Failed to connect". Grant the app access to the repository (GitHub, Settings, Applications, Vercel, Repository access) and run `vercel git connect`. Until then `vercel deploy` (a preview) and `vercel deploy --prod` deploy from your machine.
 
-Production variables are the names in `.env.example`: `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `PRODUCTION_DATABASE_HOST`, `BETTER_AUTH_SECRET`, `RESEND_API_KEY`, `EMAIL_FROM`, `CRON_SECRET`, `HEALTH_TOKEN`, plus `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` when the app offers Google sign-in. Leave `APP_URL` unset on Vercel: production derives it from the project's production domain (`VERCEL_PROJECT_PRODUCTION_URL`, a custom domain once one is added), so the first deploy boots before anyone knows the domain. Set it only to send sign-in links to another address. `vercel.json` is the app's: keep its `"framework": "nextjs"` (it overrides the Vercel project's framework preset, which an existing project moved onto the stack may still have set to "Other"), its `installCommand` and `buildCommand` (`pnpm exec stack vercel-build`), and add a cron per scheduled job. An app made before this line was in the template adds it by hand: `copier update` never rewrites `vercel.json`.
+Production variables are the names in `.env.example` (the blocks of the packages the app has): `DATABASE_URL`, `DATABASE_URL_UNPOOLED` and `PRODUCTION_DATABASE_HOST` (with a database), `BETTER_AUTH_SECRET` (with sign-in), `RESEND_API_KEY` and `EMAIL_FROM` (with mail), `CRON_SECRET`, `HEALTH_TOKEN`, plus `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` when the app offers Google sign-in. Leave `APP_URL` unset on Vercel: production derives it from the project's production domain (`VERCEL_PROJECT_PRODUCTION_URL`, a custom domain once one is added), so the first deploy boots before anyone knows the domain. Set it only to send sign-in links to another address. `vercel.json` is the app's: keep its `"framework": "nextjs"` (it overrides the Vercel project's framework preset, which an existing project moved onto the stack may still have set to "Other"), its `installCommand` and `buildCommand` (`pnpm exec stack vercel-build`), and add a cron per scheduled job. An app made before this line was in the template adds it by hand: `copier update` never rewrites `vercel.json`.
 
 **`PRODUCTION_DATABASE_HOST` goes in all environments** (Production, Preview and Development): production's direct host, without `-pooler`. It is not a secret. It is what lets `stack vercel-build` refuse a preview whose database is production, and a preview build with it unset is refused.
 
@@ -71,7 +75,7 @@ Production variables are the names in `.env.example`: `DATABASE_URL`, `DATABASE_
 
 ### Checking the setup: `stack doctor`
 
-`pnpm exec stack doctor`, in the linked app, audits the Vercel project and changes nothing. It is `@wwchen/stack-infra`'s command (`infra()` in `stack.config.ts`), and each package the app composes adds its own checks to it. It reads each variable's metadata (name, type, environments, git branch, the integration's `configurationId` and comment), never a value, prints its findings errors first, and exits 1 when there is an error.
+`pnpm exec stack doctor`, in the linked app, audits the Vercel project and changes nothing. It is `@wwchen/stack-infra`'s command (listed in `package.json`), and each package the app composes adds its own checks to it. It reads each variable's metadata (name, type, environments, git branch, the integration's `configurationId` and comment), never a value, prints its findings errors first, and exits 1 when there is an error.
 
 | Severity | Finding |
 |---|---|
@@ -122,16 +126,18 @@ Set it up once, in the Vercel dashboard:
 
 ## 4. Moving an existing app onto the stack
 
-An app that already runs in production keeps its Vercel project and its Neon project, and moves over in this order:
+An app that already runs in production keeps its Vercel project and its Neon project (when it has a database), and moves over in this order:
 
-1. **Expect the old `.env` to point at production.** The stack's local tooling refuses it ("Refusing to use the production database"): that is the guard working. Never weaken it or set `ALLOW_REMOTE_DATABASE` to get past it; move local work onto a dev branch (§2) and take `DATABASE_URL` out of `.env`. A production command is a deliberate `ENV_FILE`.
-2. **The framework preset.** A project created for a non-Next app has the preset "Other", and Vercel then does not serve the app as Next.js. Set `"framework": "nextjs"` in `vercel.json` (it overrides the preset) or change the preset in Project Settings.
-3. **`DATABASE_URL_UNPOOLED`** for Production: production's direct (non `-pooler`) URL, so the build migrates through the direct endpoint.
-4. **`seed` and `preview` before the first preview build.** Run `stack neon seed`, then `stack neon reset-preview --set-vercel`, before pushing the branch that moves the app; a preview build with no Preview `DATABASE_URL` fails. Set `PRODUCTION_DATABASE_HOST` in all three environments (§3) and give Preview its own secrets. If the Neon Vercel integration was connected, turn off its preview branches and remove the variables it created.
-5. **Run `stack doctor`** and fix every error before merging.
-6. **Keep the old tables** until the move is checked in production: migrations are expand-then-contract, so the stack's tables are added beside the old ones and the old ones are dropped in a later migration. Or skip moving data and have people set up again: connections are re-made by each person.
-7. **The first admin** is added with `user:create` and `ENV_FILE`, as in "First admin (production)" above; `stack user:role` promotes anyone else.
-8. **Never change `TOKEN_ENCRYPTION_KEY` if tokens move.** A new key cannot decrypt the stored tokens, and every connection breaks. Keep the old value in Production (Preview still gets its own).
+1. **List the packages, then `stack sync`.** The app's `package.json` is the only list of the stack packages it uses: `@wwchen/stack`, `@wwchen/stack-infra`, and `@wwchen/stack-db`, `@wwchen/stack-auth` and `@wwchen/stack-notify` for what the app has. Install them, then run `pnpm exec stack sync`, which writes each package's blocks, the files it owns and `src/stack/{env,health,next}.ts`, and `pnpm exec stack check`, which app CI runs. `stack sync` refuses a file the app already has at a path a package owns and says which: move your code out of it or delete it, then run it again. The app's `src/lib/env.ts` passes the generated `fragments` to `defineEnv`, and its `vitest.config.ts` passes them to `stackVitestConfig`, so each package's variables and test values arrive with the package (the template's `src/lib/env.ts` and `vitest.config.ts` are the reference).
+2. **The app's own files the packages read.** The files a package owns import modules that are the app's own code, and some packages' commands read more; `stack sync` never writes them, `stack check` names each one that is missing, and each package's README shows them. `@wwchen/stack`'s health route and `next.config.ts` import `src/lib/env.ts`, which exports `env` (`defineEnv` over the generated `fragments`: the route reads `env.HEALTH_TOKEN` and hands `env` to each package's health check), and `next.config.app.ts`, whose default export is the app's own Next config. If the app has sign-in, `@wwchen/stack-auth`'s route and sign-in actions import `src/lib/auth.ts`, which exports `auth` (its `createAuth` object), and `stack.config.ts` gives the package its settings. If the app has a database, `@wwchen/stack-db`'s commands read `drizzle.config.ts`, `src/db/schema.ts`, `src/lib/db.ts` and `db/seed.ts`.
+3. **If the app has a database, expect the old `.env` to point at production.** The stack's local tooling refuses it ("Refusing to use the production database"): that is the guard working. Never weaken it or set `ALLOW_REMOTE_DATABASE` to get past it; move local work onto a dev branch (§2) and take `DATABASE_URL` out of `.env`. A production command is a deliberate `ENV_FILE`.
+4. **The framework preset.** A project created for a non-Next app has the preset "Other", and Vercel then does not serve the app as Next.js. Set `"framework": "nextjs"` in `vercel.json` (it overrides the preset) or change the preset in Project Settings.
+5. **If the app has a database, `DATABASE_URL_UNPOOLED`** for Production: production's direct (non `-pooler`) URL, so the build migrates through the direct endpoint.
+6. **Preview's own secrets, and if the app has a database, `seed` and `preview` before the first preview build.** Give Preview its own secrets (§3). With a database, run `stack neon seed`, then `stack neon reset-preview --set-vercel`, before pushing the branch that moves the app; a preview build with no Preview `DATABASE_URL` fails. Set `PRODUCTION_DATABASE_HOST` in all three environments (§3). If the Neon Vercel integration was connected, turn off its preview branches and remove the variables it created.
+7. **Run `stack doctor`** and fix every error before merging.
+8. **If the app has a database, keep the old tables** until the move is checked in production: migrations are expand-then-contract, so the stack's tables are added beside the old ones and the old ones are dropped in a later migration. Or skip moving data and have people set up again: connections are re-made by each person.
+9. **If the app has sign-in, the first admin** is added with `user:create` and `ENV_FILE`, as in "First admin (production)" above; `stack user:role` promotes anyone else.
+10. **Never change `TOKEN_ENCRYPTION_KEY` if tokens move.** A new key cannot decrypt the stored tokens, and every connection breaks. Keep the old value in Production (Preview still gets its own).
 
 ## 5. Email: a verified Resend domain
 
@@ -147,7 +153,7 @@ Apps on one Vercel Hobby account draw on the same allowances (daily cron schedul
 
 ## 8. Releases
 
-One version covers the packages (`@wwchen/stack`, `@wwchen/stack-auth`, `@wwchen/stack-notify`, `@wwchen/stack-infra`, `@wwchen/stack-upgrade`), the template and the shared workflow: release-please opens a release PR on `main`, merging it tags `vX.Y.Z`, and `release.yml` builds and tests every package, then publishes `@wwchen/stack-notify`, `@wwchen/stack`, `@wwchen/stack-auth`, `@wwchen/stack-infra` and `@wwchen/stack-upgrade`, in that order (dependencies first: auth depends on notify and peers on the stack, infra peers on the stack, and the upgrade depends on no package of the suite), through npm trusted publishing (OIDC, no stored token). Each is packed with `pnpm pack`, which turns `workspace:*` into the exact version, and the tarball goes out with `npm publish <tarball> --provenance --access public`. `copier.yml`'s `stack_version` default is bumped in the same PR, so the template, `@v{{stack_version}}` workflow pin and `copier update`'s `v${version}` ref all agree. Apps pick a release up through their `copier-update` workflow, one PR per release (`docs/upgrading.md`).
+One version covers the packages (`@wwchen/stack`, `@wwchen/stack-db`, `@wwchen/stack-auth`, `@wwchen/stack-notify`, `@wwchen/stack-infra`, `@wwchen/stack-upgrade`), the template and the shared workflow: release-please opens a release PR on `main`, merging it tags `vX.Y.Z`, and `release.yml` builds and tests every package, then publishes `@wwchen/stack-notify`, `@wwchen/stack`, `@wwchen/stack-db`, `@wwchen/stack-auth`, `@wwchen/stack-infra` and `@wwchen/stack-upgrade`, in that order (dependencies first: db and infra peer on the stack, auth depends on notify and peers on the stack and db, and the upgrade depends on no package of the suite), through npm trusted publishing (OIDC, no stored token). Each is packed with `pnpm pack`, which turns `workspace:*` into the exact version, and the tarball goes out with `npm publish <tarball> --provenance --access public`. `copier.yml`'s `stack_version` default is bumped in the same PR, so the template, `@v{{stack_version}}` workflow pin and `copier update`'s `v${version}` ref all agree. Apps pick a release up through their `copier-update` workflow, one PR per release (`docs/upgrading.md`).
 
 - **PR titles are conventional commits** (`fix(auth): …`, `feat(template): …`), checked by `pr-title.yml`: a squash merge commits the title to `main`, and release-please reads only conventional commits.
 - **Release runs go one at a time**, and `publish` checks out the release's tag and refuses it when any package's version is not the tag's.
@@ -175,20 +181,22 @@ Trusted publishing can only be configured on a package that already exists, so t
 
 ### A new package in the release (one-time, by the owner)
 
-npm configures a trusted publisher only on a package that exists, so a name the release has never published needs a hand-published placeholder first. Without it the first CI publish of that name fails, and the packages after it in the order are not published either. Every package in the release needs this once, before the first release that carries it. `@wwchen/stack-auth` and `@wwchen/stack-notify` have theirs. `@wwchen/stack-infra` and `@wwchen/stack-upgrade` need theirs before the release that first carries them is tagged; without them that release's publish puts out notify, the stack and auth, then stops at infra. A package added to the release later needs one too.
+npm configures a trusted publisher only on a package that exists, so a name the release has never published needs a hand-published placeholder first. Without it the first CI publish of that name fails, and the packages after it in the order are not published either. Each name in the release needs one, once, before the first release that carries it is tagged; a name npm already has needs nothing.
 
 Do it right before merging that release's release-please PR: the trusted publisher must be used by a publish within two days of being added, or it has to be added again.
 
-1. Publish a `0.0.0` placeholder of each new name by hand, from an empty folder outside the repository (the loop names infra and the upgrade):
+1. Publish a `0.0.0` placeholder of each name in the release that npm does not have yet, by hand, from an empty folder outside the repository. The loop names every package of the release (add any the release gains), skips each one npm already has, and stops at any npm error other than "not found":
    ```sh
    npm login
-   for name in stack-infra stack-upgrade; do
+   for name in stack stack-db stack-auth stack-notify stack-infra stack-upgrade; do
+     err=$(npm view "@wwchen/$name" version 2>&1 >/dev/null) && continue
+     case "$err" in *E404*) ;; *) printf '%s: %s\n' "$name" "$err"; break ;; esac
      mkdir "$name" && printf '{ "name": "@wwchen/%s", "version": "0.0.0" }\n' "$name" > "$name/package.json"
      (cd "$name" && npm publish --access public)
    done
    ```
    Only the placeholder goes out by hand: every real version is published by CI, with provenance.
-2. On npmjs.com, open each new package, Settings, Trusted publisher, and add the same GitHub Actions publisher as the stack's: owner `wwchen`, repository `bootstrap-stack`, workflow `release.yml`.
+2. On npmjs.com, open each package the loop published, Settings, Trusted publisher, and add the same GitHub Actions publisher as the stack's: owner `wwchen`, repository `bootstrap-stack`, workflow `release.yml`.
 3. Merge the release PR. If its `publish` failed at a new package anyway (a step was missed, or the publisher expired), finish the steps (the placeholder is already there; add the publisher again if it expired), then run the `release` workflow by hand with the tag: it skips what npm already has.
 
 ### Versions before 1.0

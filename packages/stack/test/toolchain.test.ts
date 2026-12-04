@@ -1,4 +1,5 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -7,17 +8,32 @@ const read = (path: string) => readFileSync(fileURLToPath(new URL(path, repoRoot
 
 const rootPkg = JSON.parse(read("package.json"));
 const stackPkg = JSON.parse(read("packages/stack/package.json"));
-/** The template's package.json, its two answers filled in. */
+/** The template's package.json with every package chosen: its two answers filled in, and the tags around each package's lines dropped. */
 const templatePkg = JSON.parse(
   read("template/package.json.jinja")
     .replaceAll("{{ app_slug }}", "app")
-    .replaceAll("{{ stack_version }}", "0.0.0"),
+    .replaceAll("{{ stack_version }}", "0.0.0")
+    .replace(/\{%-? (?:if [a-z_]+|endif) %\}\n?/g, ""),
 );
-/** The suite's other packages, each a directory under `packages/` (`@wwchen/stack-auth`, …). The stack depends on none of them. */
-const suitePackages = readdirSync(fileURLToPath(new URL("packages/", repoRoot)))
-  .map((dir) => JSON.parse(read(`packages/${dir}/package.json`)).name as string)
+type PackageJson = {
+  name: string;
+  dependencies?: Record<string, string>;
+  peerDependencies?: Record<string, string>;
+};
+/** Every package of the suite, one directory under `packages/` each, by directory. */
+const packageJsons: [dir: string, pkg: PackageJson][] = readdirSync(
+  fileURLToPath(new URL("packages/", repoRoot)),
+).map((dir) => [dir, JSON.parse(read(`packages/${dir}/package.json`)) as PackageJson]);
+/** The suite's other packages (`@wwchen/stack-auth`, …). The stack depends on none of them. */
+const suitePackages = packageJsons
+  .map(([, pkg]) => pkg.name)
   .filter((name) => name.startsWith("@wwchen/stack-"))
   .sort();
+/** Each version the suite's packages pin, by name: their dependencies and peers, but the suite's own packages, which are linked by `workspace:*` and published at the suite's version. */
+const pinsOf = (pkg: PackageJson): [name: string, version: string][] =>
+  Object.entries({ ...pkg.dependencies, ...pkg.peerDependencies }).filter(
+    ([name]) => !name.startsWith("@wwchen/"),
+  );
 /** The upgrade, which an app runs with `pnpm dlx` and never installs. */
 const UPGRADE = "@wwchen/stack-upgrade";
 /** The suite's packages an app depends on: every one but the upgrade. */
@@ -27,11 +43,12 @@ const appPackages = suitePackages.filter((name) => name !== UPGRADE);
 const sourceRoots: [prefix: string, dir: string][] = [
   ["", "packages/stack/src/"],
   ["@auth/", "packages/auth/src/"],
+  ["@db/", "packages/db/src/"],
   ["@infra/", "packages/infra/src/"],
   ["@upgrade/", "packages/upgrade/src/"],
 ];
 
-/** Every package source file as [path under src/, code with comments removed]; the other packages' paths start with their prefix (`@auth/`, `@infra/`, `@upgrade/`). */
+/** Every package source file as [path under src/, code with comments removed]; the other packages' paths start with their prefix (`@auth/`, `@db/`, `@infra/`, `@upgrade/`). */
 function sourceFiles(): [string, string][] {
   return sourceRoots.flatMap(([prefix, dir]) => {
     const src = fileURLToPath(new URL(dir, repoRoot));
@@ -53,16 +70,13 @@ describe("toolchain", () => {
     expect(stackPkg.engines.node).toBe("24.x");
   });
 
-  it("the stack names its dependencies and peers at exact versions", () => {
-    expect(Object.keys(stackPkg.dependencies).sort()).toEqual(["@vercel/functions", "pg", "zod"]);
+  it("the stack depends on zod alone, with these peers", () => {
+    expect(Object.keys(stackPkg.dependencies).sort()).toEqual(["zod"]);
     expect(Object.keys(stackPkg.peerDependencies).sort()).toEqual([
-      "@electric-sql/pglite",
-      "@electric-sql/pglite-socket",
       "@lew-ds/lds",
       "@lew-ds/lds-react",
       "@lew-ds/open-icons",
       "@storybook/nextjs-vite",
-      "drizzle-kit",
       "drizzle-orm",
       "next",
       "react",
@@ -70,27 +84,37 @@ describe("toolchain", () => {
       "storybook",
       "typescript",
     ]);
-    for (const [name, version] of Object.entries({
-      ...stackPkg.dependencies,
-      ...stackPkg.peerDependencies,
-    })) {
-      // Workspace packages are linked by `workspace:*` and published at the stack's version.
-      if (name.startsWith("@wwchen/")) expect(version, name).toBe("workspace:*");
-      // TypeScript's patch releases carry no breaking change, so the repository and the template take them with `~`.
-      else if (name === "typescript") expect(version, name).toMatch(/^~\d+\.\d+\.\d+$/);
-      else expect(version, name).toMatch(/^\d+\.\d+\.\d+$/);
+  });
+
+  // The connected accounts' table and queries are the core's only use of drizzle-orm, so an app without them installs none of it.
+  it("drizzle-orm is an optional peer of the stack, for connected accounts", () => {
+    expect(stackPkg.peerDependenciesMeta["drizzle-orm"]).toEqual({ optional: true });
+  });
+
+  it("every package names its dependencies and peers at exact versions, and no two pin one name apart", () => {
+    const seen = new Map<string, string>();
+    for (const [dir, pkg] of packageJsons) {
+      for (const [name, version] of Object.entries({
+        ...pkg.dependencies,
+        ...pkg.peerDependencies,
+      })) {
+        // Workspace packages are linked by `workspace:*` and published at the stack's version.
+        if (name.startsWith("@wwchen/")) expect(version, `${dir}: ${name}`).toBe("workspace:*");
+        // TypeScript's patch releases carry no breaking change, so the repository and the template take them with `~`.
+        else if (name === "typescript") expect(version, name).toMatch(/^~\d+\.\d+\.\d+$/);
+        else expect(version, `${dir}: ${name}`).toMatch(/^\d+\.\d+\.\d+$/);
+      }
+      for (const [name, version] of pinsOf(pkg)) {
+        expect(seen.get(name) ?? version, `${dir}: ${name}`).toBe(version);
+        seen.set(name, version);
+      }
     }
   });
 
-  // The stack's package.json is the one place these versions are edited; `pnpm sync-pins` writes them into the template.
-  it("the template pins every package it shares with the stack at the stack's version", () => {
+  // Each package's package.json is the one place its versions are edited; `pnpm sync-pins` writes them into the template.
+  it("the template pins every package it shares with the suite's packages at their version", () => {
     const pins: Record<string, string> = Object.fromEntries(
-      (
-        Object.entries({ ...stackPkg.dependencies, ...stackPkg.peerDependencies }) as [
-          string,
-          string,
-        ][]
-      ).filter(([name]) => !name.startsWith("@wwchen/")),
+      packageJsons.flatMap(([, pkg]) => pinsOf(pkg)),
     );
     const installed: Record<string, string> = {
       ...templatePkg.dependencies,
@@ -110,29 +134,36 @@ describe("toolchain", () => {
     expect(templatePkg.scripts["storybook:build"]).toBe("storybook build");
   });
 
-  // `stack db:check` and `stack db:upgrade` diff the schema through `drizzle-kit/api`; nothing else in the stack loads it.
-  it("drizzle-kit is an optional peer the template installs", () => {
-    expect(stackPkg.peerDependenciesMeta["drizzle-kit"]).toEqual({ optional: true });
-    expect(templatePkg.devDependencies["drizzle-kit"]).toBe(
-      stackPkg.peerDependencies["drizzle-kit"],
-    );
+  // `stack db:check` and `stack db:upgrade` diff the schema through `drizzle-kit/api`, and `stack vercel-build` migrates with it: the database's peer, which the template installs.
+  it("drizzle-kit is a peer of @wwchen/stack-db the template installs", () => {
+    const db = JSON.parse(read("packages/db/package.json"));
+    expect(db.peerDependencies["drizzle-kit"]).toBeDefined();
+    expect(db.peerDependenciesMeta?.["drizzle-kit"]).toBeUndefined();
+    expect(templatePkg.devDependencies["drizzle-kit"]).toBe(db.peerDependencies["drizzle-kit"]);
   });
 
-  // An app's Renovate leaves the stack's packages and its peers to the copier-update PR, so the list names exactly those.
-  it("the template's Renovate leaves exactly the stack's packages and its peers to copier-update", () => {
+  // An app's Renovate leaves the stack's packages and their peers to the copier-update PR: the packages by one pattern, so the template names no suite, and the peers by name.
+  it("the template's Renovate leaves the stack's packages, by pattern, and their peers, by name, to copier-update", () => {
     const renovate = JSON.parse(read("template/renovate.json"));
     const rule = renovate.packageRules.find((r: { description: string }) =>
       r.description.includes("copier-update"),
     );
+    const peers = packageJsons
+      .filter(([, pkg]) => pkg.name === "@wwchen/stack" || appPackages.includes(pkg.name))
+      .flatMap(([, pkg]) => Object.keys(pkg.peerDependencies ?? {}))
+      .filter((name) => !name.startsWith("@wwchen/"));
     expect([...rule.matchPackageNames].sort()).toEqual(
-      ["@wwchen/stack", ...appPackages, ...Object.keys(stackPkg.peerDependencies)].sort(),
+      [...new Set(["/^@wwchen\\/stack/", ...peers])].sort(),
     );
+    const pattern = /^@wwchen\/stack/;
+    for (const name of ["@wwchen/stack", ...suitePackages]) expect(name).toMatch(pattern);
   });
 
-  // The app imports auth, infra and notify itself, so it depends on them at the stack's version; the app's release-age hold, where it sets one, would stop the copier-update PR installing a release on the day it ships. The upgrade, which Copier's task runs with `pnpm dlx` (out of that hold's reach), is listed with them so the list names the whole suite, for an app that also installs it.
-  it("the template depends on the suite's packages at the stack's version, exempt from pnpm's release-age hold with the upgrade", () => {
+  // The app lists the suite's packages it uses, at the stack's version; the app's release-age hold, where it sets one, would stop the copier-update PR installing a release on the day it ships, so the packages and LDS are exempt by pattern, the upgrade (which Copier's task runs with `pnpm dlx`) among them.
+  it("the template depends on the suite's packages at the stack's version, and exempts the suite and LDS from pnpm's release-age hold by pattern", () => {
     expect(appPackages).toEqual([
       "@wwchen/stack-auth",
+      "@wwchen/stack-db",
       "@wwchen/stack-infra",
       "@wwchen/stack-notify",
     ]);
@@ -145,9 +176,83 @@ describe("toolchain", () => {
     const workspace = read(
       `template/${encodeURIComponent("{% if stack_version != 'workspace:*' %}pnpm-workspace.yaml{% endif %}")}`,
     ).split("minimumReleaseAgeExclude:")[1];
+    expect(workspace).toContain('  - "@wwchen/*"\n');
+    expect(workspace).toContain('  - "@lew-ds/*"\n');
     for (const name of ["@wwchen/stack", ...suitePackages]) {
-      expect(workspace).toContain(`  - "${name}"\n`);
+      expect(workspace, name).not.toContain(`  - "${name}"\n`);
     }
+  });
+
+  // A file a package owns is written by `stack sync` and recorded in stack.files.json, so the template ships none: Copier renders the app, its tasks run `stack sync`, and sync refuses a file at an owned path that it has no record of.
+  describe("the files the suite's packages own", () => {
+    /** Every file under each package's `files/`, by package directory: the path in an app, and its text. */
+    const owned = packageJsons.flatMap(([dir]) => {
+      const root = fileURLToPath(new URL(`packages/${dir}/files/`, repoRoot));
+      try {
+        return readdirSync(root, { recursive: true, withFileTypes: true })
+          .filter((entry) => entry.isFile())
+          .map((entry): [string, string, string] => {
+            const path = `${entry.parentPath}/${entry.name}`;
+            return [dir, relative(root, path), readFileSync(path, "utf8")];
+          });
+      } catch {
+        return [];
+      }
+    });
+
+    it("are these, per package", () => {
+      const by = (dir: string) =>
+        owned
+          .filter(([d]) => d === dir)
+          .map(([, path]) => path)
+          .sort();
+      expect(by("stack")).toEqual([
+        ".claude/rules/stack-ui.md",
+        "next.config.ts",
+        "src/app/api/health/route.ts",
+      ]);
+      expect(by("db")).toEqual([".claude/rules/stack-database.md"]);
+      expect(by("auth")).toEqual([
+        "src/app/(auth)/actions.ts",
+        "src/app/api/auth/[...all]/route.ts",
+        "src/proxy.ts",
+      ]);
+    });
+
+    it("are not in the template, and each package ships its files/", () => {
+      for (const [dir, path] of owned) {
+        for (const name of [path, `${path}.jinja`]) {
+          expect(existsSync(fileURLToPath(new URL(`template/${name}`, repoRoot))), name).toBe(
+            false,
+          );
+        }
+        const pkg = packageJsons.find(([d]) => d === dir)?.[1] as PackageJson & { files: string[] };
+        expect(pkg.files, dir).toContain("files");
+      }
+    });
+
+    it("say first which package owns them and that `stack sync` writes them", () => {
+      for (const [dir, path, text] of owned) {
+        const name = packageJsons.find(([d]) => d === dir)?.[1].name;
+        const line = `Owned by ${name}: \`stack sync\` writes this file.`;
+        const head = text.split("\n").find((l) => /^(\/\/|<!--)/.test(l));
+        expect(head, path).toContain(line);
+      }
+    });
+  });
+
+  // The template's env gives `defineEnv` the generated fragments (every composed package's variables), so adding a package adds its variables with no edit here; the database's own opt-ins are in its fragment.
+  it("the template's env takes its fragments from the generated module and declares none of the database's variables", () => {
+    const env = read("template/src/lib/env.ts");
+    expect(env).toContain('import { fragments } from "../stack/env.ts";');
+    expect(env).toMatch(/defineEnv\(\{\s*fragments,/);
+    expect(env).not.toMatch(/ALLOW_REMOTE_DATABASE|ENV_FILE|coreEnv|dbEnv|authEnv|notifyEnv/);
+  });
+
+  it("the template's vitest config takes its test values from the generated fragments", () => {
+    const config = read("template/vitest.config.ts");
+    expect(config).toContain('import { fragments } from "./src/stack/env.ts";');
+    expect(config).toContain("{ fragments }");
   });
 
   // Storybook's Vite runs Tailwind as a Vite plugin (`.storybook/main.ts`), at the version of `tailwindcss` the template installs.
@@ -222,10 +327,15 @@ describe("toolchain", () => {
     );
   });
 
-  // Standing rules from the spec: the package reads the environment only in src/env/ (and the CLI entry, which passes it in), and ships no server-action module.
+  // Standing rules from the spec: the package reads the environment only in src/env/ (and the CLI entry, which passes it in; the database's test helpers read theirs in one module of their own), and ships no server-action module.
   it("package source touches process.env only in src/env/ and the CLI entries", () => {
     for (const [file, code] of sourceFiles()) {
-      if (file.startsWith("env/") || file === "cli/index.ts" || file === "@upgrade/index.ts")
+      if (
+        file.startsWith("env/") ||
+        file === "cli/index.ts" ||
+        file === "@db/testing/env.ts" ||
+        file === "@upgrade/index.ts"
+      )
         continue;
       expect(code, file).not.toMatch(/\bprocess\.env\b/);
     }
@@ -264,15 +374,23 @@ describe("toolchain", () => {
     expect(skipped).toMatch(/^ {2}- pnpm-lock\.yaml$/m);
   });
 
+  // The same for what `stack sync` (a task) writes from the packages: the old render's record and generated modules follow its answers, the app's follow its package.json, and their difference patched in would leave conflict markers where the workflow's own `stack sync` runs next.
+  it("copier.yml never patches the app's file record or generated modules on update", () => {
+    const skipped = read("copier.yml").split("_skip_if_exists:")[1]?.split("\n_tasks:")[0] ?? "";
+    expect(skipped).toMatch(/^ {2}- stack\.files\.json$/m);
+    expect(skipped).toMatch(/^ {2}- src\/stack\/\*\*$/m);
+  });
+
   it("copier.yml refuses app names that would break the source they render into", () => {
     const validator = read("copier.yml").split("\napp_name:")[1]?.split("\napp_slug:")[0] ?? "";
     expect(validator).toContain("regex_search('[\"\\\\\\\\{}<>]')");
     const templates = readdirSync(fileURLToPath(new URL("template/", repoRoot)), {
       recursive: true,
       encoding: "utf8",
-    }).filter((f) => /\.tsx?\.jinja$/.test(f));
+    }).filter((f) => /\.tsx?(\{% endif %\})?\.jinja$/.test(f));
     for (const file of templates) {
-      const text = read(`template/${file}`);
+      // Copier's conditional names hold `%`, which a URL path must escape.
+      const text = read(`template/${encodeURI(file)}`);
       expect(text, file).not.toMatch(/["'`]\{\{\s*app_name/);
     }
     expect(read("template/src/app/layout.tsx.jinja")).toContain("title: {{ app_name | tojson }},");

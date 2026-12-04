@@ -35,8 +35,8 @@ function runShell(script: string, env: Record<string, string>, cwd?: string) {
   });
 }
 
-/** The packages release.yml publishes, dependencies first: auth depends on notify and peers on the stack, infra peers on the stack, and notify and the upgrade depend on no package of the suite. */
-const releasedInOrder = ["notify", "stack", "auth", "infra", "upgrade"];
+/** The packages release.yml publishes, dependencies first: db and infra peer on the stack, auth peers on the stack, db and notify, and notify and the upgrade depend on no package of the suite. */
+const releasedInOrder = ["notify", "stack", "db", "auth", "infra", "upgrade"];
 /** A released package's npm name. */
 const npmName = (name: string) => (name === "stack" ? "@wwchen/stack" : `@wwchen/stack-${name}`);
 
@@ -74,15 +74,16 @@ describe("workflows", () => {
     expect(job).toMatch(/needs:\s*\[\s*gate,\s*integration\s*\]/);
     expect(text).toMatch(/postgres:18/);
     expect(text).toMatch(/TEST_DATABASE_URL/);
-    expect(text).toMatch(/stack sync-blocks --check/);
+    expect(text).toMatch(/stack check/);
   });
 
-  // An app whose schema has a change drizzle/ lacks (its own, or a stack table's after an upgrade) would deploy without the table.
-  it("app-ci.yml's gate checks the schema against drizzle/, after the typecheck", () => {
+  // One step runs `stack sync --check` and every composed package's checks (the database's migrations check among them), so an app without a package has no such step.
+  it("app-ci.yml's gate runs `stack check` once, after the typecheck, and no separate sync or db step", () => {
     const text = read(".github/workflows/app-ci.yml");
     const gate = text.slice(text.indexOf("\n  gate:"), text.indexOf("\n  integration:"));
-    expect(gate).toContain("- run: pnpm exec stack db:check\n");
-    expect(gate.indexOf("pnpm exec stack db:check")).toBeGreaterThan(
+    expect(gate.match(/- run: pnpm exec stack check\n/g)).toHaveLength(1);
+    expect(gate).not.toMatch(/- run: .*stack (db:check|sync)/);
+    expect(gate.indexOf("pnpm exec stack check")).toBeGreaterThan(
       gate.indexOf("- run: pnpm typecheck"),
     );
   });
@@ -155,13 +156,14 @@ describe("workflows", () => {
     expect(gate).toMatch(/needs:\s*\[[^\]]*\bpostgres\b[^\]]*\]/);
   });
 
-  // The example's stack.config.ts imports the workspace's packages: its blocks can be written only once they are built and the example is linked.
-  it("this repository's CI and `pnpm example` build, render, install, then write the example's blocks", () => {
+  // An example's `stack sync` loads the workspace's packages from its package.json: its blocks and files can be written only once they are built and the example is linked.
+  it("this repository's CI and `pnpm example` build, render, install, then sync both examples", () => {
     const order = [
       'pnpm --filter "./packages/**" build',
       "node scripts/render-example.mjs",
       "pnpm install",
-      "pnpm --dir examples/basic exec stack sync-blocks",
+      "pnpm --dir examples/basic exec stack sync",
+      "pnpm --dir examples/minimal exec stack sync",
     ];
     const example = JSON.parse(read("package.json")).scripts.example as string;
     expect(example.split(" && ")).toEqual(order);
@@ -174,14 +176,15 @@ describe("workflows", () => {
     for (const [name, job] of Object.entries(jobs)) {
       const runs = [...job.matchAll(/^ {6}- run: (.+)$/gm)].map((m) => m[1]);
       const at = runs.indexOf(order[0]);
-      expect(runs.slice(at, at + 4), name).toEqual([
+      expect(runs.slice(at, at + 5), name).toEqual([
         order[0],
         order[1],
         "pnpm install --frozen-lockfile",
         order[3],
+        order[4],
       ]);
       const next = name === "check" ? "pnpm lint" : "pnpm test";
-      expect(runs.indexOf(next), name).toBeGreaterThan(at + 3);
+      expect(runs.indexOf(next), name).toBeGreaterThan(at + 4);
     }
     expect(text).not.toContain("--no-blocks");
   });
@@ -192,7 +195,7 @@ describe("workflows", () => {
     const peers = Object.keys(JSON.parse(read("packages/stack/package.json")).peerDependencies);
     const off = renovate.packageRules.filter((r: { enabled?: boolean }) => r.enabled === false);
     const names = off.flatMap((r: { matchPackageNames?: string[] }) => r.matchPackageNames ?? []);
-    expect(names).toEqual(expect.arrayContaining(["@wwchen/stack", ...peers]));
+    expect(names).toEqual(expect.arrayContaining(["/^@wwchen\\/stack/", ...peers]));
     const files = off.flatMap((r: { matchFileNames?: string[] }) => r.matchFileNames ?? []);
     expect(files).toEqual(
       expect.arrayContaining([".github/workflows/ci.yml", ".github/workflows/copier-update.yml"]),
@@ -211,7 +214,7 @@ describe("workflows", () => {
       "app-ci\\.yml@)v",
       "pnpm install --no-frozen-lockfile",
       "copier update --trust --defaults --vcs-ref",
-      "pnpm exec stack sync-blocks",
+      "pnpm exec stack sync",
       "gh pr create",
     ].map(at);
     expect(steps).toEqual([...steps].sort((a, b) => a - b));
@@ -342,17 +345,31 @@ describe("workflows", () => {
   });
 
   describe("copier-update's Bump step, run as Actions runs it", () => {
-    /** Runs the step in an app with `dependencies`, with an `npm` that answers the stack's peers with `peers` and a `git` and `pnpm` that do nothing. */
-    function bump(dependencies: Record<string, string>, peers: Record<string, string> = {}) {
+    const REF = "wwchen/bootstrap-stack/.github/workflows/app-ci.yml";
+
+    /** Runs the step in an app with `dependencies` and `devDependencies` and a ci.yml holding `ci`, with an `npm` that answers each package's peers from `peers` (by package name; a package it does not list has none, and npm prints nothing for it) and a `git` and `pnpm` that do nothing. */
+    function runBump(
+      app: {
+        dependencies: Record<string, string>;
+        devDependencies?: Record<string, string>;
+        ci?: string;
+      },
+      peers: Record<string, Record<string, string>> = {},
+    ) {
       const dir = mkdtempSync(join(tmpdir(), "copier-update-bump-"));
       try {
-        writeFileSync(join(dir, "package.json"), JSON.stringify({ dependencies }));
+        const { ci = "", ...manifest } = app;
+        writeFileSync(join(dir, "package.json"), JSON.stringify(manifest));
         mkdirSync(join(dir, ".github/workflows"), { recursive: true });
-        writeFileSync(join(dir, ".github/workflows/ci.yml"), "");
+        writeFileSync(join(dir, ".github/workflows/ci.yml"), ci);
         mkdirSync(join(dir, "bin"));
-        writeFileSync(join(dir, "bin/npm"), `#!/bin/sh\necho '${JSON.stringify(peers)}'\n`, {
-          mode: 0o755,
-        });
+        writeFileSync(join(dir, "peers.json"), JSON.stringify(peers));
+        // `npm view <name>@<version> peerDependencies --json`
+        writeFileSync(
+          join(dir, "bin/npm"),
+          `#!/bin/sh\nexec node -e 'const peers = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))[process.argv[2].replace(/@[^@]*$/, "")]; if (peers) console.log(JSON.stringify(peers));' "${join(dir, "peers.json")}" "$2"\n`,
+          { mode: 0o755 },
+        );
         for (const name of ["git", "pnpm"]) {
           writeFileSync(join(dir, "bin", name), "#!/bin/sh\n", { mode: 0o755 });
         }
@@ -366,11 +383,27 @@ describe("workflows", () => {
           { VERSION: "0.9.0", RUNNER_TEMP: dir },
           dir,
         );
-        expect(result.status, result.stderr).toBe(0);
-        return JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).dependencies;
+        const manifestAfter = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+        return {
+          result,
+          dependencies: manifestAfter.dependencies,
+          devDependencies: manifestAfter.devDependencies,
+          ci: readFileSync(join(dir, ".github/workflows/ci.yml"), "utf8"),
+        };
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
+    }
+
+    /** `runBump` for a run that must succeed. */
+    function bump(
+      dependencies: Record<string, string>,
+      peers: Record<string, Record<string, string>> = {},
+      more: { devDependencies?: Record<string, string>; ci?: string } = {},
+    ) {
+      const run = runBump({ dependencies, ...more }, peers);
+      expect(run.result.status, run.result.stderr).toBe(0);
+      return run;
     }
 
     it("moves the stack and the suite's other packages to the release together, and the peers to the versions it names", () => {
@@ -384,8 +417,8 @@ describe("workflows", () => {
             next: "16.0.0",
             zod: "4.0.0",
           },
-          { next: "16.4.6" },
-        ),
+          { "@wwchen/stack": { next: "16.4.6" } },
+        ).dependencies,
       ).toEqual({
         "@wwchen/stack": "0.9.0",
         "@wwchen/stack-auth": "0.9.0",
@@ -397,7 +430,83 @@ describe("workflows", () => {
     });
 
     it("adds none of the suite's packages to an app without them: stack-upgrade does", () => {
-      expect(bump({ "@wwchen/stack": "0.6.3" })).toEqual({ "@wwchen/stack": "0.9.0" });
+      expect(bump({ "@wwchen/stack": "0.6.3" }).dependencies).toEqual({ "@wwchen/stack": "0.9.0" });
+    });
+
+    // The database's tool peers (drizzle-kit, PGlite) are @wwchen/stack-db's, not the stack's: they move with a release only when the step reads the peers of every package the app lists.
+    it("moves a peer only a package of the suite names, in dependencies or devDependencies, to the version that package names", () => {
+      const run = bump(
+        { "@wwchen/stack": "0.6.3", "@wwchen/stack-db": "0.6.3", "drizzle-orm": "0.40.0" },
+        {
+          "@wwchen/stack": { next: "16.4.6", "drizzle-orm": "0.45.2" },
+          "@wwchen/stack-db": { "drizzle-kit": "0.31.9", "@electric-sql/pglite": "0.4.5" },
+        },
+        {
+          devDependencies: {
+            "drizzle-kit": "0.30.0",
+            "@electric-sql/pglite": "0.3.0",
+            "@wwchen/stack-infra": "0.6.3",
+            vitest: "4.0.0",
+          },
+        },
+      );
+      expect(run.dependencies).toEqual({
+        "@wwchen/stack": "0.9.0",
+        "@wwchen/stack-db": "0.9.0",
+        "drizzle-orm": "0.45.2",
+      });
+      expect(run.devDependencies).toEqual({
+        "drizzle-kit": "0.31.9",
+        "@electric-sql/pglite": "0.4.5",
+        "@wwchen/stack-infra": "0.9.0",
+        vitest: "4.0.0",
+      });
+    });
+
+    it("takes a peer two packages name at one version", () => {
+      const run = bump(
+        { "@wwchen/stack": "0.6.3", "@wwchen/stack-db": "0.6.3", "drizzle-orm": "0.40.0" },
+        {
+          "@wwchen/stack": { "drizzle-orm": "0.45.2" },
+          "@wwchen/stack-db": { "drizzle-orm": "0.45.2" },
+        },
+      );
+      expect(run.dependencies["drizzle-orm"]).toBe("0.45.2");
+    });
+
+    it("fails, naming both packages and both versions, when two packages name a peer at different versions", () => {
+      const { result } = runBump(
+        { dependencies: { "@wwchen/stack": "0.6.3", "@wwchen/stack-db": "0.6.3" } },
+        {
+          "@wwchen/stack": { "drizzle-orm": "0.45.2" },
+          "@wwchen/stack-db": { "drizzle-orm": "0.46.0" },
+        },
+      );
+      expect(result.status).not.toBe(0);
+      for (const text of ["drizzle-orm", "@wwchen/stack", "@wwchen/stack-db", "0.45.2", "0.46.0"]) {
+        expect(result.stderr).toContain(text);
+      }
+    });
+
+    it("points every app-ci ref in the app's ci.yml at the release, with no GNU-only sed", () => {
+      const ci = [
+        "jobs:",
+        "  one:",
+        `    uses: ${REF}@v0.6.3`,
+        "  two:",
+        `    uses: ${REF}@v0.6.3`,
+        "    with: { note: other/repo/.github/workflows/app-ci.yml@v0.6.3 }",
+        "",
+      ].join("\n");
+      expect(bump({ "@wwchen/stack": "0.6.3" }, {}, { ci }).ci).toBe(
+        ci.replaceAll(`${REF}@v0.6.3`, `${REF}@v0.9.0`),
+      );
+      const step = runBlock(
+        read("template/.github/workflows/copier-update.yml"),
+        "Bump the package, its peers and the workflow ref",
+        10,
+      );
+      expect(step).not.toMatch(/\bsed\b/);
     });
   });
 
@@ -558,15 +667,16 @@ describe("workflows", () => {
     expect(publish.indexOf("pnpm -r test")).toBeLessThan(publish.indexOf("- name: Publish"));
   });
 
-  // The example is rendered, never committed: the stack's example test and the upgrade's suite tests read and typecheck it, so the publish job renders, links and syncs it before it tests, with ci.yml's own steps.
-  it("the publish job renders the example before it tests, with ci.yml's steps", () => {
+  // The examples are rendered, never committed: the stack's example test and the upgrade's suite tests read and typecheck them, so the publish job renders, links and syncs them before it tests, with ci.yml's own steps.
+  it("the publish job renders the examples before it tests, with ci.yml's steps", () => {
     const publish = read(".github/workflows/release.yml").split("\n  publish:")[1] ?? "";
     const ci = read(".github/workflows/ci.yml");
     const steps = [
       /- uses: astral-sh\/setup-uv@[0-9a-f]{40} # v[\d.]+\n/,
       /- run: node scripts\/render-example\.mjs\n/,
       /- run: pnpm install --frozen-lockfile\n/,
-      /- run: pnpm --dir examples\/basic exec stack sync-blocks\n/,
+      /- run: pnpm --dir examples\/basic exec stack sync\n/,
+      /- run: pnpm --dir examples\/minimal exec stack sync\n/,
     ];
     const test = publish.indexOf("- run: pnpm -r test");
     let at = publish.indexOf("- run: pnpm -r build");
@@ -651,15 +761,17 @@ exit 0
         expect(packs.map((call) => call.split(" in ")[1])).toEqual([
           "packages/notify",
           "packages/stack",
+          "packages/db",
           "packages/auth",
           "packages/infra",
           "packages/upgrade",
         ]);
         const publishes = result.calls.filter((call) => call.startsWith("npm publish"));
-        expect(publishes).toHaveLength(5);
+        expect(publishes).toHaveLength(6);
         const tarballs = [
           "stack-notify",
           "stack",
+          "stack-db",
           "stack-auth",
           "stack-infra",
           "stack-upgrade",
@@ -675,6 +787,8 @@ exit 0
           "npm view @wwchen/stack-notify@0.7.0",
           "pnpm pack --pack-destination",
           "npm view @wwchen/stack@0.7.0",
+          "pnpm pack --pack-destination",
+          "npm view @wwchen/stack-db@0.7.0",
           "pnpm pack --pack-destination",
           "npm view @wwchen/stack-auth@0.7.0",
           "pnpm pack --pack-destination",
@@ -692,11 +806,13 @@ exit 0
       const { dir, run } = checkout("0.7.0");
       try {
         const result = run({
-          PUBLISHED: "@wwchen/stack-notify@0.7.0 @wwchen/stack@0.7.0 @wwchen/stack-auth@0.7.0",
+          PUBLISHED:
+            "@wwchen/stack-notify@0.7.0 @wwchen/stack@0.7.0 @wwchen/stack-db@0.7.0 @wwchen/stack-auth@0.7.0",
         });
         expect(result.status, result.stderr).toBe(0);
         expect(result.stdout).toContain("@wwchen/stack-notify@0.7.0 is already on npm");
         expect(result.stdout).toContain("@wwchen/stack@0.7.0 is already on npm");
+        expect(result.stdout).toContain("@wwchen/stack-db@0.7.0 is already on npm");
         expect(result.stdout).toContain("@wwchen/stack-auth@0.7.0 is already on npm");
         const packs = result.calls.filter((call) => call.startsWith("pnpm pack"));
         expect(packs.map((call) => call.split(" in ")[1])).toEqual([
@@ -720,6 +836,7 @@ exit 0
         const publishes = result.calls.filter((call) => call.startsWith("npm publish"));
         expect(publishes).toHaveLength(2);
         expect(publishes[1]).toContain("wwchen-stack-0.7.0.tgz");
+        expect(publishes.join("\n")).not.toContain("wwchen-stack-db-");
         expect(publishes.join("\n")).not.toContain("wwchen-stack-auth-");
         expect(publishes.join("\n")).not.toContain("wwchen-stack-infra-");
       } finally {

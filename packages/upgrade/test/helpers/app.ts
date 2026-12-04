@@ -134,6 +134,28 @@ export function snapshot(root: string): Record<string, string> {
   return files;
 }
 
+/** Every file under `dir`, as paths relative to it. */
+export const filesIn = (dir: string) =>
+  readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) =>
+      join(entry.parentPath, entry.name)
+        .slice(dir.length + 1)
+        .split(sep)
+        .join("/"),
+    )
+    .sort();
+
+/** The paths whose text differs between two snapshots, or that only one has. */
+export const changed = (before: Record<string, string>, after: Record<string, string>) =>
+  [...new Set([...Object.keys(before), ...Object.keys(after)])]
+    .filter((path) => before[path] !== after[path])
+    .sort();
+
+/** An expected file's text. The upgrade adds packages at the stack's version, which each release bumps, so an expected file names it `<stack version>`. */
+export const expectedText = (dir: string, path: string) =>
+  read(dir, path).replaceAll("<stack version>", stackVersion);
+
 /** Installs `root`'s packages as an app's would be: the example app's `node_modules`, with the workspace's own `@wwchen/*` packages (their built `dist`). */
 export function installModules(root: string): void {
   const modules = join(root, "node_modules");
@@ -150,9 +172,17 @@ export function installModules(root: string): void {
   }
 }
 
-/** Type-checks `root` with its own tsconfig, its packages installed by `installModules`. */
-export function typecheck(root: string): string[] {
+/** Runs the app's installed `stack sync`, as Copier's last task does after the upgrade: it writes the files the packages own and the modules it generates. */
+export function stackSync(root: string): void {
   installModules(root);
+  const cli = join(root, "node_modules", "@wwchen", "stack", "dist", "cli", "index.js");
+  const run = spawnSync(process.execPath, [cli, "sync"], { cwd: root, encoding: "utf8" });
+  if (run.status !== 0) throw new Error(`stack sync failed:\n${run.stdout}${run.stderr}`);
+}
+
+/** Type-checks `root` with its own tsconfig as Copier's tasks leave it: its packages installed by `installModules`, then `stack sync`. */
+export function typecheck(root: string): string[] {
+  stackSync(root);
   const config = ts.getParsedCommandLineOfConfigFile(join(root, "tsconfig.json"), undefined, {
     ...ts.sys,
     onUnRecoverableConfigFileDiagnostic: (d) => {
@@ -170,15 +200,16 @@ export function typecheck(root: string): string[] {
   });
 }
 
-/** A copy of the example the template renders, as a git repository with its installed node_modules. */
-export function exampleCopy(): string {
+/** A copy of an example the template renders (`basic`, every package; `minimal`, the core and infra alone), as a git repository with its installed node_modules. */
+export function exampleCopy(name = "basic"): string {
+  const source = join(repo, "examples", name);
   const root = tempDir();
-  cpSync(example, root, {
+  cpSync(source, root, {
     recursive: true,
-    filter: (path) => !/(^|\/)(node_modules|\.next)$/.test(relative(example, path)),
+    filter: (path) => !/(^|\/)(node_modules|\.next)$/.test(relative(source, path)),
   });
-  // The app's stack.config.ts imports the packages it composes, and the upgrade reads the stack's installed version.
-  symlinkSync(join(example, "node_modules"), join(root, "node_modules"));
+  // The app's stack.config.ts imports the packages it lists, and the upgrade reads the stack's installed version.
+  symlinkSync(join(source, "node_modules"), join(root, "node_modules"));
   execFileSync("git", ["init", "-q"], { cwd: root });
   execFileSync("git", ["add", "-A"], { cwd: root });
   return root;

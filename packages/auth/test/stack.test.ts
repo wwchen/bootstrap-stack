@@ -1,33 +1,183 @@
-import { existsSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { DoctorFacts } from "@wwchen/stack";
-import { describe, expect, it } from "vitest";
+import type { CommandContext, DoctorFacts } from "@wwchen/stack";
+import { afterEach, describe, expect, it } from "vitest";
 import { authEnv } from "../src/env.ts";
-import { authCommands } from "../src/stack.ts";
+import auth, { authSettings } from "../src/stack.ts";
 
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
+  name: string;
   files: string[];
   exports: Record<string, unknown>;
 };
 
-describe("authCommands()", () => {
+/** The repository's root, whose Biome the proxy's layout is checked with. */
+const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
+
+describe("authSettings", () => {
+  it("tags the settings with the package they are for", () => {
+    const settings = { auth: async () => ({}) as never };
+    expect(authSettings(settings)).toEqual({ package: "@wwchen/stack-auth", settings });
+    expect(authSettings(settings).package).toBe(pkg.name);
+  });
+});
+
+describe("the auth factory", () => {
   let loaded = false;
-  const composed = authCommands({
+  const composed = auth({
     auth: async () => {
       loaded = true;
       throw new Error("the app's auth object is not loaded here");
     },
   });
 
+  it("refuses to build without its settings, saying what to write", () => {
+    expect(() => auth(undefined)).toThrow(
+      'needs its settings in stack.config.ts: `defineStack({ settings: [authSettings({ auth: () => import("./src/lib/auth.ts").then((m) => m.auth) })] })`',
+    );
+  });
+
   it("is named for the package, gives its commands and blocks, and does not load the app's auth object", async () => {
-    expect(composed.name).toBe("@wwchen/stack-auth");
+    expect(composed.name).toBe(pkg.name);
     expect(Object.keys(composed.commands)).toEqual(["user:create", "user:role"]);
     expect(composed.blocks.map((b) => b.file)).toEqual(["AGENTS.md", "CLAUDE.md", ".env.example"]);
     // Loading a command loads its module, not the app's auth object: only running it does.
     expect(typeof (await composed.commands["user:create"]())).toBe("function");
     expect(typeof (await composed.commands["user:role"]())).toBe("function");
     expect(loaded).toBe(false);
+  });
+
+  it("owns the proxy, the auth route and the sign-in actions, shipped under files/", () => {
+    const paths = [
+      "src/proxy.ts",
+      "src/app/api/auth/[...all]/route.ts",
+      "src/app/(auth)/actions.ts",
+    ];
+    expect(composed.files.map((f) => f.path)).toEqual(paths);
+    for (const { path, source } of composed.files) {
+      expect(fileURLToPath(source)).toBe(
+        fileURLToPath(new URL(`../files/${path}`, import.meta.url)),
+      );
+      expect(readFileSync(source, "utf8")).toContain(
+        "Owned by @wwchen/stack-auth: `stack sync` writes this file.",
+      );
+    }
+    expect(pkg.files).toContain("files");
+  });
+
+  describe("the proxy's public paths", () => {
+    const loader = async () => ({}) as never;
+    /** The proxy as `stack sync` writes it for these settings' factory. */
+    const proxyText = (built: ReturnType<typeof auth>) => {
+      const file = built.files.find((f) => f.path === "src/proxy.ts");
+      if (file === undefined) throw new Error("no src/proxy.ts");
+      const text = readFileSync(file.source, "utf8");
+      return file.render ? file.render(text) : text;
+    };
+    /** What the repo's Biome makes of `text`, formatted with the stack's shared config: run from the repository's root, which is where Biome applies that config to a path on stdin. */
+    const formatted = (text: string) => {
+      const res = spawnSync(
+        join(repoRoot, "node_modules/.bin/biome"),
+        [
+          "format",
+          `--config-path=${join(repoRoot, "packages/stack/configs/biome.json")}`,
+          "--stdin-file-path=src/proxy.ts",
+        ],
+        { cwd: repoRoot, encoding: "utf8", input: text },
+      );
+      expect(res.status, res.stderr).toBe(0);
+      return res.stdout;
+    };
+
+    it("writes the proxy as shipped when the app names none", () => {
+      const shipped = readFileSync(new URL("../files/src/proxy.ts", import.meta.url), "utf8");
+      expect(proxyText(auth({ auth: loader }))).toBe(shipped);
+      expect(proxyText(auth({ auth: loader, publicPaths: [] }))).toBe(shipped);
+    });
+
+    it("writes the app's public paths into the proxy", () => {
+      const text = proxyText(
+        auth({ auth: loader, publicPaths: ["/", "/privacy", "/legal/terms"] }),
+      );
+      expect(text).toContain(
+        'const publicPaths = ["/", "/privacy", "/legal/terms"];\n\nexport const proxy = sessionProxy({ publicPaths });\n',
+      );
+      expect(text).not.toContain("sessionProxy();");
+    });
+
+    it("lays the list out as Biome does, on one line or one path a line", () => {
+      const short = proxyText(auth({ auth: loader, publicPaths: ["/privacy"] }));
+      const long = proxyText(
+        auth({
+          auth: loader,
+          publicPaths: Array.from({ length: 8 }, (_, i) => `/page-number-${i}`),
+        }),
+      );
+      expect(long).toContain('const publicPaths = [\n  "/page-number-0",\n');
+      for (const text of [short, long]) expect(text).toBe(formatted(text));
+    });
+
+    it("refuses a path the proxy cannot match, one line per path, naming the fix", () => {
+      expect(() =>
+        auth({ auth: loader, publicPaths: ["privacy", "/terms/", "/a b", "/ok"] }),
+      ).toThrow(
+        [
+          'stack.config.ts: authSettings publicPaths "privacy" is not a page path: write it as / or /segment/segment, in letters, digits and - . _ ~, with no trailing /.',
+          'stack.config.ts: authSettings publicPaths "/terms/" is not a page path: write it as / or /segment/segment, in letters, digits and - . _ ~, with no trailing /.',
+          'stack.config.ts: authSettings publicPaths "/a b" is not a page path: write it as / or /segment/segment, in letters, digits and - . _ ~, with no trailing /.',
+        ].join("\n"),
+      );
+    });
+  });
+
+  // Its owned route and sign-in actions import `auth` from `@/lib/auth`, and `stack.config.ts`'s loader imports it for the user commands: the app writes it.
+  describe("stack check's check of the app's auth object", () => {
+    const dirs: string[] = [];
+    afterEach(() => {
+      for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+    });
+    const appWith = (paths: string[]): CommandContext => {
+      const cwd = mkdtempSync(join(tmpdir(), "stack-auth-"));
+      dirs.push(cwd);
+      for (const path of paths) {
+        mkdirSync(dirname(join(cwd, path)), { recursive: true });
+        writeFileSync(join(cwd, path), "export {};\n");
+      }
+      return {
+        cwd,
+        env: {},
+        exec: async () => ({ stdout: "", code: 0 }),
+        log: () => {},
+        error: () => {},
+        importApp: async () => ({}),
+        packages: [],
+      };
+    };
+    const failures = async (ctx: CommandContext) => {
+      const lines: string[] = [];
+      for (const check of composed.checks) {
+        await check.run(ctx).catch((e: Error) => lines.push(`${check.name}: ${e.message}`));
+      }
+      return lines;
+    };
+
+    it("names src/lib/auth.ts when the app lacks it, with where the README shows it", async () => {
+      expect(await failures(appWith([]))).toEqual([
+        'src/lib/auth.ts: missing: write it as @wwchen/stack-auth\'s README shows it, under "Files the app writes".',
+      ]);
+    });
+
+    it("passes when the app has it", async () => {
+      expect(await failures(appWith(["src/lib/auth.ts"]))).toEqual([]);
+    });
+  });
+
+  it("gives its env fragment, for the app's generated env module", () => {
+    expect(composed.runtime).toEqual({ env: { from: "@wwchen/stack-auth/env", name: "authEnv" } });
+    expect(Object.keys(pkg.exports)).toContain("./env");
   });
 
   it("points each block at a file the published package ships", () => {

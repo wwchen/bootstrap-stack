@@ -14,6 +14,11 @@
         },
         {
           "type": "json",
+          "path": "packages/db/package.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
           "path": "packages/auth/package.json",
           "jsonpath": "$.version"
         },

@@ -3,7 +3,7 @@
   "private": true,
   "packageManager": "pnpm@12.14.0",
   "scripts": {
-    "example": "pnpm --filter \"./packages/**\" build && node scripts/render-example.mjs && pnpm install && pnpm --dir examples/basic exec stack sync-blocks",
+    "example": "pnpm --filter \"./packages/**\" build && node scripts/render-example.mjs && pnpm install && pnpm --dir examples/basic exec stack sync && pnpm --dir examples/minimal exec stack sync",
     "build": "pnpm -r build",
     "test": "pnpm -r test",
     "lint": "biome ci --error-on-warnings . && pnpm -r lint && node scripts/check-wraps.mjs",

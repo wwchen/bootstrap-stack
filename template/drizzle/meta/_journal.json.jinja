@@ -1,0 +1,8 @@
+{#- With sign-in, the template's history of its tables, as `_journal.json` holds it. With a database alone, an empty journal in that history's version and dialect: `drizzle-kit migrate` runs it, and `db:generate` writes the app's first migration into it. Copier renders this file in place of its sibling, and reads that sibling from the template's root. -#}
+{%- set history %}{% include "template/drizzle/meta/_journal.json" %}{% endset -%}
+{%- if sign_in -%}
+{{ history }}
+{%- else -%}
+{%- set journal = history | from_json -%}
+{{ {"version": journal.version, "dialect": journal.dialect, "entries": []} | to_nice_json(indent=2, sort_keys=False) }}
+{%- endif -%}

@@ -17,5 +17,9 @@ await mailer.send({ to, subject, text });
 | `countSinkLines(path)` | how many links the sink holds now |
 | `waitForLink(path, afterLine, timeoutMs?)` | the first link after line `afterLine`, polling until the timeout |
 
-`@wwchen/stack-notify/stack` exports `notify()` for the app's `stack.config.ts`: mail's agent rules, its `.gitignore` entry and its `.env.example` variables, written by `stack sync-blocks`, and its `stack doctor` check, a warning when `RESEND_API_KEY` is one variable for Production and Preview.
+`@wwchen/stack-notify/stack`'s default export is mail's factory, which takes no settings; listing the package in the app's `package.json` composes it. It adds to the app:
+
+- Blocks in `AGENTS.md`, `CLAUDE.md`, `.gitignore` and `.env.example`, written by `stack sync`, and its env fragment, `notifyEnv`, in the generated `src/stack/env.ts`.
+- A `stack doctor` check: a warning when `RESEND_API_KEY` is one variable for Production and Preview.
+- No commands, build steps or owned files.
 

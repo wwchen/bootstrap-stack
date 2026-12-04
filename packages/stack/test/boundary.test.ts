@@ -1,7 +1,8 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { builtinPackage } from "../src/cli/builtin.ts";
 
 // The core knows no other package: packages depend on it, never the reverse.
 
@@ -26,6 +27,9 @@ function specifiers(text: string): string[] {
   }
   return found;
 }
+
+/** A source file's path under src/, with `/` separators. */
+const underSrc = (file: string) => relative(src, file).split(sep).join("/");
 
 const sourceFiles = (): string[] =>
   readdirSync(src, { recursive: true, encoding: "utf8" })
@@ -70,7 +74,7 @@ describe("the core's boundary", () => {
     expect(hits).toEqual([]);
   });
 
-  // Every package's `stack.config.ts` entry imports the core's root for its shared names, and every `stack` command loads those entries: the root loads the contracts alone, which import types only.
+  // Every package's `stack.config.ts` entry imports the core's root for its shared names, and every `stack` command loads those entries: the root loads the contracts alone, whose one static import is a type.
   it("keeps @wwchen/stack's root light", () => {
     const entry = readFileSync(join(src, "index.ts"), "utf8");
     const runtime = entry.match(/^export (?!type\b)[\s\S]*?from "([^"]+)";$/gm) ?? [];
@@ -80,7 +84,7 @@ describe("the core's boundary", () => {
     expect(entry.match(/^import\b/gm)).toBeNull();
   });
 
-  // `@wwchen/stack/vercel` is for packages' `stack` commands: it loads nothing but Node's own modules and the contracts, which import types only, and nothing in `@wwchen/stack/db`'s runtime graph reaches it.
+  // `@wwchen/stack/vercel` is for packages' `stack` commands: it loads nothing but Node's own modules and the contracts, whose one static import is a type.
   it("keeps @wwchen/stack/vercel light", () => {
     const entry = join(src, "vercel", "index.ts");
     const specs = specifiers(readFileSync(entry, "utf8"));
@@ -89,23 +93,80 @@ describe("the core's boundary", () => {
     expect(contracts.match(/^import\b.*$/gm)).toEqual(['import type { z } from "zod";']);
   });
 
-  // `@wwchen/stack/db` is bundled into the app's runtime; the CLI reads the package's package.json at load and reaches the PGlite helpers, so nothing under src/cli/ may be in its graph. `@wwchen/stack/db/branches` is the CLI's own export.
-  it("keeps src/cli/ and src/vercel/ out of @wwchen/stack/db's import graph", () => {
-    const seen = new Set<string>();
-    const walk = (file: string): void => {
-      if (seen.has(file)) return;
-      seen.add(file);
-      for (const specifier of specifiers(readFileSync(file, "utf8"))) {
-        if (!specifier.startsWith(".")) continue;
-        const target = resolve(dirname(file), specifier);
-        expect(existsSync(target), `${relative(root, file)} imports ${specifier}`).toBe(true);
-        walk(target);
+  // The database is `@wwchen/stack-db`'s: the core loads no driver, migration tool or PGlite, and drizzle-orm only for connected accounts' table and queries.
+  it("imports no pg, drizzle-kit or @electric-sql/* in src/, and drizzle-orm only under src/connections/", () => {
+    const database = /^(?:pg|drizzle-kit|@electric-sql\/[^/]+)(?:\/|$)/;
+    const orm = /^drizzle-orm(?:\/|$)/;
+    const hits = sourceFiles().flatMap((file) =>
+      specifiers(readFileSync(file, "utf8"))
+        .filter(
+          (s) => database.test(s) || (orm.test(s) && !underSrc(file).startsWith("connections/")),
+        )
+        .map((s) => `${underSrc(file)}: ${s}`),
+    );
+    expect(hits).toEqual([]);
+  });
+
+  // Every text the core ships (sources, blocks, configs, owned files) names no database variable and no database tooling.
+  it("names no DATABASE_URL in src/, blocks/, configs/ or files/", () => {
+    const hits = ["src", "blocks", "configs", "files"].flatMap((dir) =>
+      readdirSync(join(root, dir), { recursive: true, encoding: "utf8" })
+        .map((f) => join(root, dir, f))
+        .filter((file) => statSync(file).isFile())
+        .filter((file) => readFileSync(file, "utf8").includes("DATABASE_URL"))
+        .map((file) => relative(root, file)),
+    );
+    expect(hits).toEqual([]);
+  });
+
+  it("carries no PGlite, Neon, migration or .local-db text in its blocks", () => {
+    const database = /pglite|neon|migration|\.local-db/i;
+    const hits = readdirSync(join(root, "blocks")).flatMap((file) =>
+      readFileSync(join(root, "blocks", file), "utf8")
+        .split("\n")
+        .filter((line) => database.test(line))
+        .map((line) => `${file}: ${line}`),
+    );
+    expect(hits).toEqual([]);
+  });
+
+  it("exports nothing named ./db or ./db/*", () => {
+    const names = Object.keys(pkg.exports ?? {});
+    expect(names.filter((name) => name === "./db" || name.startsWith("./db/"))).toEqual([]);
+  });
+
+  it("gives, as the built-in package, sync (under its second name too), check, the checks of the app's files its own files import, its blocks and the check of its own secrets", () => {
+    const builtin = builtinPackage();
+    expect(Object.keys(builtin.commands ?? {})).toEqual(["sync", "sync-blocks", "check"]);
+    expect(builtin.doctorChecks?.map((check) => check.name)).toEqual(["previewOwnSecrets"]);
+    expect(builtin.checks?.map((check) => check.name)).toEqual([
+      "src/lib/env.ts",
+      "next.config.app.ts",
+    ]);
+    expect(builtin.blocks?.length).toBeGreaterThan(0);
+  });
+
+  it("gives, as the built-in package, nothing of the database", async () => {
+    const builtin = builtinPackage();
+    const commands = Object.keys(builtin.commands ?? {});
+    for (const command of ["with-neon", "dev", "dev-setup", "run", "neon"]) {
+      expect(commands, command).not.toContain(command);
+    }
+    expect(commands.filter((command) => command.startsWith("db:"))).toEqual([]);
+    expect(builtin.buildSteps).toBeUndefined();
+    // Every database variable shared by Production and Preview, and set nowhere: the doctor check names none of them.
+    const variables = ["DATABASE_URL", "DATABASE_URL_UNPOOLED", "PRODUCTION_DATABASE_HOST"];
+    const shared = variables.map((key, i) => ({
+      id: `env_${i}`,
+      key,
+      type: "encrypted",
+      target: ["production", "preview", "development"],
+    }));
+    for (const envs of [shared, []]) {
+      for (const check of builtin.doctorChecks ?? []) {
+        const findings = await check({ project: "app", framework: "nextjs", envs });
+        expect(findings.filter((f) => variables.some((v) => f.message.includes(v)))).toEqual([]);
       }
-    };
-    walk(join(src, "db", "index.ts"));
-    expect(seen.size).toBeGreaterThan(1);
-    expect(
-      [...seen].map((f) => relative(src, f)).filter((f) => /^(?:cli|vercel)\//.test(f)),
-    ).toEqual([]);
+    }
   });
 });

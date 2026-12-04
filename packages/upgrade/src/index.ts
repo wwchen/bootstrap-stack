@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// `stack-upgrade`: moves the app in the working directory onto this release of `@wwchen/stack`. Run as `pnpm dlx @wwchen/stack-upgrade@<version>` (Copier's task on `copier update`, or by hand), never installed in the app. It refuses unless the app has that version of the stack installed, then runs the suite move and this release's edits. Every edit is worked out, and every file it rewrites formatted, before any file is written; each edit is a no-op on an app already moved, and whatever it cannot rewrite is printed as `<file>:<line>: <what to do>`, with exit 0.
+// `stack-upgrade`: moves the app in the working directory onto this release of `@wwchen/stack`. Run as `pnpm dlx @wwchen/stack-upgrade@<version>` (Copier's task on `copier update`, or by hand), never installed in the app. It refuses unless the app has that version of the stack installed, then runs the suite move, 0.10's step and 0.11's, so an app on 0.9 or 0.10 arrives in one run. Every edit is worked out, and every file it rewrites formatted, before any file is written; each edit is a no-op on an app already moved, and whatever it cannot rewrite is printed as `<file>:<line>: <what to do>`, with exit 0.
 import { spawn } from "node:child_process";
 import { appendFileSync, realpathSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -12,8 +12,8 @@ import {
   type UpgradeDeps,
   UpgradeError,
 } from "./context.ts";
-import { STACK, UPGRADE } from "./modules.ts";
-import { PACKAGE_JSON, STACK_CONFIG, WORKSPACE } from "./paths.ts";
+import { DB, STACK } from "./modules.ts";
+import { DRIZZLE_CONFIG, FILES_RECORD, PACKAGE_JSON, STACK_CONFIG, WORKSPACE } from "./paths.ts";
 import {
   ADDED,
   type AppFacts,
@@ -21,10 +21,18 @@ import {
   blockFileCommentEdit,
   CONNECTIONS_NAMES,
   type FileEdit,
-  fileEdits,
-  stackConfig,
+  fileEdits as fileEdits0_10,
   usesConnections,
 } from "./release-0-10/index.ts";
+import {
+  dbImportsEdit,
+  envByHand,
+  fileEdits as fileEdits0_11,
+  needsDb,
+  ownedFiles,
+  scriptsEdit,
+  stackConfigStep,
+} from "./release-0-11/index.ts";
 import { relocate } from "./relocate.ts";
 import {
   addPackages,
@@ -32,8 +40,8 @@ import {
   moveImports,
   RELEASE_AGE_EXCLUDE,
   releaseAgeEdit,
-  SUITE,
-  suitePackages,
+  SUITE_PATTERN,
+  suiteNeeds,
 } from "./suite.ts";
 import {
   applyEdits,
@@ -87,25 +95,48 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
   const ts = (await import("typescript")).default;
 
   const lines: string[] = [];
-  const packages = addPackages(pkgText, [...SUITE, ...ADDED], version);
-  files.write(PACKAGE_JSON, packages.text);
+  // Every source file but stack.config.ts, which its own step reads; one with conflict markers is not parsed.
+  const sources = (await sourceFiles(deps)).filter((path) => path !== STACK_CONFIG);
+  const texts = new Map<string, string>();
+  for (const path of sources) {
+    const text = files.read(path) as string;
+    if (!hasConflictMarkers(text)) texts.set(path, text);
+  }
+
+  // The packages the app needs, added before anything asks what it lists.
+  const listedBefore = (name: string) => dependsOn(pkgText, name);
+  const suite = suiteNeeds(ts, texts);
+  const db = needsDb(ts, texts, {
+    lists: (name) => listedBefore(name) || suite.includes(name),
+    drizzleConfig: files.read(DRIZZLE_CONFIG) !== undefined,
+  });
+  const packages = addPackages(pkgText, [...suite, ...ADDED, ...(db ? [DB] : [])], version);
+  const scripts = scriptsEdit(packages.text);
+  files.write(PACKAGE_JSON, scripts.text);
   if (packages.added.length > 0) {
     lines.push(
       `${PACKAGE_JSON}: added ${packages.added.map((name) => `${name} ${packages.spec}`).join(", ")}`,
     );
   }
+  if (scripts.rewritten.length > 0) {
+    const names = scripts.rewritten.join(", ");
+    lines.push(
+      `${PACKAGE_JSON}: \`stack sync-blocks\` is \`stack sync\` in the ${scripts.rewritten.length === 1 ? "script" : "scripts"} ${names}`,
+    );
+  }
+  const lists = (name: string) => dependsOn(scripts.text, name);
 
-  const texts = new Map<string, string>();
+  // The files `stack sync` writes whole: recorded, and left to it, so no edit below touches them.
+  const owned = ownedFiles((path) => files.read(path), lists);
+  if (owned.record !== undefined) files.write(FILES_RECORD, owned.record);
+  if (owned.recorded.length > 0) {
+    lines.push(listed(owned.recorded, `${FILES_RECORD}: recorded, for \`stack sync\` to write,`));
+  }
+
   /** The lines to do by hand, in file order; a file's are worded once its text is final. */
   const todoLines: (() => string[])[] = [];
-  for (const path of await sourceFiles(deps)) {
-    const text = files.read(path) as string;
-    if (hasConflictMarkers(text)) {
-      todoLines.push(() => [`${path}: resolve the merge conflict, then run the upgrade again`]);
-    } else texts.set(path, text);
-  }
   const facts: AppFacts = {
-    dependsOn: (name) => dependsOn(packages.text, name),
+    dependsOn: lists,
     // Only a file that names the module or one of its variables is parsed for it.
     usesConnections: [...texts].some(
       ([path, text]) =>
@@ -115,8 +146,20 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
   };
   const moved: string[] = [];
   const rewritten: string[] = [];
-  for (const [path, text] of texts) {
-    const file = editFile(ts, path, text, [moveImports], fileEdits(facts, path));
+  for (const path of sources) {
+    if (owned.owned.has(path)) continue;
+    const text = texts.get(path);
+    if (text === undefined) {
+      todoLines.push(() => [`${path}: resolve the merge conflict, then run the upgrade again`]);
+      continue;
+    }
+    const file = editFile(
+      ts,
+      path,
+      text,
+      [moveImports, dbImportsEdit],
+      [...fileEdits0_10(facts, envByHand), ...fileEdits0_11(lists, path)],
+    );
     files.write(path, file.text);
     if (file.suite) moved.push(path);
     if (file.release) rewritten.push(path);
@@ -126,13 +169,10 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
   }
   if (moved.length > 0) lines.push(listed(moved, "imports moved to the suite's packages in"));
 
-  const config = stackConfig(ts, (path) => files.read(path), facts.dependsOn);
-  if (config.text !== undefined) {
-    files.write(STACK_CONFIG, config.text);
-    lines.push(
-      `${STACK_CONFIG}: written, composing ${config.composed.map((name) => `${name}()`).join(", ")}`,
-    );
-  }
+  const config = stackConfigStep(ts, (path) => files.read(path), lists);
+  if (config.text === null) files.delete(STACK_CONFIG);
+  else if (config.text !== undefined) files.write(STACK_CONFIG, config.text);
+  if (config.said !== undefined) lines.push(config.said);
   if (rewritten.length > 0) lines.push(listed(rewritten, `rewritten for ${STACK} ${version} in`));
   const reworded = BLOCK_FILE_COMMENTS.filter((comment) => {
     const text = files.read(comment.file);
@@ -150,12 +190,14 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
   const unformatted: { path: string; reason: string[] }[] = [];
   if (hasBiome(deps.cwd)) {
     for (const path of files.paths().filter((path) => SOURCE.test(path))) {
-      const formatted = await format(deps, path, files.read(path) as string);
+      const text = files.read(path);
+      if (text === undefined) continue;
+      const formatted = await format(deps, path, text);
       if ("reason" in formatted) unformatted.push({ path, reason: formatted.reason });
       else files.write(path, formatted.text);
     }
   }
-  const todos = [...todoLines.flatMap((say) => say()), ...config.todos];
+  const todos = [...todoLines.flatMap((say) => say()), ...config.todos, ...owned.todos];
   if (unformatted.length > 0) {
     // Files Biome failed on for one reason (a config it cannot read fails them all) share it.
     const byReason = new Map<string, string[]>();
@@ -178,12 +220,14 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
   if (workspace !== undefined && hasConflictMarkers(workspace)) {
     todos.push(`${WORKSPACE}: resolve the merge conflict, then run the upgrade again`);
   } else {
-    // The upgrade is listed too, so the list names the whole suite for an app that also installs it. It is not what lets Copier's task run it: a hold set in pnpm-workspace.yaml never reaches `pnpm dlx`.
-    const exempt = [...suitePackages(packages.text), UPGRADE].sort();
-    const edit = releaseAgeEdit(workspace, exempt);
+    // The pattern covers the upgrade too, for an app that also installs it. It is not what lets Copier's task run it: a hold set in pnpm-workspace.yaml never reaches `pnpm dlx`.
+    const edit = releaseAgeEdit(workspace);
     if (edit.text !== undefined) files.write(WORKSPACE, edit.text);
-    if (edit.added.length > 0) {
-      lines.push(`${WORKSPACE}: ${RELEASE_AGE_EXCLUDE} now lists ${edit.added.join(", ")}`);
+    if (edit.added) {
+      const instead = edit.replaced.length > 0 ? `, in place of ${edit.replaced.join(", ")}` : "";
+      lines.push(
+        `${WORKSPACE}: ${RELEASE_AGE_EXCLUDE} exempts every package of the stack by pattern, "${SUITE_PATTERN}"${instead}`,
+      );
     }
     if (edit.manual.length > 0) todos.push(edit.manual.join("\n"));
   }
@@ -200,7 +244,7 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
   deps.log(lines.flatMap((line) => line.split("\n").map(prefixed)).join("\n"));
   if (todos.length > 0) reportTodos(todos, deps);
 
-  // stack.config.ts imports @wwchen/stack-infra, and every `stack` command loads that config: Copier's next tasks (`stack db:upgrade`, `stack sync-blocks`) fail unless the packages just added are installed. So the install runs here, before the upgrade exits, never after. A new exemption from the release-age hold takes an install too, to settle the lockfile.
+  // Every `stack` command loads the packages package.json lists: Copier's next tasks (`stack db:upgrade`, `stack sync`) fail unless the packages just added are installed. So the install runs here, before the upgrade exits, never after. A new exemption from the release-age hold takes an install too, to settle the lockfile.
   if (!written.includes(PACKAGE_JSON) && !written.includes(WORKSPACE)) return 0;
   // In CI pnpm defaults to a frozen lockfile, which the packages just added would fail.
   const { code } = await pnpm(deps, ["install", "--no-frozen-lockfile"], { inherit: true });
@@ -280,16 +324,17 @@ export function editFile(
     ["suite", suite],
     ["release", release],
   ] as const) {
+    // A group changes the file when its text differs at its end: one edit may undo what another did.
+    const before = text;
     for (const edit of edits) {
       const change = edit(ts, parse(ts, path, text), path);
       pending = [...pending, ...change.todos].map((todo) => ({
         ...todo,
         pos: mapPos(change.edits, todo.pos),
       }));
-      const next = applyEdits(text, change.edits);
-      if (next !== text) changed[group] = true;
-      text = next;
+      text = applyEdits(text, change.edits);
     }
+    changed[group] = text !== before;
   }
   const touched = text !== original;
   const left = (todo: Todo): EditedFile => ({

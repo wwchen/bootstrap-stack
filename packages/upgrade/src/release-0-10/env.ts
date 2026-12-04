@@ -1,6 +1,6 @@
 // Moves the app's env onto fragments: `defineEnv({ schema: { ...stackEnvSchema, …own }, productionRequired: [...stackProductionRequired, …], groups: { ...stackGroups, … } })` becomes `defineEnv({ fragments: [coreEnv, dbEnv, …], schema: { …own }, … })`, and a bare `stackEnv()` the same with no own fields.
 import type * as TS from "typescript";
-import { AUTH_ENV, CONNECTIONS, ENV, NOTIFY, STACK } from "../modules.ts";
+import { AUTH_ENV, CONNECTIONS, DB, ENV, NOTIFY } from "../modules.ts";
 import {
   applyEdits,
   bindingsOf,
@@ -29,9 +29,10 @@ export const FRAGMENTS = {
     from: ENV,
     vars: ["NODE_ENV", "APP_URL", "CRON_SECRET", "HEALTH_TOKEN", "TRUSTED_PROXY_HOPS", "LOG_LEVEL"],
   },
+  // From the database package, where the upgrade moves the app's database imports before this edit runs. Its variables are those a 0.9 app's schema took from the stack; `dbEnv` also defines local tooling's opt-ins (ALLOW_REMOTE_DATABASE, ENV_FILE), which 0.11's edit drops from the app's own schema.
   db: {
     name: "dbEnv",
-    from: `${STACK}/db/env`,
+    from: `${DB}/env`,
     vars: ["DATABASE_URL", "DATABASE_URL_UNPOOLED", "PRODUCTION_DATABASE_HOST"],
   },
   connections: {
@@ -63,8 +64,8 @@ const SPLIT = new Map<string, string | undefined>([
 /** The order Biome sorts import specifiers in: `/` before every other character. */
 const sortKey = (specifier: string) => specifier.replaceAll("/", "\u0000");
 
-/** The rewrite of one file that imports the split names from `@wwchen/stack/env`: every use moves to `fragments`, or, when any use is in another shape, nothing changes and each such use is a line to do by hand. */
-export function envEdit(fragments: Fragment[]) {
+/** The rewrite of one file that imports the split names from `@wwchen/stack/env`: every use moves to `fragments`, or, when any use is in another shape, nothing changes and each such use is a line to do by hand, which asks for the env `target` words for the file. */
+export function envEdit(fragments: Fragment[], target: (path: string) => string) {
   const list = `fragments: [${fragments.map((f) => f.name).join(", ")}]`;
   return (ts: Ts, sf: TS.SourceFile, path: string): FileChange => {
     if (!sf.text.includes(ENV)) return NO_CHANGE;
@@ -84,7 +85,7 @@ export function envEdit(fragments: Fragment[]) {
       pos: node.getStart(sf),
       say,
     });
-    const byHand = `move it onto defineEnv({ ${list}, schema: { …the app's own } }) by hand`;
+    const byHand = `move it onto ${target(path)} by hand`;
     const elsewhere = elsewhereUses(ts, sf, decls).map(([node, names]) =>
       todo(
         node,

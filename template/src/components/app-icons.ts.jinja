@@ -1,0 +1,4 @@
+/**
+ * The glyphs this app names (`icon="…"`, `iconStart="…"`), inlined into every page by `StackRoot`. LDS adds the ones its own components draw. `tests/unit/icons.test.ts` keeps this list exact.
+ */
+export const APP_ICONS = [{% if sign_in %}"log-out", "mail"{% endif %}] as const;

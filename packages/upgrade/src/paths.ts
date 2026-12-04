@@ -4,7 +4,12 @@ export const PACKAGE_JSON = "package.json";
 export const WORKSPACE = "pnpm-workspace.yaml";
 export const STACK_CONFIG = "stack.config.ts";
 export const VITEST_CONFIG = "vitest.config.ts";
-/** The app's auth object, which `stack.config.ts`'s `authCommands` loads. */
+export const DRIZZLE_CONFIG = "drizzle.config.ts";
+/** The files `stack sync` writes whole, each with the package that owns it. */
+export const FILES_RECORD = "stack.files.json";
+/** The module `stack sync` generates with the fragments of the packages the app lists. */
+export const GENERATED_ENV = "src/stack/env.ts";
+/** The app's auth object, which `stack.config.ts`'s `authSettings` loader imports. */
 export const AUTH_FILE = "src/lib/auth.ts";
 export const NODE_MODULES = "node_modules";
 

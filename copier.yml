@@ -4,11 +4,15 @@
 #
 # Every templated file is in exactly one of three classes:
 # - stack-owned: rewritten on update; apps do not edit them (everything not listed below);
-# - marked blocks: AGENTS.md, CLAUDE.md, .gitignore, .env.example are scaffolded once and only the marked blocks, one per composed package, are refreshed, by `stack sync-blocks` (a task below);
+# - marked blocks: AGENTS.md, CLAUDE.md, .gitignore, .env.example are scaffolded once and only the marked blocks, one per composed package, are refreshed, by `stack sync` (a task below);
 # - scaffold once: written for a new app and never touched again (`_skip_if_exists`).
+#
+# A file a stack package owns is in none of them: the template does not ship it. The package ships it under its own `files/`, `stack sync` writes it (a task below) and records its path in `stack.files.json`, and a package release updates it with the package.
 
 _min_copier_version: "9.19.1"
-# Copier's own excludes, plus on update: the example component and its story, which are for a new app (an existing app may not have Storybook's packages yet); `stack.config.ts`, the app's own composition of packages; and `drizzle/`, the app's own migration history, which an update never writes into (`stack db:upgrade` generates a stack table's change there instead).
+# Copier's own excludes, plus on update: the example component and its story, which are for a new app (an existing app may not have Storybook's packages yet); `stack.config.ts`, the settings the app gives its packages; and `drizzle/`, the app's own migration history, which an update never writes into (`stack db:upgrade` generates a stack table's change there instead).
+#
+# Without sign-in: `stack.config.ts`, whose only settings are sign-in's, and `drizzle/`'s migrations and snapshots, which are sign-in's tables (an app with a database and no sign-in starts from the empty journal `drizzle/meta/_journal.json.jinja` renders, where `db:generate` writes its first). Without a database: `drizzle/`. Every other file a package brings is named for its answer in `template/`.
 _exclude:
   - copier.yaml
   - copier.yml
@@ -23,18 +27,26 @@ _exclude:
   - "{% if _copier_operation == 'update' %}stack.config.ts{% endif %}"
   - "{% if _copier_operation == 'update' %}drizzle{% endif %}"
   - "{% if _copier_operation == 'update' %}drizzle/**{% endif %}"
+  - "{% if not sign_in %}stack.config.ts{% endif %}"
+  - "{% if not sign_in %}drizzle/*.sql{% endif %}"
+  - "{% if not sign_in %}drizzle/meta/*_snapshot.json{% endif %}"
+  - "{% if not database %}drizzle{% endif %}"
+  - "{% if not database %}drizzle/**{% endif %}"
 _subdirectory: template
 _templates_suffix: .jinja
 _answers_file: .copier-answers.yml
 
 _skip_if_exists:
-  # Marked-block files: the blocks are refreshed by `stack sync-blocks`, the rest is the app's.
+  # Marked-block files: the blocks are refreshed by `stack sync`, the rest is the app's.
   - AGENTS.md
   - CLAUDE.md
   - .gitignore
   - .env.example
   # The app's lockfile: Copier runs `_tasks` in its old and new renders too, so each holds a lockfile its `pnpm install` wrote, and an update would patch their difference into the app's. The app's own install keeps it right.
   - pnpm-lock.yaml
+  # The same for what the `stack sync` task writes from the packages: the file record and the generated modules. The old render's follow its answers, the app's its package.json, and their difference patched in would leave conflict markers where the update's own `stack sync` runs next. That `stack sync` keeps them right.
+  - stack.files.json
+  - src/stack/**
   # Scaffold once.
   - package.json
   - pnpm-workspace.yaml
@@ -44,9 +56,9 @@ _skip_if_exists:
   - drizzle.config.ts
   - postcss.config.mjs
   - next.config.app.ts
-  # The app's packages, one line each: an app composes its own.
+  # The settings the app gives its packages: the app's own.
   - stack.config.ts
-  # The app's: its crons are the app's own schedules (src/jobs.ts). Keep the stack's installCommand and buildCommand (`pnpm exec stack vercel-build`, which migrates before building) as scaffolded.
+  # The app's: its crons are the app's own schedules (src/jobs.ts). Keep the stack's installCommand and buildCommand (`pnpm exec stack vercel-build`, which runs each package's build steps, a database's migrations among them, before building) as scaffolded.
   - vercel.json
   - .claude/launch.json
   # The app's Storybook preview: it imports the app's own stylesheet, font and icons; and the second Vercel project's config is the app's (runbook: "Storybook previews"). `.storybook/main.ts` is the stack's, so its fixes arrive with `copier update`.
@@ -75,11 +87,12 @@ _tasks:
   # A new app is a git repository on `main` (its CI runs on `main`); an existing repository, or an app inside one, is left alone, so `copier update` never re-initialises anything.
   - git rev-parse --is-inside-work-tree >/dev/null 2>&1 || git init -q -b main
   - pnpm install
-  # Moves the app onto this release (a no-op once moved): adds the packages it composes, writes `stack.config.ts`, rewrites what changed shape, then installs, so the next tasks can load `stack.config.ts`. Refuses to run against another installed stack.
+  # Moves the app onto this release, on copy and on update (it changes nothing on a new app, or on one already moved): adds the packages it uses to package.json, moves the database's imports to `@wwchen/stack-db`, gives `stack.config.ts` only the packages' settings, points the env and Vitest at the fragments `stack sync` generates, records in `stack.files.json` the files the packages own, and rewrites what else changed shape, then installs, so the next tasks find the packages. Refuses to run against another installed stack.
   - pnpm dlx @wwchen/stack-upgrade@{{ stack_version }}
-  # Generates the migration for any change to the stack's tables (`stack_<version>`), into the app's own history.
-  - pnpm exec stack db:upgrade
-  - pnpm exec stack sync-blocks
+  # Generates the migration for any change to the stack's tables (`stack_<version>`), into the app's own history. Only an app with a database has either.
+  - command: pnpm exec stack db:upgrade
+    when: "{{ database }}"
+  - pnpm exec stack sync
 
 app_name:
   type: str
@@ -99,9 +112,35 @@ app_slug:
     {% if not (app_slug | regex_search('^[a-z0-9]+(-[a-z0-9]+)*$')) %}Use lower-case letters,
     digits and single hyphens.{% endif %}
 
+# The packages the app starts with. Each answer decides package.json's dependencies and scripts and the scaffold-once files; from then on the app's package.json is its list of packages, where it adds or drops one. The defaults are every package: an app whose answers lack these questions has all of them, and `copier update --defaults` must render it whole.
+database:
+  type: bool
+  help: A Postgres database (@wwchen/stack-db, Drizzle; src/lib/db.ts, src/db/schema.ts, drizzle.config.ts, drizzle/, db/seed.ts)
+  default: true
+
+# Sign-in keeps its users in the database and mails their links: asked only with a database, and it brings mail. The validators refuse `--data` that says otherwise.
+sign_in:
+  type: bool
+  help: Sign-in by emailed link for users an admin adds (@wwchen/stack-auth; src/lib/auth.ts, the sign-in page, stack.config.ts, its tables' migrations in drizzle/; brings mail)
+  when: "{{ database }}"
+  default: "{{ database }}"
+  validator: >-
+    {% if sign_in and not database %}Sign-in keeps its users in the database: answer database
+    yes, or sign_in no.{% endif %}
+
+mail:
+  type: bool
+  help: Send email through Resend (@wwchen/stack-notify; src/lib/mail.ts)
+  when: "{{ not sign_in }}"
+  default: "{{ sign_in }}"
+  validator: >-
+    {% if sign_in and not mail %}Sign-in mails its links: answer mail yes, or sign_in
+    no.{% endif %}
+
 google_sign_in:
   type: bool
   help: Offer "Continue with Google" for users already added (needs GOOGLE_CLIENT_ID/SECRET)
+  when: "{{ sign_in }}"
   default: false
 
 cron_route:

@@ -8,16 +8,18 @@
     "node": "24.x"
   },
   "scripts": {
-    "dev": "stack with-neon next dev",
+    "dev": "{% if database %}stack with-neon {% endif %}next dev",
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "lint": "biome ci --error-on-warnings .",
     "lint:fix": "biome check --write .",
     "test": "vitest run",
+{%- if database %}
     "db:generate": "stack db:generate",
     "db:migrate": "stack with-neon drizzle-kit migrate",
     "neon:seed": "stack neon seed",
+{%- endif %}
     "storybook": "storybook dev -p 6006 --no-open",
     "storybook:build": "storybook build"
   },
@@ -26,27 +28,42 @@
     "@lew-ds/lds-react": "2.1.0",
     "@lew-ds/open-icons": "1.1.0",
     "@wwchen/stack": "{{ stack_version }}",
+{%- if sign_in %}
     "@wwchen/stack-auth": "{{ stack_version }}",
+{%- endif %}
+{%- if database %}
+    "@wwchen/stack-db": "{{ stack_version }}",
+{%- endif %}
     "@wwchen/stack-infra": "{{ stack_version }}",
+{%- if mail %}
     "@wwchen/stack-notify": "{{ stack_version }}",
+{%- endif %}
+{%- if database %}
     "drizzle-orm": "0.45.4",
+{%- endif %}
     "next": "16.4.6",
+{%- if database %}
     "pg": "8.23.1",
+{%- endif %}
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.15",
+{%- if database %}
     "@electric-sql/pglite": "0.5.10",
     "@electric-sql/pglite-socket": "0.2.13",
+{%- endif %}
     "@storybook/nextjs-vite": "10.6.2",
     "@tailwindcss/postcss": "4.3.3",
     "@tailwindcss/vite": "4.3.3",
     "@types/node": "^24.19.2",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
+{%- if database %}
     "drizzle-kit": "0.31.11",
+{%- endif %}
     "storybook": "10.6.2",
     "tailwindcss": "4.3.3",
     "typescript": "~6.0.3",

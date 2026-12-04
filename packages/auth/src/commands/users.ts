@@ -1,12 +1,12 @@
-// `stack user:create <email> [--admin] [--preview]` adds a real user to sign in as, through the app's own auth object (the loader `authCommands({ auth })` is given in `stack.config.ts`). Sign-in never creates users; this is how the first admin exists. A duplicate email is an error, not a silent no-op.
+// `stack user:create <email> [--admin] [--preview]` adds a real user to sign in as, through the app's own auth object (the loader `authSettings({ auth })` gives `stack.config.ts`). Sign-in never creates users; this is how the first admin exists. A duplicate email is an error, not a silent no-op.
 //
 // `stack user:role <email> <admin|user> [--preview]` changes an existing user's role the same way.
 //
 // Where: like `stack with-neon`, your Neon dev branch unless DATABASE_URL or ENV_FILE says otherwise. Production is a deliberate `ENV_FILE=<production env file>` (docs/runbook.md). `--preview` is the shared `preview` branch, where a developer adds only their own email so they can sign in on a preview deployment; `stack neon reset-preview` drops it.
 //
-// The `stack` CLI loads this module only when one of these commands runs, so it may load the core's database helpers.
+// The `stack` CLI loads this module only when one of these commands runs, so it may load the database package's branch helpers.
 import type { CommandContext } from "@wwchen/stack";
-import { databaseEnv, loadAppEnv } from "@wwchen/stack/db/branches";
+import { databaseEnv, loadAppEnv } from "@wwchen/stack-db/branches";
 import type { StackAuth } from "../index.ts";
 import type { AppUser, Role } from "../types.ts";
 
@@ -16,7 +16,7 @@ export type AuthUsers = Pick<StackAuth, "users">;
 export type AuthLoader = () => Promise<AuthUsers>;
 
 const PREVIEW_FLAG = "--preview";
-const NOT_AUTH = "stack.config.ts: authCommands' `auth` loader must return a StackAuth.";
+const NOT_AUTH = "stack.config.ts: the `auth` setting must load a StackAuth.";
 
 /**
  * The app's `auth.users`, with the database every command here uses: the dev branch's connection (when nothing else names a database), or the `preview` branch's with `--preview`, wins over `.env` (or the file ENV_FILE names), which fills in only what is still unset. The app's modules read process.env, which is the CLI's `ctx.env`, so this sets it before loading them.

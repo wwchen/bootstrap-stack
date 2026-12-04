@@ -9,7 +9,7 @@ const urlOf = (branch: string, pooled: boolean): string =>
   `postgres://user:s3cret@${hostOf(branch, pooled)}/db`;
 
 /**
- * A `stack` command's context whose `exec` plays the Neon CLI over an in-memory branch list (`branches list` and `connection-string`, as the core's `databaseEnv` calls them); any other program fails. `env` is the context's own, as the host's is `process.env`.
+ * A `stack` command's context whose `exec` plays the Neon CLI over an in-memory branch list (`branches list` and `connection-string`, as `@wwchen/stack-db`'s `databaseEnv` calls them); any other program fails. `env` is the context's own, as the host's is `process.env`.
  */
 export function neonContext(
   opts: {
@@ -36,6 +36,7 @@ export function neonContext(
     env: { NEON_PROJECT_ID: "proj-1", ...opts.env },
     log: (m) => out.push(m),
     error: (m) => err.push(m),
+    importApp: async () => ({}),
     packages: [],
     exec: async (command, args, options) => {
       calls.push({ command, args, options });

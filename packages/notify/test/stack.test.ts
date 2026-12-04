@@ -2,24 +2,34 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { notifyEnv } from "../src/env.ts";
-import { notify } from "../src/stack.ts";
+import notify from "../src/stack.ts";
 
 const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
+  name: string;
   files: string[];
   exports: Record<string, unknown>;
 };
 
-describe("notify()", () => {
+describe("notify", () => {
+  it("is the default export, a factory that takes no settings", () => {
+    expect(notify).toBeTypeOf("function");
+    expect(notify.length).toBe(0);
+  });
+
   const composed = notify();
 
   it("is named for the package and gives a block for each file it has rules for", () => {
-    expect(composed.name).toBe("@wwchen/stack-notify");
+    expect(composed.name).toBe(pkg.name);
     expect(composed.blocks.map((b) => b.file)).toEqual([
       "AGENTS.md",
       "CLAUDE.md",
       ".gitignore",
       ".env.example",
     ]);
+  });
+
+  it("gives its env fragment, for the app's generated env module", () => {
+    expect(composed.runtime).toEqual({ env: { from: "@wwchen/stack-notify", name: "notifyEnv" } });
   });
 
   it("points each block at a file the published package ships", () => {
