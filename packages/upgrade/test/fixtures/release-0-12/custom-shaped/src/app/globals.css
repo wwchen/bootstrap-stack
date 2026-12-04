@@ -1,0 +1,7 @@
+/* LDS in its own layer, after Tailwind's preflight and before its utilities; then Tailwind, for layout. */
+@layer theme, base, lds, components, utilities;
+
+@import "@lew-ds/lds/css/palette" layer(lds);
+@import "@lew-ds/lds/css/lds" layer(lds);
+@import "@lew-ds/lds/css/themes/product" layer(lds);
+@import "tailwindcss";

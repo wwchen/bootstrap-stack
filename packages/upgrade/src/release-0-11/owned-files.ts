@@ -1,10 +1,17 @@
-// The files a package owns in this release, which `stack sync` writes whole: an app's file at such a path that says it is the stack's is recorded in stack.files.json, so `stack sync` takes it over; any other is the app's code where `stack sync` refuses to write, and is a line to do by hand.
+// The files a package owns in this release, which `stack sync` writes whole: an app's file at such a path that the stack wrote (it says so, or a later release's step knows it by its content) is recorded in stack.files.json, so `stack sync` takes it over; any other is the app's code where `stack sync` refuses to write, and is a line to do by hand.
 import { AUTH, DB, STACK } from "../modules.ts";
 import { FILES_RECORD } from "../paths.ts";
 import { hasConflictMarkers } from "../syntax.ts";
 
+/** Owned paths, by the package that owns each, with how to tell a file there is the one the stack wrote: `recognise`, or else the stack's mark. */
+export type OwnedPaths = readonly [
+  pkg: string,
+  paths: readonly string[],
+  recognise?: (text: string) => boolean,
+][];
+
 /** 0.11's own paths, by the package that owns each: a later release's step lists the paths it adds. */
-const OWNED: readonly [pkg: string, paths: readonly string[]][] = [
+const OWNED: OwnedPaths = [
   [STACK, ["src/app/api/health/route.ts", "next.config.ts", ".claude/rules/stack-ui.md"]],
   [DB, [".claude/rules/stack-database.md"]],
   [AUTH, ["src/proxy.ts", "src/app/api/auth/[...all]/route.ts", "src/app/(auth)/actions.ts"]],
@@ -42,22 +49,23 @@ function readRecord(text: string | undefined): Record<string, string> | string {
 }
 
 /**
- * The owned paths of the packages the app lists (`@wwchen/stack` always; `lists` says which others), against the app's files and its record. A file there that is marked as the stack's is recorded to its package, merged into the record's entries, sorted; one that is not is a line to do by hand. A path the record already names is left to `stack sync`.
+ * The owned paths of the packages the app lists (`@wwchen/stack` always; `lists` says which others), 0.11's and then `later`'s, against the app's files and its record. A file there that the stack wrote (its path's `recognise` accepts it, or it is marked as the stack's) is recorded to its package, merged into the record's entries, sorted; one that is not is a line to do by hand. A path the record already names is left to `stack sync`.
  */
 export function ownedFiles(
   read: (path: string) => string | undefined,
   lists: (pkg: string) => boolean,
+  later: OwnedPaths = [],
 ): OwnedFiles {
   const record = readRecord(read(FILES_RECORD));
   if (typeof record === "string") return { recorded: [], owned: new Set(), todos: [record] };
   const added: Record<string, string> = {};
   const todos: string[] = [];
-  for (const [pkg, paths] of OWNED) {
+  for (const [pkg, paths, recognise = isMarked] of [...OWNED, ...later]) {
     if (pkg !== STACK && !lists(pkg)) continue;
     for (const path of paths) {
       const text = read(path);
       if (path in record || text === undefined) continue;
-      if (isMarked(text)) added[path] = pkg;
+      if (recognise(text)) added[path] = pkg;
       else
         todos.push(
           `${path}:1: stack sync writes this file: move your code out of it or delete it, then run stack sync`,

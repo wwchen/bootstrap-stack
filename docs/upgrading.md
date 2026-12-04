@@ -3,7 +3,7 @@
 A stack release (`vX.Y.Z`) moves four things together: the `@wwchen/stack` package, the exact versions of its peers (`next`, `react`, `react-dom`, `drizzle-orm`, the lew-ds packages), the shared CI workflow (`app-ci.yml@vX.Y.Z`) and the Copier template's files. CI runs `stack check` and the template's tests against the package, so an app takes all four in **one PR per release**, opened by its `copier-update` workflow.
 
 1. **Let `copier-update` open the PR.** Weekly (Monday 06:00 UTC), or now from the Actions tab (`workflow_dispatch`, optionally with a `version`), it moves the app to the latest release:
-   - sets `@wwchen/stack` in `package.json` to the exact version, with the suite's other packages the app has (`@wwchen/stack-auth`, `@wwchen/stack-db`, `@wwchen/stack-infra`, `@wwchen/stack-notify`), and the stack's peers to the exact versions that release names;
+   - sets `@wwchen/stack` in `package.json` to the exact version, with the suite's other packages the app has (`@wwchen/stack-auth`, `@wwchen/stack-db`, `@wwchen/stack-fe`, `@wwchen/stack-infra`, `@wwchen/stack-notify`), and the stack's peers to the exact versions that release names;
    - points `.github/workflows/ci.yml` at `app-ci.yml@vX.Y.Z`;
    - runs `pnpm install`, then `copier update --vcs-ref vX.Y.Z`, whose tasks run, in order, `pnpm install`, the release's upgrade (`pnpm dlx @wwchen/stack-upgrade@X.Y.Z`, below), `stack db:upgrade` (below) and `stack sync`; then the workflow runs `stack sync` again;
    - commits and opens `stack/vX.Y.Z`, listing in its description every line the upgrade left to change by hand (except a PR that 0.9's workflow opens, which is the 0.10 PR or, for an app that takes 0.11 straight from 0.9, the 0.11 PR: its lines are on the workflow run's page; see [the lines it leaves to change by hand](#the-lines-it-leaves-to-change-by-hand)).
@@ -34,7 +34,7 @@ pnpm exec stack sync
 
 The codemod runs in each app's upgrade PR. Every release publishes `@wwchen/stack-upgrade` at its version, holding the edits that move the app's own files (scaffold-once files and everything the app wrote) onto that release, and Copier's task runs it with `pnpm dlx` after the install; it is never installed in the app. It refuses (exit 1) unless the app has that version of `@wwchen/stack` installed. Each of its edits is a no-op on an app already moved, so a second run says `nothing to change`; what each release's upgrade rewrites is in that release's section below.
 
-It reads the code's syntax tree, never searches text, and formats each file it rewrites with the app's Biome. A shape it cannot rewrite it leaves as it is and prints as `<file>:<line>: <what to change by hand>`, still with exit 0. The `copier-update` PR's description lists those lines under **stack-upgrade left these to change by hand**, and on any Actions run the upgrade also lists every one in the run's summary under that heading, and marks the first ones on their files with warning annotations (GitHub keeps only the first few per step): work through them on the PR's branch before merging. A file with merge-conflict markers, or one that does not parse, is listed and left alone; fix it and run the upgrade again.
+It reads the code's syntax tree (in a stylesheet, the `@import` rules outside its comments), and formats each file it rewrites with the app's Biome. A shape it cannot rewrite it leaves as it is and prints as `<file>:<line>: <what to change by hand>`, still with exit 0. The `copier-update` PR's description lists those lines under **stack-upgrade left these to change by hand**, and on any Actions run the upgrade also lists every one in the run's summary under that heading, and marks the first ones on their files with warning annotations (GitHub keeps only the first few per step): work through them on the PR's branch before merging. A file with merge-conflict markers, or one that does not parse, is listed and left alone; fix it and run the upgrade again.
 
 ## A change to the stack's tables
 
@@ -189,3 +189,39 @@ The template writes every one for a new app. An app that keeps one elsewhere (it
 Run the upgrade before `stack sync`, as `copier update` does: `stack sync` writes the blocks, files and generated modules of the packages `package.json` lists, which the upgrade has just completed. `stack check` is what app CI runs (`stack sync --check` and each package's checks, among them each package's check of the app's own files it reads and the database's `db:check`); run it on the branch before merging.
 
 An app without a database has no `@wwchen/stack-db` to add, and the upgrade adds none to it: `drizzle/`, `src/lib/db.ts` and the Neon commands are not part of it. To add the database to an app later, see `packages/db/README.md`.
+
+## 0.12: the UI moves into `@wwchen/stack-fe`
+
+0.12 moves the front end out of `@wwchen/stack` into `@wwchen/stack-fe`, which every app lists: the lew-ds components and the theme cookie's helpers, the icon check, the stack's stylesheets, the Storybook preview's helpers, the Design system section of the agent blocks, the UI rules (`.claude/rules/stack-ui.md`), Storybook's config (`.storybook/main.ts`), the Storybook preview's Vercel config (`storybook-deploy/vercel.json`) and the UI's Biome settings. `@wwchen/stack` has none of it: it exports no `@wwchen/stack/ui` or `@wwchen/stack/storybook` path. No version of an LDS, Tailwind or Storybook package changes. The codemod runs in each app's upgrade PR: Copier's task runs `@wwchen/stack-upgrade@0.12.0`, which makes the edits below and leaves a list of what it could not.
+
+Nothing goes into pnpm's release-age hold by hand first: no package the workflow installs before the upgrade needs `@wwchen/stack-fe`, and the upgrade's own install finds it exempt, by the pattern `"@wwchen/*"` that 0.11's upgrade writes where the app sets a `minimumReleaseAge`.
+
+### What the upgrade rewrites
+
+- **`package.json`:** adds `@wwchen/stack-fe` to `dependencies` at the stack's version, in every app.
+- **The UI's imports:** `@wwchen/stack/ui` becomes `@wwchen/stack-fe`, `@wwchen/stack/ui/icons` becomes `@wwchen/stack-fe/icons`, `@wwchen/stack/ui/globals.css` and `@wwchen/stack/ui/app.css` become `@wwchen/stack-fe/globals.css` and `@wwchen/stack-fe/app.css`, and `@wwchen/stack/storybook` becomes `@wwchen/stack-fe/storybook`, in static and dynamic imports, `import type`, re-exports and `vi.mock`, in every TypeScript file git tracks (`.storybook/preview.tsx` among them).
+- **Stylesheets:** in every `.css` file git tracks, an `@import` of `@wwchen/stack/ui/globals.css` or `@wwchen/stack/ui/app.css` takes fe's path, written as `"…"`, `'…'`, `url("…")` or `url('…')`, keeping its quote and what follows it (`layer(lds)`). A path in a comment stays as it is.
+- **`biome.json`:** where its `extends` lists `@wwchen/stack/configs/biome.json`, `@wwchen/stack-fe/configs/biome.json` goes right after it. fe's config holds the UI's settings (Storybook's build output ignored, Tailwind's directives parsed in CSS), and the core's holds none. A `biome.json` that does not extend the core's config holds the app's own settings, and keeps them: nothing changes there.
+- **`stack.files.json`:** fe's files are recorded to `@wwchen/stack-fe`, so `stack sync` writes them from then on: `.storybook/main.ts` when it carries the stack's `Owned by` mark, and `storybook-deploy/vercel.json`, which is JSON and carries none, when every field but `ignoreCommand` is the template's. `.claude/rules/stack-ui.md` is recorded already, to `@wwchen/stack`, and `stack sync` hands it to `@wwchen/stack-fe`; on an app that takes 0.12 straight from 0.10, 0.11's step records it in the same run.
+
+It then formats the files it rewrote, `biome.json` among them, with the app's Biome, writes them and installs, so Copier's next tasks find `@wwchen/stack-fe`.
+
+### The lines it leaves to change by hand
+
+Each line reads `<file>:<line>: <what to change by hand>`, listed in the PR's description. Among them:
+
+- `"<path>" is not a path @wwchen/stack or @wwchen/stack-fe exports; …`, for an import of a path under `@wwchen/stack/ui` or `@wwchen/stack/storybook` that fe does not export, in TypeScript or in a stylesheet's `@import`: import it from `@wwchen/stack-fe` or one of its subpaths (`/icons`, `/storybook`, `/globals.css`, `/app.css`);
+- `a string names "<path>" outside an import, …`, for a string that is one of the five moved paths outside an import, said on every run while it is there: change it to fe's path where it names the module;
+- `.storybook/main.ts:1: stack sync writes this file: …` and `storybook-deploy/vercel.json:1: stack sync writes this file: …`, for a Storybook config without the stack's mark, and for a preview config that is not the template's but for its `ignoreCommand` (its own `installCommand`, a key such as `crons`, text that is not JSON, conflict markers): `stack sync` writes nothing while the app's file is there unrecorded, so move the app's own setup out of it (Storybook's goes in `.storybook/preview.tsx`) or delete it, then run `stack sync`;
+- `biome.json:<line>: does not parse (…); fix it, then run the upgrade again`, and `biome.json: resolve the merge conflict, then run the upgrade again`: fix the file and run the upgrade again, or add `@wwchen/stack-fe/configs/biome.json` after the core's config by hand;
+- `Biome could not format …; run pnpm lint:fix`, with what Biome said, as in 0.10. Biome reads comments and trailing commas only in a `biome.jsonc`, so a `biome.json` with either still gets fe's config, and this line carries Biome's own error on it.
+
+### After it
+
+`stack sync`, the task after the upgrade, writes fe's three files: `.claude/rules/stack-ui.md`, `.storybook/main.ts` and `storybook-deploy/vercel.json`. In `CLAUDE.md` and `AGENTS.md` the Design system section moves to the end of the stack's blocks: the core's block holds none, and `stack sync` appends fe's block, the section and Storybook's command, after the file's last block of the stack. Its text is the same, with fe's paths. `.gitignore`'s `storybook-static` entry moves into fe's block the same way.
+
+App CI always builds Storybook: `app-ci.yml@v0.12.0` runs `pnpm storybook:build` whether or not the app has the script. An app without Storybook adds `storybook`, `@storybook/nextjs-vite` and `@tailwindcss/vite` at the versions `@wwchen/stack-fe` names as peers, a `storybook:build` script (`storybook build`) and `.storybook/preview.tsx`, as `packages/fe/README.md` shows; fe's `.storybook/main.ts` loads Tailwind through `@tailwindcss/vite`.
+
+### Order
+
+Run the upgrade, then `stack sync`, as `copier update` does: the upgrade lists `@wwchen/stack-fe` in `package.json` and records the app's Storybook files to it, and `stack sync` writes the blocks and files of the packages `package.json` lists. Run `stack sync` before the upgrade and it drops the Design system section and deletes `.claude/rules/stack-ui.md`, which no package it composes owns yet; run it again after the upgrade and fe's block and files are written. Then `stack check` and the Storybook build, both of which app CI runs: run them on the branch before merging.

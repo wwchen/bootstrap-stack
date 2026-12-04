@@ -12,8 +12,15 @@ import {
   type UpgradeDeps,
   UpgradeError,
 } from "./context.ts";
-import { DB, STACK } from "./modules.ts";
-import { DRIZZLE_CONFIG, FILES_RECORD, PACKAGE_JSON, STACK_CONFIG, WORKSPACE } from "./paths.ts";
+import { biomeConfig, DB, FE, STACK } from "./modules.ts";
+import {
+  BIOME_CONFIG,
+  DRIZZLE_CONFIG,
+  FILES_RECORD,
+  PACKAGE_JSON,
+  STACK_CONFIG,
+  WORKSPACE,
+} from "./paths.ts";
 import {
   ADDED,
   type AppFacts,
@@ -33,7 +40,13 @@ import {
   scriptsEdit,
   stackConfigStep,
 } from "./release-0-11/index.ts";
-import { ADDED as ADDED_0_12, cssImportsEdit, feImportsEdit } from "./release-0-12/index.ts";
+import {
+  ADDED as ADDED_0_12,
+  biomeConfigEdit,
+  cssImportsEdit,
+  feImportsEdit,
+  OWNED as OWNED_0_12,
+} from "./release-0-12/index.ts";
 import { relocate } from "./relocate.ts";
 import {
   addPackages,
@@ -133,7 +146,7 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
   const lists = (name: string) => dependsOn(scripts.text, name);
 
   // The files `stack sync` writes whole: recorded, and left to it, so no edit below touches them.
-  const owned = ownedFiles((path) => files.read(path), lists);
+  const owned = ownedFiles((path) => files.read(path), lists, OWNED_0_12);
   if (owned.record !== undefined) files.write(FILES_RECORD, owned.record);
   if (owned.recorded.length > 0) {
     lines.push(listed(owned.recorded, `${FILES_RECORD}: recorded, for \`stack sync\` to write,`));
@@ -192,6 +205,12 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
   if (config.text === null) files.delete(STACK_CONFIG);
   else if (config.text !== undefined) files.write(STACK_CONFIG, config.text);
   if (config.said !== undefined) lines.push(config.said);
+  const biomeText = files.read(BIOME_CONFIG);
+  const biome = biomeText === undefined ? {} : biomeConfigEdit(ts, biomeText);
+  if (biome.text !== undefined) {
+    files.write(BIOME_CONFIG, biome.text);
+    lines.push(`${BIOME_CONFIG}: extends ${biomeConfig(FE)} after the core's config`);
+  }
   if (rewritten.length > 0) lines.push(listed(rewritten, `rewritten for ${STACK} ${version} in`));
   const reworded = BLOCK_FILE_COMMENTS.filter((comment) => {
     const text = files.read(comment.file);
@@ -208,7 +227,7 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
   // Formatted in memory, so the lines to do by hand are counted in the text as written.
   const unformatted: { path: string; reason: string[] }[] = [];
   if (hasBiome(deps.cwd)) {
-    for (const path of files.paths().filter((path) => SOURCE.test(path))) {
+    for (const path of files.paths().filter((p) => SOURCE.test(p) || p === BIOME_CONFIG)) {
       const text = files.read(path);
       if (text === undefined) continue;
       const formatted = await format(deps, path, text);
@@ -216,7 +235,12 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
       else files.write(path, formatted.text);
     }
   }
-  const todos = [...todoLines.flatMap((say) => say()), ...config.todos, ...owned.todos];
+  const todos = [
+    ...todoLines.flatMap((say) => say()),
+    ...config.todos,
+    ...(biome.todo === undefined ? [] : [biome.todo]),
+    ...owned.todos,
+  ];
   if (unformatted.length > 0) {
     // Files Biome failed on for one reason (a config it cannot read fails them all) share it.
     const byReason = new Map<string, string[]>();

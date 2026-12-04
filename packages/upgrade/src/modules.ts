@@ -18,3 +18,5 @@ export const AUTH_ENV = `${AUTH}/env`;
 export const CONNECTIONS = `${STACK}/connections`;
 /** Each package's `stack.config.ts` entry. */
 export const stackEntry = (pkg: string) => `${pkg}/stack`;
+/** The Biome config a package gives the app's `biome.json` to extend. */
+export const biomeConfig = (pkg: string) => `${pkg}/configs/biome.json`;
