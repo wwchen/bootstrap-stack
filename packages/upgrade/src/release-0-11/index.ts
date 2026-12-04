@@ -1,10 +1,11 @@
-// 0.11's step: the database moves into `@wwchen/stack-db`; package.json alone lists the packages, so `stack.config.ts` holds only their settings; the env and Vitest take the fragments `stack sync` generates; `stack sync` takes over the files the stack owns, as stack.files.json records; and `stack sync-blocks` is `stack sync`. Each edit is a no-op on an app already moved.
+// 0.11's step: the database moves into `@wwchen/stack-db`; package.json alone lists the packages, so `stack.config.ts` holds only their settings; the env and Vitest take the fragments `stack sync` generates; `stack sync` takes over the files the stack owns, as stack.files.json records; `stack sync-blocks` is `stack sync`; and a test that mocks `@/lib/db` around the health route, which reads the database through `@/stack/health`, is pointed out. Each edit is a no-op on an app already moved.
 import { AUTH, DB } from "../modules.ts";
 import { VITEST_CONFIG } from "../paths.ts";
 import type { FileEdit } from "../release-0-10/index.ts";
 import { moduleReferences, parse, type Ts } from "../syntax.ts";
 import { isOldDbPath } from "./db-imports.ts";
 import { envEdit } from "./env.ts";
+import { healthMockTodos } from "./health-test.ts";
 import { syncBlocksStrings } from "./scripts.ts";
 import { authTestEnvEdit, isolateSetupEdit, vitestFragmentsEdit } from "./vitest-config.ts";
 
@@ -36,5 +37,6 @@ export function fileEdits(lists: (pkg: string) => boolean, path: string): FileEd
     ...(path === VITEST_CONFIG ? [vitestFragmentsEdit] : []),
     envEdit(lists),
     syncBlocksStrings,
+    healthMockTodos,
   ];
 }

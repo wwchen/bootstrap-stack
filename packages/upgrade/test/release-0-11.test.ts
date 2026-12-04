@@ -481,6 +481,39 @@ describe("0.11's step", () => {
     expect((await upgrade(root)).out).toContain(line);
   });
 
+  it("points out a mock of @/lib/db around the health route, on every run while it is there", async () => {
+    const health = (mock: string) =>
+      [
+        'import { expect, it, vi } from "vitest";',
+        "",
+        'it("answers 200 without a token", async () => {',
+        `  ${mock}`,
+        '  const { GET } = await import("@/app/api/health/route");',
+        '  expect((await GET(new Request("http://localhost/api/health"))).status).toBe(200);',
+        "});",
+        "",
+        'it("signs in", async () => {',
+        '  vi.doMock("@/lib/db", () => ({ db: {} }));',
+        '  await import("@/app/(auth)/actions");',
+        "});",
+        "",
+      ].join("\n");
+    const root = bare({
+      "package.json": pkg("@wwchen/stack", "@wwchen/stack-infra"),
+      "tests/old.test.ts": health('vi.doMock("@/lib/db", () => ({ db: {} }));'),
+      "tests/new.test.ts": health(
+        'vi.doMock("@/stack/health", () => ({ healthChecks: () => [] }));',
+      ),
+    });
+    const line =
+      "stack-upgrade: tests/old.test.ts:4: the health route runs its checks from @/stack/health and never imports @/lib/db, so this mock does not keep it off the database: mock @/stack/health's healthChecks instead, as the template's tests/integration/routes.test.ts does";
+    const { out } = await upgrade(root);
+    expect(out).toContain(line);
+    // The mock in the test that does not load the health route, and the test that mocks its checks, are left alone.
+    expect(out.split("\n").filter((l) => l.includes("this mock"))).toEqual([line]);
+    expect((await upgrade(root)).out).toContain(line);
+  });
+
   it("a file with conflict markers is a to-do and is not parsed", async () => {
     const conflict = (text: string) =>
       `<<<<<<< ours\n${text}=======\n${text.replace("export", "export const theirs = 1;\nexport")}>>>>>>> theirs\n`;

@@ -166,6 +166,7 @@ Each line reads `<file>:<line>: <what to change by hand>`, listed in the PR's de
 - a `defineEnv` whose `fragments` it cannot read, and a `vitest.config.ts` that does not call `stackVitestConfig` or whose options it cannot lay out: pass the generated `fragments` by hand (`stackVitestConfig` refuses a call without them), or the app's tests get no package's test values and could reach a real database;
 - a `"@wwchen/stack/testing/isolate"` in `setupFiles` or elsewhere, a use of `authTestEnv` that is not an `env` entry, and a path under `@wwchen/stack/db` that no package exports: remove it, or import the name from `@wwchen/stack-db` or one of its subpaths (`/env`, `/branches`, `/testing`);
 - a string that names a moved path outside an import (change it to the `@wwchen/stack-db` path), and a string `"sync-blocks"` (`stack` runs it as `sync`, so renaming it to `"sync"` is optional);
+- `the health route runs its checks from @/stack/health and never imports @/lib/db, so this mock does not keep it off the database: …`, for a test that mocks `@/lib/db` where it loads `@/app/api/health/route`, as the template's routes test of an app made before 0.11 does (`copier update` never rewrites `tests/`): the test passes whatever the route does, so mock `@/stack/health`'s `healthChecks` instead, as the template's `tests/integration/routes.test.ts` does;
 - `reword this comment: …`, `Biome could not format …; run pnpm lint:fix`, as in 0.10.
 
 ### The app's own files the packages read
