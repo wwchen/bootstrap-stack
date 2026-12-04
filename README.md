@@ -23,13 +23,13 @@ A shared stack for small apps: Next.js 16, Neon Postgres, Better Auth (magic lin
 1. **One way to do each thing.** The stack picks GitHub, Vercel, Next.js, Neon, Better Auth, Resend and LDS, and gives each concern one answer. Options are added only where an app genuinely differs (Google sign-in, a cron route).
 2. **The template is the reference app.** CI renders it into `examples/basic` and `examples/minimal`, builds them and runs their tests; there is no second copy to drift.
 3. **Apps stay current by default.** One version covers the packages, template and shared CI. Each app gets one upgrade PR a week, and a release that changes the shape of the app's own code ships a codemod (`@wwchen/stack-upgrade`) that runs in that PR; an app that falls behind still upgrades in one step.
-4. **A small core; the rest composed.** `@wwchen/stack` is the one required package. An app's `package.json` is the only list of the stack packages it uses: the core finds each dependency that exports `./stack`, and each brings its own commands, build steps, `stack doctor` checks, environment variables, agent rules and files, which `stack sync` writes; the core imports none of them and holds no database code. `stack.config.ts` holds only the settings a package takes, and an app whose packages take none has no such file.
+4. **A small core; the rest composed.** `@wwchen/stack`, `@wwchen/stack-infra` and `@wwchen/stack-fe` are the required packages. An app's `package.json` is the only list of the stack packages it uses: the core finds each dependency that exports `./stack`, and each brings its own commands, build steps, `stack doctor` checks, environment variables, agent rules and files, which `stack sync` writes; the core imports none of them and holds no database code. `stack.config.ts` holds only the settings a package takes, and an app whose packages take none has no such file.
 5. **Safe by default, not by discipline.** Local tooling and preview builds refuse the production database; dev and preview data come from a fake `seed` branch; sign-in never creates a user; authorization is checked on every request.
 6. **Agents are first-class contributors.** The rules an agent needs live in the repository, in `CLAUDE.md` and `AGENTS.md` blocks the stack's packages own and `stack sync` keeps current. Agents open pull requests and get them green; the owner merges.
 7. **Reproducible.** Node, pnpm and every dependency the stack names are pinned exactly.
 8. **Opinions are written down where they can be checked.** Where a rule can be enforced by a tool, it is; the table below says which rules are only conventions.
 
-Where it is going: a suite of `@wwchen/stack-*` packages, with a required core and Vercel infra and optional packages for the database, auth, email, frontend and connected accounts (`docs/superpowers/specs/2026-12-03-suite-roadmap.md`). It is six: the stack, the database, auth, notify, infra and the upgrade.
+Where it is going: a suite of `@wwchen/stack-*` packages, with a required core, Vercel infra and front end, and optional packages for the database, auth, email and connected accounts (`docs/superpowers/specs/2026-12-03-suite-roadmap.md`). It is seven: the stack, the front end, the database, auth, notify, infra and the upgrade.
 
 ## Design choices
 
@@ -40,7 +40,7 @@ Where it is going: a suite of `@wwchen/stack-*` packages, with a required core a
 | Database | Optional. Neon Postgres, a branch per developer cut from `seed`; Drizzle; PGlite in tests; one migration history per app, in which the stack's tables are definitions the app generates | Real Postgres everywhere without real people's data outside production; every statement that runs against an app's database is in that app's repository |
 | Auth | Better Auth in the app, invite-only, magic links by default, Google for added users, passwords opt-in and never served over HTTP; database sessions | Removing a user signs them out at once; no sign-up surface |
 | Email | Resend over plain `fetch` in production; a file sink everywhere else | No SDK; tests and dev sign in with no mail account |
-| Frontend | LDS through the stack; Tailwind for layout only; container queries; theme from a cookie | One design system, correct on the first render, no hand-rolled controls |
+| Frontend | LDS through `@wwchen/stack-fe`; Tailwind for layout only; container queries; theme from a cookie | One design system, correct on the first render, no hand-rolled controls |
 | Scheduled jobs | Vercel Cron behind `CRON_SECRET`; routes answer counts only | The secret can trigger jobs and nothing else |
 | Secrets and config | Variables named in `.env.example`, values only in Vercel and local `.env`; no deployment domain or project id in the repo | A public repository leaks nothing |
 | Upgrades | Copier for template files, npm for code, a codemod for the app's own code, one weekly PR; Renovate for everything else | One reviewable change per release |
