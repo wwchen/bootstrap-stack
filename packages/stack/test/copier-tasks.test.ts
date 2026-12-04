@@ -104,6 +104,14 @@ const copier = ((): [string, string[]] | undefined => {
   return undefined;
 })();
 
+/** Every file under `dir`, path and text. */
+const files = (dir: string) =>
+  readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name))
+    .sort()
+    .map((path) => [relative(dir, path), readFileSync(path, "utf8")]);
+
 describe("copier update and the app's own drizzle/ and stack.config.ts", () => {
   const dirs: string[] = [];
   afterEach(() => {
@@ -130,13 +138,6 @@ describe("copier update and the app's own drizzle/ and stack.config.ts", () => {
     const [bin, prefix] = copier as [string, string[]];
     sh(cwd, bin, [...prefix, ...args, "--trust", "--skip-tasks", "--defaults", "--quiet"]);
   };
-  /** Every file under `dir`, path and text. */
-  const files = (dir: string) =>
-    readdirSync(dir, { recursive: true, withFileTypes: true })
-      .filter((entry) => entry.isFile())
-      .map((entry) => join(entry.parentPath, entry.name))
-      .sort()
-      .map((path) => [relative(dir, path), readFileSync(path, "utf8")]);
 
   // `drizzle/` is the app's own migration history: a new template migration written into it would be an orphan beside the app's own, and `stack db:upgrade` generates a stack table's change there instead. `stack.config.ts` is the app's own composition of packages.
   it.skipIf(!copier)("never writes into them on update; a new app gets the template's", () => {
@@ -224,15 +225,15 @@ describe.skipIf(!copier)("the template's answers", () => {
     "drizzle-kit",
   ];
   const DATABASE_SCRIPTS = ["db:generate", "db:migrate", "neon:seed"];
-  // `drizzle/` is the history of sign-in's tables: an app with a database and no sign-in starts with no migrations, and `db:generate` writes its first.
   const SIGN_IN_FILES = [
     "src/lib/auth.ts",
     "src/app/(auth)/sign-in/page.tsx",
     "stack.config.ts",
     "tests/unit/proxy.test.ts",
     "tests/integration/user-create.test.ts",
-    "drizzle",
   ];
+  /** The template's migration history: sign-in's tables. */
+  const history = join(repo, "template/drizzle");
 
   /** Asserts the rendered app holds exactly what `packages` chooses. */
   const expectApp = (app: string, packages: Packages) => {
@@ -265,6 +266,23 @@ describe.skipIf(!copier)("the template's answers", () => {
     if (packages.database) {
       expect(text("src/db/schema.ts").includes("authTables")).toBe(packages.sign_in);
       expect(text("db/seed.ts").includes("appUser")).toBe(packages.sign_in);
+    }
+
+    // `drizzle/` with a database: with sign-in, the template's history of its tables as the template holds it; without, an empty journal in the template's version and dialect, which `drizzle-kit migrate` runs and `db:generate` writes the first migration into.
+    expect(has("drizzle"), "drizzle").toBe(packages.database);
+    if (packages.database && packages.sign_in) {
+      const template = files(history).filter(([path]) => !path?.endsWith(".jinja"));
+      expect(files(join(app, "drizzle"))).toEqual(template);
+    } else if (packages.database) {
+      const { version, dialect } = JSON.parse(
+        readFileSync(join(history, "meta/_journal.json"), "utf8"),
+      );
+      expect(files(join(app, "drizzle")).map(([path]) => path)).toEqual(["meta/_journal.json"]);
+      expect(JSON.parse(text("drizzle/meta/_journal.json"))).toEqual({
+        version,
+        dialect,
+        entries: [],
+      });
     }
 
     // Every stack package a rendered file imports is one package.json lists.

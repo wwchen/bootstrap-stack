@@ -12,7 +12,7 @@
 _min_copier_version: "9.19.1"
 # Copier's own excludes, plus on update: the example component and its story, which are for a new app (an existing app may not have Storybook's packages yet); `stack.config.ts`, the settings the app gives its packages; and `drizzle/`, the app's own migration history, which an update never writes into (`stack db:upgrade` generates a stack table's change there instead).
 #
-# Without sign-in: `stack.config.ts`, whose only settings are sign-in's, and `drizzle/`, whose history is sign-in's tables (an app with a database and no sign-in starts with no migrations; `db:generate` writes its first). Every other file a package brings is named for its answer in `template/`.
+# Without sign-in: `stack.config.ts`, whose only settings are sign-in's, and `drizzle/`'s migrations and snapshots, which are sign-in's tables (an app with a database and no sign-in starts from the empty journal `drizzle/meta/_journal.json.jinja` renders, where `db:generate` writes its first). Without a database: `drizzle/`. Every other file a package brings is named for its answer in `template/`.
 _exclude:
   - copier.yaml
   - copier.yml
@@ -28,8 +28,10 @@ _exclude:
   - "{% if _copier_operation == 'update' %}drizzle{% endif %}"
   - "{% if _copier_operation == 'update' %}drizzle/**{% endif %}"
   - "{% if not sign_in %}stack.config.ts{% endif %}"
-  - "{% if not sign_in %}drizzle{% endif %}"
-  - "{% if not sign_in %}drizzle/**{% endif %}"
+  - "{% if not sign_in %}drizzle/*.sql{% endif %}"
+  - "{% if not sign_in %}drizzle/meta/*_snapshot.json{% endif %}"
+  - "{% if not database %}drizzle{% endif %}"
+  - "{% if not database %}drizzle/**{% endif %}"
 _subdirectory: template
 _templates_suffix: .jinja
 _answers_file: .copier-answers.yml
@@ -113,13 +115,13 @@ app_slug:
 # The packages the app starts with. Each answer decides package.json's dependencies and scripts and the scaffold-once files; from then on the app's package.json is its list of packages, where it adds or drops one. The defaults are every package: an app whose answers lack these questions has all of them, and `copier update --defaults` must render it whole.
 database:
   type: bool
-  help: A Postgres database (@wwchen/stack-db, Drizzle; src/lib/db.ts, src/db/schema.ts, drizzle.config.ts, db/seed.ts)
+  help: A Postgres database (@wwchen/stack-db, Drizzle; src/lib/db.ts, src/db/schema.ts, drizzle.config.ts, drizzle/, db/seed.ts)
   default: true
 
 # Sign-in keeps its users in the database and mails their links: asked only with a database, and it brings mail. The validators refuse `--data` that says otherwise.
 sign_in:
   type: bool
-  help: Sign-in by emailed link for users an admin adds (@wwchen/stack-auth; src/lib/auth.ts, the sign-in page, stack.config.ts, drizzle/ with its tables; brings mail)
+  help: Sign-in by emailed link for users an admin adds (@wwchen/stack-auth; src/lib/auth.ts, the sign-in page, stack.config.ts, its tables' migrations in drizzle/; brings mail)
   when: "{{ database }}"
   default: "{{ database }}"
   validator: >-
