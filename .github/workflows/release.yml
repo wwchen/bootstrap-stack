@@ -91,13 +91,14 @@ jobs:
 
       - run: pnpm -r build
 
-      # uv runs Copier: to render the example, and for the tests that render the template.
+      # uv runs Copier: to render the examples, and for the tests that render the template.
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
-      # The example is the template rendered now, as in ci.yml: the stack's and the upgrade's tests read and typecheck it. The second frozen install links it; its stack.config.ts imports the packages, so sync runs once they are built and linked.
+      # The examples are the template rendered now, as in ci.yml: the stack's and the upgrade's tests read and typecheck them. The second frozen install links them; each one's `stack sync` loads the packages its package.json lists, so sync runs once they are built and linked.
       - run: node scripts/render-example.mjs
       - run: pnpm install --frozen-lockfile
       - run: pnpm --dir examples/basic exec stack sync
+      - run: pnpm --dir examples/minimal exec stack sync
 
       - run: pnpm -r test
 

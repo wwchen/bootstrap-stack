@@ -14,4 +14,4 @@ The public upstream of `@wwchen/stack` and its Copier template. Apps are built o
 
 ## Gate
 
-After `pnpm example` (Copier on `PATH`: it renders the template into `examples/basic`), `pnpm lint`, `pnpm typecheck` and `pnpm test` pass before a pull request is opened.
+After `pnpm example` (Copier on `PATH`: it renders the template into `examples/basic` and `examples/minimal`), `pnpm lint`, `pnpm typecheck` and `pnpm test` pass before a pull request is opened.

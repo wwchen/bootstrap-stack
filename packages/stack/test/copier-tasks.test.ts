@@ -17,12 +17,23 @@ import { afterEach, describe, expect, it } from "vitest";
 const repo = fileURLToPath(new URL("../../../", import.meta.url));
 const copierYml = readFileSync(join(repo, "copier.yml"), "utf8");
 
+/** A `_tasks` entry: a shell command, or a command and the condition Copier runs it under. */
+type CopierTask = string | { command: string; when: string };
+
 /** Every `_tasks` entry, in order, as Copier runs it. */
-const tasks = (copierYml.split("\n_tasks:\n")[1] ?? "")
-  .split(/\n(?=\S)/)[0]
-  ?.split("\n")
-  .filter((line) => /^\s+- /.test(line))
-  .map((line) => line.replace(/^\s+- /, ""));
+const tasks = (() => {
+  const block = (copierYml.split("\n_tasks:\n")[1] ?? "").split(/\n(?=\S)/)[0] ?? "";
+  const entries: CopierTask[] = [];
+  for (const line of block.split("\n")) {
+    const item = line.match(/^ {2}- (.*)$/)?.[1];
+    const command = item?.match(/^command: (.*)$/)?.[1];
+    const when = line.match(/^ {4}when: "(.*)"$/)?.[1];
+    const last = entries.at(-1);
+    if (item !== undefined) entries.push(command === undefined ? item : { command, when: "" });
+    else if (when !== undefined && typeof last === "object") last.when = when;
+  }
+  return entries;
+})();
 
 /** The `_tasks` entry that initialises git, exactly as Copier runs it (a shell command). */
 const gitInitTask = (() => {
@@ -43,13 +54,13 @@ const git = (cwd: string, ...args: string[]) =>
   spawnSync("git", args, { cwd, encoding: "utf8" }).stdout.trim();
 
 describe("Copier's tasks", () => {
-  // After the install: move the app onto this release, generate any stack table's migration, then refresh the marked blocks.
-  it("run in order: git init, install, stack-upgrade, db:upgrade, sync", () => {
+  // After the install: move the app onto this release, generate any stack table's migration (with a database), then refresh the marked blocks.
+  it("run in order: git init, install, stack-upgrade, db:upgrade with a database, sync", () => {
     expect(tasks).toEqual([
       gitInitTask,
       "pnpm install",
       "pnpm dlx @wwchen/stack-upgrade@{{ stack_version }}",
-      "pnpm exec stack db:upgrade",
+      { command: "pnpm exec stack db:upgrade", when: "{{ database }}" },
       "pnpm exec stack sync",
     ]);
   });
@@ -169,4 +180,139 @@ describe("copier update and the app's own drizzle/ and stack.config.ts", () => {
       "// the template's next composition\n",
     );
   });
+});
+
+/** The answers that choose an app's packages. Sign-in needs the database and sends mail, so these four sets are every app the questions can make. */
+type Packages = { database: boolean; sign_in: boolean; mail: boolean };
+
+describe.skipIf(!copier)("the template's answers", () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  /** Copier on the working tree's template with these answers, into a fresh directory, its tasks skipped, as `render-example.mjs` runs it. */
+  const copy = (data: Record<string, string | boolean>) => {
+    const dir = mkdtempSync(join(tmpdir(), "copier-answers-"));
+    dirs.push(dir);
+    const app = join(dir, "app");
+    const [bin, prefix] = copier as [string, string[]];
+    const answers = Object.entries(data).flatMap(([key, value]) => ["--data", `${key}=${value}`]);
+    const args = ["copy", "--defaults", "--trust", "--skip-tasks", "--quiet", "--vcs-ref", "HEAD"];
+    const result = spawnSync(bin, [...prefix, ...args, ...answers, repo, app], {
+      cwd: repo,
+      encoding: "utf8",
+    });
+    return { app, result };
+  };
+
+  /** The rendered app's directory. */
+  const render = (data: Record<string, string | boolean>) => {
+    const { app, result } = copy(data);
+    expect(result.status, result.stderr).toBe(0);
+    return app;
+  };
+
+  /** What an app gets with each package: its scaffold-once files, its dependencies and its scripts. */
+  const DATABASE_FILES = ["src/lib/db.ts", "src/db/schema.ts", "drizzle.config.ts", "db/seed.ts"];
+  const DATABASE_DEPENDENCIES = [
+    "@wwchen/stack-db",
+    "drizzle-orm",
+    "pg",
+    "@electric-sql/pglite",
+    "@electric-sql/pglite-socket",
+    "drizzle-kit",
+  ];
+  const DATABASE_SCRIPTS = ["db:generate", "db:migrate", "neon:seed"];
+  // `drizzle/` is the history of sign-in's tables: an app with a database and no sign-in starts with no migrations, and `db:generate` writes its first.
+  const SIGN_IN_FILES = [
+    "src/lib/auth.ts",
+    "src/app/(auth)/sign-in/page.tsx",
+    "stack.config.ts",
+    "tests/unit/proxy.test.ts",
+    "tests/integration/user-create.test.ts",
+    "drizzle",
+  ];
+
+  /** Asserts the rendered app holds exactly what `packages` chooses. */
+  const expectApp = (app: string, packages: Packages) => {
+    const has = (path: string) => existsSync(join(app, path));
+    const text = (path: string) => readFileSync(join(app, path), "utf8");
+    const pkg = JSON.parse(text("package.json"));
+    const dependencies = { ...pkg.dependencies, ...pkg.devDependencies };
+
+    for (const path of DATABASE_FILES) expect(has(path), path).toBe(packages.database);
+    for (const path of SIGN_IN_FILES) expect(has(path), path).toBe(packages.sign_in);
+    expect(has("src/lib/mail.ts"), "src/lib/mail.ts").toBe(packages.mail);
+
+    expect(dependencies["@wwchen/stack"]).toBeDefined();
+    expect(dependencies["@wwchen/stack-infra"]).toBeDefined();
+    for (const name of DATABASE_DEPENDENCIES) {
+      expect(name in dependencies, name).toBe(packages.database);
+    }
+    expect("@wwchen/stack-auth" in dependencies).toBe(packages.sign_in);
+    expect("@wwchen/stack-notify" in dependencies).toBe(packages.mail);
+    for (const name of DATABASE_SCRIPTS) expect(name in pkg.scripts, name).toBe(packages.database);
+    expect(pkg.scripts.dev).toBe(packages.database ? "stack with-neon next dev" : "next dev");
+
+    // A signed-in shell with sign-in, a plain one without.
+    for (const path of ["src/app/(app)/layout.tsx", "src/app/(app)/page.tsx"]) {
+      expect(text(path).includes("requireSession"), path).toBe(packages.sign_in);
+    }
+    expect(text("src/components/app-icons.ts").includes('"log-out"')).toBe(packages.sign_in);
+    const routes = text("tests/integration/routes.test.ts");
+    expect(routes.includes('describe("the sign-in action"')).toBe(packages.sign_in);
+    if (packages.database) {
+      expect(text("src/db/schema.ts").includes("authTables")).toBe(packages.sign_in);
+      expect(text("db/seed.ts").includes("appUser")).toBe(packages.sign_in);
+    }
+
+    // Every stack package a rendered file imports is one package.json lists.
+    const sources = readdirSync(app, { recursive: true, encoding: "utf8" }).filter((file) =>
+      /\.(ts|tsx|mjs)$/.test(file),
+    );
+    for (const file of sources) {
+      for (const [, name] of text(file).matchAll(/from "(@wwchen\/stack(?:-[a-z]+)?)[/"]/g)) {
+        expect(dependencies[name as string], `${file} imports ${name}`).toBeDefined();
+      }
+    }
+  };
+
+  // The copier-update workflow updates an app with `--defaults`, and an app whose answers name none of these questions has every package: the defaults must render it whole.
+  it("default to a database, sign-in and mail", () => {
+    const app = render({});
+    expectApp(app, { database: true, sign_in: true, mail: true });
+    const answers = readFileSync(join(app, ".copier-answers.yml"), "utf8");
+    expect(answers).toContain("\ndatabase: true\n");
+    expect(answers).toContain("\nsign_in: true\n");
+  });
+
+  // The questions never offer these (sign-in is asked only with a database, and mail only without sign-in), so only `--data` can: each is refused, naming the fix, and nothing is rendered.
+  it("refuse sign-in without a database or without mail", () => {
+    const refusals: [Record<string, boolean>, string][] = [
+      [{ database: false, sign_in: true }, "Sign-in keeps its users in the database"],
+      [{ sign_in: true, mail: false }, "Sign-in mails its links"],
+    ];
+    for (const [data, reason] of refusals) {
+      const { app, result } = copy(data);
+      expect(result.status, JSON.stringify(data)).not.toBe(0);
+      expect(result.stderr).toContain(reason);
+      expect(existsSync(app)).toBe(false);
+    }
+  });
+
+  const sets: Packages[] = [
+    { database: true, sign_in: true, mail: true },
+    { database: true, sign_in: false, mail: false },
+    { database: false, sign_in: false, mail: true },
+    { database: false, sign_in: false, mail: false },
+  ];
+  for (const packages of sets) {
+    const name = Object.entries(packages)
+      .map(([key, on]) => `${on ? "" : "no "}${key}`)
+      .join(", ");
+    it(`render ${name} with exactly those packages`, () => {
+      expectApp(render({ app_name: "Test", stack_version: "workspace:*", ...packages }), packages);
+    });
+  }
 });

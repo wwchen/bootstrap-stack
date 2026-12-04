@@ -1,3 +1,4 @@
+{%- if sign_in -%}
 import { Button } from "@wwchen/stack/ui";
 import type { ReactNode } from "react";
 import { signOut } from "@/app/(auth)/actions";
@@ -23,3 +24,11 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     </>
   );
 }
+{%- else -%}
+import type { ReactNode } from "react";
+
+/** Every page of the app. */
+export default function AppLayout({ children }: { children: ReactNode }) {
+  return <main className="mx-auto w-full max-w-page p-6">{children}</main>;
+}
+{%- endif %}

@@ -1,12 +1,18 @@
 import { spawnSync } from "node:child_process";
+{%- if sign_in %}
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
+{%- endif %}
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+{%- if sign_in %}
 import { inServerAction, thrownBy } from "@wwchen/stack/testing/next";
 import { startTestDatabase, type TestDatabase } from "@wwchen/stack-db/testing";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as schema from "@/db/schema";
+{%- else %}
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+{%- endif %}
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const stackBin = join(root, "node_modules", "@wwchen", "stack", "dist", "cli", "index.js");
@@ -18,7 +24,9 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.doUnmock("@/stack/health");
+{%- if sign_in %}
   vi.doUnmock("@/lib/db");
+{%- endif %}
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
@@ -90,6 +98,7 @@ describe("GET|HEAD /api/cron/[job]", () => {
   });
 });
 {%- endif %}
+{%- if sign_in %}
 
 describe("the sign-in action", () => {
   let database: TestDatabase<typeof schema>;
@@ -151,6 +160,7 @@ describe("the sign-in action", () => {
     expect(readFileSync(sink, "utf8").trim().split("\n")).toHaveLength(1);
   });
 });
+{%- endif %}
 
 describe("stack sync --check", () => {
   it("finds this app's stack blocks current", () => {

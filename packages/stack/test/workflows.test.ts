@@ -156,13 +156,14 @@ describe("workflows", () => {
     expect(gate).toMatch(/needs:\s*\[[^\]]*\bpostgres\b[^\]]*\]/);
   });
 
-  // The example's stack.config.ts imports the workspace's packages: its blocks can be written only once they are built and the example is linked.
-  it("this repository's CI and `pnpm example` build, render, install, then write the example's blocks", () => {
+  // An example's `stack sync` loads the workspace's packages from its package.json: its blocks and files can be written only once they are built and the example is linked.
+  it("this repository's CI and `pnpm example` build, render, install, then sync both examples", () => {
     const order = [
       'pnpm --filter "./packages/**" build',
       "node scripts/render-example.mjs",
       "pnpm install",
       "pnpm --dir examples/basic exec stack sync",
+      "pnpm --dir examples/minimal exec stack sync",
     ];
     const example = JSON.parse(read("package.json")).scripts.example as string;
     expect(example.split(" && ")).toEqual(order);
@@ -175,14 +176,15 @@ describe("workflows", () => {
     for (const [name, job] of Object.entries(jobs)) {
       const runs = [...job.matchAll(/^ {6}- run: (.+)$/gm)].map((m) => m[1]);
       const at = runs.indexOf(order[0]);
-      expect(runs.slice(at, at + 4), name).toEqual([
+      expect(runs.slice(at, at + 5), name).toEqual([
         order[0],
         order[1],
         "pnpm install --frozen-lockfile",
         order[3],
+        order[4],
       ]);
       const next = name === "check" ? "pnpm lint" : "pnpm test";
-      expect(runs.indexOf(next), name).toBeGreaterThan(at + 3);
+      expect(runs.indexOf(next), name).toBeGreaterThan(at + 4);
     }
     expect(text).not.toContain("--no-blocks");
   });
@@ -665,8 +667,8 @@ describe("workflows", () => {
     expect(publish.indexOf("pnpm -r test")).toBeLessThan(publish.indexOf("- name: Publish"));
   });
 
-  // The example is rendered, never committed: the stack's example test and the upgrade's suite tests read and typecheck it, so the publish job renders, links and syncs it before it tests, with ci.yml's own steps.
-  it("the publish job renders the example before it tests, with ci.yml's steps", () => {
+  // The examples are rendered, never committed: the stack's example test and the upgrade's suite tests read and typecheck them, so the publish job renders, links and syncs them before it tests, with ci.yml's own steps.
+  it("the publish job renders the examples before it tests, with ci.yml's steps", () => {
     const publish = read(".github/workflows/release.yml").split("\n  publish:")[1] ?? "";
     const ci = read(".github/workflows/ci.yml");
     const steps = [
@@ -674,6 +676,7 @@ describe("workflows", () => {
       /- run: node scripts\/render-example\.mjs\n/,
       /- run: pnpm install --frozen-lockfile\n/,
       /- run: pnpm --dir examples\/basic exec stack sync\n/,
+      /- run: pnpm --dir examples\/minimal exec stack sync\n/,
     ];
     const test = publish.indexOf("- run: pnpm -r test");
     let at = publish.indexOf("- run: pnpm -r build");

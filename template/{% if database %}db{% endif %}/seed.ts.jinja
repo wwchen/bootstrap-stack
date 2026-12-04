@@ -1,4 +1,5 @@
 // `stack neon seed` runs this against the `seed` branch, the parent of every dev and preview branch: fake people and fixture data only, never a real person's. Imported by the CLI with Node's type stripping: relative `.ts` imports only.
+{%- if sign_in %}
 import { appUser } from "../src/db/schema.ts";
 import type { db as appDb } from "../src/lib/db.ts";
 
@@ -11,3 +12,9 @@ export default async function seed(db: typeof appDb): Promise<void> {
     ])
     .onConflictDoNothing();
 }
+{%- else %}
+import type { db as appDb } from "../src/lib/db.ts";
+
+/** The app's fixture rows go here: name the parameter `db` and insert each table's (`await db.insert(widgets).values([…]).onConflictDoNothing()`). */
+export default async function seed(_db: typeof appDb): Promise<void> {}
+{%- endif %}

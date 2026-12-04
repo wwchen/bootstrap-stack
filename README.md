@@ -16,12 +16,12 @@ A shared stack for small apps: Next.js 16, Neon Postgres, Better Auth (magic lin
   The old paths `@wwchen/stack/auth`, `/auth/better-auth`, `/auth/proxy` and `/mail` are gone; `@wwchen/stack-upgrade` moves an app off them (`docs/upgrading.md`).
 - **A Copier template** (`template/`, with `copier.yml` at the repository root): a new app, ready to deploy, with a Storybook (built in CI, and deployable as a second Vercel project), plus the CI, Renovate and `copier update` workflows that keep it current.
 
-`examples/basic` is the template rendered: never committed, rendered fresh by this repository's CI and by `pnpm example`, then built and tested, so the template cannot drift from a working app.
+`examples/basic` (every package) and `examples/minimal` (the core and infra alone) are the template rendered: never committed, rendered fresh by this repository's CI and by `pnpm example`, then built and tested, so the template cannot drift from a working app.
 
 ## Principles
 
 1. **One way to do each thing.** The stack picks GitHub, Vercel, Next.js, Neon, Better Auth, Resend and LDS, and gives each concern one answer. Options are added only where an app genuinely differs (Google sign-in, a cron route).
-2. **The template is the reference app.** CI renders it into `examples/basic`, builds it and runs its tests; there is no second copy to drift.
+2. **The template is the reference app.** CI renders it into `examples/basic` and `examples/minimal`, builds them and runs their tests; there is no second copy to drift.
 3. **Apps stay current by default.** One version covers the packages, template and shared CI. Each app gets one upgrade PR a week, and a release that changes the shape of the app's own code ships a codemod (`@wwchen/stack-upgrade`) that runs in that PR; an app that falls behind still upgrades in one step.
 4. **A small core; the rest composed.** `@wwchen/stack` is the one required package. An app lists the others it uses in its `package.json`, and each brings its own commands, build steps, `stack doctor` checks, environment variables and agent rules; the core imports none of them.
 5. **Safe by default, not by discipline.** Local tooling and preview builds refuse the production database; dev and preview data come from a fake `seed` branch; sign-in never creates a user; authorization is checked on every request.
@@ -75,7 +75,7 @@ uvx --from copier==9.19.1 copier copy --trust gh:wwchen/bootstrap-stack my-app
 cd my-app
 ```
 
-Copier asks for the app's name, whether to offer Google sign-in, and whether to add a scheduled-job route, then runs `git init` (on `main`, unless the folder is already in a repository), installs dependencies and writes the stack blocks (the template's tasks, which is why it needs `--trust`). Then follow `docs/runbook.md` to create the Neon project, seed it, and wire Vercel.
+Copier asks for the app's name, the packages it starts with (a database, sign-in, mail: all of them by default), whether to offer Google sign-in, and whether to add a scheduled-job route, then runs `git init` (on `main`, unless the folder is already in a repository), installs dependencies and writes the stack blocks (the template's tasks, which is why it needs `--trust`). Then follow `docs/runbook.md` to create the Neon project, seed it, and wire Vercel.
 
 ## Keep an app current
 
@@ -85,7 +85,7 @@ A release publishes the packages, tags `vX.Y.Z`, and moves the template and the 
 
 ```sh
 pnpm install
-pnpm example   # renders the template into examples/basic; needs Copier: `uv` or `copier` on PATH
+pnpm example   # renders the template into examples/basic and examples/minimal; needs Copier: `uv` or `copier` on PATH
 pnpm lint && pnpm -r build && pnpm typecheck && pnpm test
 ```
 
@@ -93,13 +93,13 @@ Commits follow conventional-commit style: release-please reads them to choose th
 
 Prose is never hard-wrapped: each paragraph or list item in a comment or a Markdown file is one line. `pnpm lint` fails on a wrapped one, and `node scripts/check-wraps.mjs --fix` joins it.
 
-To move a pinned version (a dependency or peer of a package: `next`, `react`, the lew-ds packages, `drizzle-orm`, …), edit it in the `packages/*/package.json` that names it (in each, when several do), then run `pnpm sync-pins`: it writes the version into the template, renders the example again and updates the lockfile. The toolchain test fails while they disagree.
+To move a pinned version (a dependency or peer of a package: `next`, `react`, the lew-ds packages, `drizzle-orm`, …), edit it in the `packages/*/package.json` that names it (in each, when several do), then run `pnpm sync-pins`: it writes the version into the template, renders the examples again and updates the lockfile. The toolchain test fails while they disagree.
 
 | Path | What it is |
 |---|---|
 | `packages/stack`, `packages/db`, `packages/auth`, `packages/notify`, `packages/infra`, `packages/upgrade` | `@wwchen/stack`, `@wwchen/stack-db`, `@wwchen/stack-auth`, `@wwchen/stack-notify`, `@wwchen/stack-infra`, `@wwchen/stack-upgrade`, each built with `tsc` |
 | `template/`, `copier.yml` | the Copier template |
-| `examples/basic` | the template rendered by `pnpm example` (git-ignored) |
+| `examples/basic`, `examples/minimal` | the template rendered by `pnpm example`, with every package and with the core and infra alone (git-ignored) |
 | `.github/workflows/app-ci.yml` | the CI apps call (`ci-passed` is the one required check) |
 | `docs/` | `runbook.md` (setting up and running an app) and `upgrading.md` |
 

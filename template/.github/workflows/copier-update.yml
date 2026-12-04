@@ -4,7 +4,7 @@
 #   1. sets @wwchen/stack and the suite's other @wwchen/stack-* packages in package.json to that exact version, and the peers of those packages (next, react, drizzle-orm, drizzle-kit, PGlite, the lew-ds packages) to the exact versions they name (a peer two packages name at different versions stops the run);
 #   2. points .github/workflows/ci.yml at the matching `app-ci.yml@vX.Y.Z`;
 #   3. `pnpm install`;
-#   4. `copier update --vcs-ref vX.Y.Z` (the template files of that release, then its tasks: `pnpm dlx @wwchen/stack-upgrade`, which moves the app onto that release and lists in the PR whatever it leaves to change by hand, and `stack db:upgrade`, which generates any stack table's migration);
+#   4. `copier update --vcs-ref vX.Y.Z` (the template files of that release, then its tasks: `pnpm dlx @wwchen/stack-upgrade`, which moves the app onto that release and lists in the PR whatever it leaves to change by hand, and, with a database, `stack db:upgrade`, which generates any stack table's migration);
 #   5. `stack sync`, then commits and opens `stack/vX.Y.Z`.
 # Renovate leaves the stack's packages, its peers and this file alone, so CI on the PR sees package, workflow and template at one version. A PR with Copier conflicts (`.rej` files or conflict markers) is opened as a draft (an open one goes back to draft) and this run fails, so a person resolves it. A re-run never overwrites a person's commits on the branch.
 #

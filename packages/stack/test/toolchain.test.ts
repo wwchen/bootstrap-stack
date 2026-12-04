@@ -8,11 +8,12 @@ const read = (path: string) => readFileSync(fileURLToPath(new URL(path, repoRoot
 
 const rootPkg = JSON.parse(read("package.json"));
 const stackPkg = JSON.parse(read("packages/stack/package.json"));
-/** The template's package.json, its two answers filled in. */
+/** The template's package.json with every package chosen: its two answers filled in, and the tags around each package's lines dropped. */
 const templatePkg = JSON.parse(
   read("template/package.json.jinja")
     .replaceAll("{{ app_slug }}", "app")
-    .replaceAll("{{ stack_version }}", "0.0.0"),
+    .replaceAll("{{ stack_version }}", "0.0.0")
+    .replace(/\{%-? (?:if [a-z_]+|endif) %\}\n?/g, ""),
 );
 type PackageJson = {
   name: string;
@@ -373,15 +374,23 @@ describe("toolchain", () => {
     expect(skipped).toMatch(/^ {2}- pnpm-lock\.yaml$/m);
   });
 
+  // The same for what `stack sync` (a task) writes from the packages: the old render's record and generated modules follow its answers, the app's follow its package.json, and their difference patched in would leave conflict markers where the workflow's own `stack sync` runs next.
+  it("copier.yml never patches the app's file record or generated modules on update", () => {
+    const skipped = read("copier.yml").split("_skip_if_exists:")[1]?.split("\n_tasks:")[0] ?? "";
+    expect(skipped).toMatch(/^ {2}- stack\.files\.json$/m);
+    expect(skipped).toMatch(/^ {2}- src\/stack\/\*\*$/m);
+  });
+
   it("copier.yml refuses app names that would break the source they render into", () => {
     const validator = read("copier.yml").split("\napp_name:")[1]?.split("\napp_slug:")[0] ?? "";
     expect(validator).toContain("regex_search('[\"\\\\\\\\{}<>]')");
     const templates = readdirSync(fileURLToPath(new URL("template/", repoRoot)), {
       recursive: true,
       encoding: "utf8",
-    }).filter((f) => /\.tsx?\.jinja$/.test(f));
+    }).filter((f) => /\.tsx?(\{% endif %\})?\.jinja$/.test(f));
     for (const file of templates) {
-      const text = read(`template/${file}`);
+      // Copier's conditional names hold `%`, which a URL path must escape.
+      const text = read(`template/${encodeURI(file)}`);
       expect(text, file).not.toMatch(/["'`]\{\{\s*app_name/);
     }
     expect(read("template/src/app/layout.tsx.jinja")).toContain("title: {{ app_name | tojson }},");
