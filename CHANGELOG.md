@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.1](https://github.com/wwchen/bootstrap-stack/compare/v0.11.0...v0.11.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **upgrade:** remove an app's plain string field that a package's env fragment defines ([#59](https://github.com/wwchen/bootstrap-stack/issues/59)) ([dd4202b](https://github.com/wwchen/bootstrap-stack/commit/dd4202b80e3cb463b144f7526795d676b977b5c8))
+
 ## [0.11.0](https://github.com/wwchen/bootstrap-stack/compare/v0.10.1...v0.11.0) (2026-12-04)
 
 
