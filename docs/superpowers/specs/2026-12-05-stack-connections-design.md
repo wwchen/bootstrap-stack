@@ -8,10 +8,10 @@ The suite's rule is that the core knows no optional package. Connected accounts 
 
 The owner also wants a new app that connects accounts to start wired: answering yes to a Copier question gives it working start and callback routes, the table and its migration, and a test, as answering yes to sign-in gives it sign-in.
 
-Today the code is `packages/stack/src/connections/` (`crypto.ts`, `env.ts`, `index.ts`, `providers.ts`, `table.ts`, about 390 lines), exported as `@wwchen/stack/connections` and `@wwchen/stack/connections/env`. Two apps use it, differently:
+Today the code is `packages/stack/src/connections/` (`crypto.ts`, `env.ts`, `index.ts`, `providers.ts`, `table.ts`, about 390 lines), exported as `@wwchen/stack/connections` and `@wwchen/stack/connections/env`. An app may use it in either of two ways:
 
-- One uses the whole flow: `createConnections`, `connectionTable`, a `ConnectionProvider` of its own, and start and callback routes it wrote itself, at a callback path already registered with its provider. Its tests call `encryptToken` and `parseEncryptionKey`. Its env lists `[...fragments, connectionsEnv]`.
-- The other imports only `connectionsEnv`. It encrypts a token of its own with its own code, in a different stored format, and requires `TOKEN_ENCRYPTION_KEY` in production through its own `productionRequired`.
+- An app may use the whole flow: `createConnections`, `connectionTable`, a `ConnectionProvider` of its own, and start and callback routes it wrote itself, at a callback path of its own already registered with its provider. Its tests may call `encryptToken` and `parseEncryptionKey`. Its env lists `[...fragments, connectionsEnv]`.
+- An app may import only `connectionsEnv`, encrypting a token of its own with its own code, in its own stored format, and requiring `TOKEN_ENCRYPTION_KEY` in production through its own `productionRequired`.
 
 The template has no connections code: no app has ever had connections from it.
 
@@ -19,16 +19,16 @@ The template has no connections code: no app has ever had connections from it.
 
 1. `@wwchen/stack-connections` holds the connected accounts' code, env fragment, agent rules, `.env.example` variable and `stack doctor` check.
 2. The core holds nothing of connected accounts: no export, peer, block line, variable or doctor check names them or `TOKEN_ENCRYPTION_KEY`, and it imports no `drizzle-orm`. A boundary test proves it.
-3. Both existing apps move to 0.13 with the upgrade, through `copier update` or by hand: the package is added, their imports move, their env takes the generated fragments alone, and every stored token still decrypts.
+3. An app of either shape moves to 0.13 with the upgrade, through `copier update` or by hand: the package is added, its imports move, its env takes the generated fragments alone, and every stored token still decrypts.
 4. A new app that answers yes to `connections` gets a working flow with no provider yet: `src/lib/connections.ts`, the schema's `connection` table and its migration, the start and callback routes, and an integration test of both.
 5. `examples/basic` answers yes, so this repository's CI builds and tests that wiring on every change. `examples/minimal` gets nothing of connected accounts.
 
 ## Non-goals
 
-- Changing what the code does or what it exports. Only the paths move; the one addition is the doctor warning for a Production without the key (see "The package"). `TOKEN_ENCRYPTION_KEY` stays optional in the fragment: production-required would also apply on every preview (Vercel runs previews with `NODE_ENV=production`), and no app is known to need that.
+- Changing what the code does or what it exports. Only the paths move; the one addition is the doctor warning for a Production without the key (see "The package"). `TOKEN_ENCRYPTION_KEY` stays optional in the fragment: production-required would also apply on every preview (Vercel runs previews with `NODE_ENV=production`), and an app that wants the key required in production lists it in its own `productionRequired`.
 - Any UI in the template: no connect button, list of connections or disconnect action. The README shows them.
 - A provider in the package. Each app writes its own `ConnectionProvider`.
-- Taking over either existing app's own code: the custom routes of the one, the token encryption of the other.
+- Taking over an app's own code: routes it wrote itself, or token encryption of its own.
 - Commands, build steps, a health check, settings or a `stack check` check for the package.
 - Rotating `TOKEN_ENCRYPTION_KEY`.
 
@@ -46,13 +46,13 @@ How to move it:
 
 - **A. A clean move (chosen).** All of it goes into the new package in one breaking release; the upgrade adds the package and moves imports, as 0.11's and 0.12's do.
 - **B. The old paths passing through to the package until 0.14.** The core would depend on the package, the reverse of the suite's rule; fe's design rejected the same.
-- **C. Token encryption apart from the flow**, kept in the core or as its own package, since one app uses only the key. The core would still name `TOKEN_ENCRYPTION_KEY`, or the suite would gain a second npm name for about 50 lines. The key's rules (encrypted at rest, kept forever, Preview's own) apply to both apps alike.
+- **C. Token encryption apart from the flow**, kept in the core or as its own package, since an app may use only the key. The core would still name `TOKEN_ENCRYPTION_KEY`, or the suite would gain a second npm name for about 50 lines. The key's rules (encrypted at rest, kept forever, Preview's own) apply to an app of either shape alike.
 - **D. Folded into `@wwchen/stack-auth`.** One npm name fewer, but every app with sign-in would get the key, the rule and the check, connected accounts or not: the same cost, moved from the core to auth.
 
 What a new app that answers yes gets:
 
 - **Starter files, written once (chosen).** The template scaffolds `src/lib/connections.ts`, the schema's table, the two routes and a test; the app edits them from there.
-- **Routes the package owns.** `stack sync` would write `/api/connections/[provider]/start` and `/callback`, as auth owns its route, so a fix would reach every app. Every app with the package would then carry that pair, including the app whose callback path is registered elsewhere, and the routes' needs differ by app (where a signed-out person goes, what an unknown provider shows).
+- **Routes the package owns.** `stack sync` would write `/api/connections/[provider]/start` and `/callback`, as auth owns its route, so a fix would reach every app. Every app with the package would then carry that pair, including an app whose callback path is registered at a path of its own, and the routes' needs differ by app (where a signed-out person goes, what an unknown provider shows).
 - **Nothing scaffolded**, the answer adding only the dependency (the "trimmed move" the owner weighed). Cheaper, but a new app starts from the README, and nothing in this repository exercises the wiring.
 
 The owner chose A and starter files.
@@ -136,7 +136,7 @@ Nothing goes into pnpm's release-age hold by hand: no package the workflow insta
 
 Anything it cannot rewrite it prints as `<file>:<line>: <what to do>`. It changes nothing on an app already moved. An app that adopted the stack later runs `pnpm dlx @wwchen/stack-upgrade@0.13.0`, then `stack sync`. `docs/upgrading.md` and the upgrade's README describe the step.
 
-The two app shapes, for the fixtures: an app that uses the whole flow (the package's `createConnections`, `connectionTable`, its own provider, its own routes at a callback path of its own, `encryptToken` in a test, and `[...fragments, connectionsEnv]`); and an app that imports only `connectionsEnv`, encrypts a token with its own code, and lists `TOKEN_ENCRYPTION_KEY` in its own `productionRequired`.
+The app shapes the fixtures cover: an app that uses the whole flow (the package's `createConnections`, `connectionTable`, its own provider, its own routes at a callback path of its own, `encryptToken` in a test, and `[...fragments, connectionsEnv]`); and an app that imports only `connectionsEnv`, encrypts a token with its own code, and lists `TOKEN_ENCRYPTION_KEY` in its own `productionRequired`.
 
 ## Release
 
@@ -157,15 +157,15 @@ The two app shapes, for the fixtures: an app that uses the whole flow (the packa
 - `examples/basic`: it lists the package and has the starter files; its `drizzle/` has the generated `connection` migration, and `stack check` passes; its `connections.test.ts` passes, on PGlite and on CI's Postgres job.
 - The template's migration-history test is unchanged and still passes: the committed history gains nothing.
 - Copier (`copier-tasks.test.ts`): a new app with `connections` gets the starter files, the dependency and the schema export, and its copy task generates the `connection` migration; `--data connections=true` without `sign_in` is refused; `copier update --defaults` of an app with sign-in made before the question gains no connections file and no change to its schema.
-- The upgrade: 0.12 fixtures of both app shapes in, 0.13 out; 0.11 fixtures through both steps; a 0.9 app that names `TOKEN_ENCRYPTION_KEY`; a second run changes nothing; an already-moved app hears nothing; an app that uses connected accounts without db is refused with every file unchanged; an app on 0.13 that lists no package but names `TOKEN_ENCRYPTION_KEY` in its own code gets nothing added; a list the env edit cannot read prints the by-hand line.
-- Each app's upgrade PR is the last check, after the release: its tests pass, and the app that uses the whole flow connects an account on its preview.
+- The upgrade: 0.12 fixtures of each app shape in, 0.13 out; 0.11 fixtures through both steps; a 0.9 app that names `TOKEN_ENCRYPTION_KEY`; a second run changes nothing; an already-moved app hears nothing; an app that uses connected accounts without db is refused with every file unchanged; an app on 0.13 that lists no package but names `TOKEN_ENCRYPTION_KEY` in its own code gets nothing added; a list the env edit cannot read prints the by-hand line.
+- An app's upgrade PR is the last check, after the release: its tests pass, and an app that uses the whole flow connects an account on its preview.
 
 ## Risks
 
 - A fourth breaking release in a row. An app still on 0.11 or earlier takes 0.12's step and 0.13's in one run.
-- The app that encrypts its own token takes a package whose flow it does not use. It gains the package's blocks and doctor checks, which apply to it, and needs nothing it lacks: it has db and `drizzle-orm`.
+- An app that encrypts its own token takes a package whose flow it does not use. It gains the package's blocks and doctor checks, which apply to it, and needs the package's peers, db and `drizzle-orm`: the upgrade refuses one without db, naming the fix.
 - An app that adds the package by hand and forgets the table's export has a flow that fails at its first connect. The README says what to add; nothing checks it.
-- `.copier-answers.yml` of the app that uses the whole flow records `connections: false` after its update (`--defaults` answers the new question with its default). Every later `copier update` renders with that answer, so the starter files never reach it, which is what it wants: its own routes stay its own. Answering yes there later would write the starter files beside its own and a second `connection` export into its schema; nothing guards against it but the answer.
+- `.copier-answers.yml` of an existing app with routes of its own records `connections: false` after its update (`--defaults` answers the new question with its default). Every later `copier update` renders with that answer, so the starter files never reach it, which is what it wants: its own routes stay its own. Answering yes there later would write the starter files beside its own and a second `connection` export into its schema; nothing guards against it but the answer.
 
 ## Left to the builder
 
