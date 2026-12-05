@@ -83,8 +83,9 @@ _skip_if_exists:
   - src/lib/auth.ts
   - src/lib/mail.ts
   - src/lib/connections.ts
-  - src/app/api/connections/[provider]/start/route.ts
-  - src/app/api/connections/[provider]/callback/route.ts
+  # Copier reads each entry as a gitignore pattern, where brackets are a character class: a literal `[provider]` is escaped.
+  - src/app/api/connections/\[provider\]/start/route.ts
+  - src/app/api/connections/\[provider\]/callback/route.ts
   - tests/**
 
 _tasks:

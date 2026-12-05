@@ -105,6 +105,45 @@ const copier = ((): [string, string[]] | undefined => {
   return undefined;
 })();
 
+/** The Python Copier runs in, as `copier`'s own: its `pathspec` is the one that matches `_skip_if_exists`. */
+const copierPython = ((): [string, string[]] | undefined => {
+  if (!copier) return undefined;
+  const [bin, prefix] = copier;
+  if (bin === "uvx") return ["uvx", [...prefix.slice(0, -1), "python"]];
+  const path = spawnSync("sh", ["-c", "command -v copier"], { encoding: "utf8" }).stdout.trim();
+  const shebang = readFileSync(path, "utf8")
+    .split("\n")[0]
+    ?.match(/^#!(\S+)/)?.[1];
+  return shebang ? [shebang, []] : undefined;
+})();
+
+/** Every `_skip_if_exists` entry, as `copier.yml` writes it. */
+const skipIfExists = ((copierYml.split("\n_skip_if_exists:\n")[1] ?? "").split(/\n(?=\S)/)[0] ?? "")
+  .split("\n")
+  .map((line) => line.match(/^ {2}- (.*)$/)?.[1])
+  .filter((entry): entry is string => entry !== undefined);
+
+describe.skipIf(!copierPython)("Copier's _skip_if_exists", () => {
+  // Copier matches each entry as a gitignore pattern, where `[provider]` is a character class: an entry naming a path with brackets must escape them, or it skips nothing and an update overwrites the app's file.
+  it("matches the path each literal entry names, under Copier's own matcher", () => {
+    const literal = skipIfExists.filter((entry) => !entry.includes("*") && !entry.includes("{%"));
+    expect(literal).toContain("src/lib/connections.ts");
+    const script = [
+      "import json, sys",
+      "from pathspec import PathSpec",
+      "from copier._main import _pathspec_pattern",
+      "entries = json.loads(sys.argv[1])",
+      "print(json.dumps([e for e in entries if not PathSpec.from_lines(_pathspec_pattern, [e]).match_file(e.replace('\\\\', ''))]))",
+    ].join("\n");
+    const [bin, prefix] = copierPython as [string, string[]];
+    const result = spawnSync(bin, [...prefix, "-c", script, JSON.stringify(literal)], {
+      encoding: "utf8",
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual([]);
+  });
+});
+
 /** Every file under `dir`, path and text. */
 const files = (dir: string) =>
   readdirSync(dir, { recursive: true, withFileTypes: true })
