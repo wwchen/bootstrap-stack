@@ -31,6 +31,12 @@ function specifiers(text: string): string[] {
 /** A source file's path under src/, with `/` separators. */
 const underSrc = (file: string) => relative(src, file).split(sep).join("/");
 
+/** Every file under `dir`, at any depth. */
+const textFiles = (dir: string): string[] =>
+  readdirSync(dir, { recursive: true, encoding: "utf8" })
+    .map((f) => join(dir, f))
+    .filter((file) => statSync(file).isFile());
+
 const sourceFiles = (): string[] =>
   readdirSync(src, { recursive: true, encoding: "utf8" })
     .filter((f) => /\.tsx?$/.test(f))
@@ -135,6 +141,16 @@ describe("the core's boundary", () => {
         underSrc(file),
       ).toEqual([]);
     }
+  });
+
+  it("names nothing of connected accounts in blocks/, files/, configs/ or README.md", () => {
+    const hits = [
+      ...["blocks", "files", "configs"].flatMap((dir) => textFiles(join(root, dir))),
+      join(root, "README.md"),
+    ]
+      .filter((file) => CONNECTIONS.test(readFileSync(file, "utf8")))
+      .map((file) => relative(root, file).split(sep).join("/"));
+    expect(hits).toEqual([]);
   });
 
   // Every text the core ships (sources, blocks, configs, owned files) names no database variable and no database tooling.

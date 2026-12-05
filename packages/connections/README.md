@@ -35,6 +35,10 @@ export const connections = createConnections({
 
 The callback lands on `next` with `?connection=<provider>&result=<code>`, where the code is one of `connected`, `invalid`, `expired`, `wrong_user`, `denied`, `exchange` or `taken`. It accepts a code only when the signed state holds, has not expired (10 minutes), this browser started the flow (a one-off HttpOnly cookie) and the same person is still signed in. Register `<APP_URL>/api/connections/<provider>/callback` as the provider's redirect URL. One account at a provider can be connected to one person here; removing a person removes their connections.
 
+## In the `stack` command
+
+The package's `./stack` entry gives `stack sync` its `CLAUDE.md`, `AGENTS.md` and `.env.example` blocks, its rules for writing a provider (`.claude/rules/stack-connections.md`, an owned file) and its env fragment. It gives `stack doctor` two warnings: one when `TOKEN_ENCRYPTION_KEY` is one variable for Production and Preview, and one when no `TOKEN_ENCRYPTION_KEY` targets Production, where the first connect would fail. The `stack` command orders it after `@wwchen/stack-db` and refuses an app that lists it without the database package.
+
 ## Adding it to an app
 
 1. List `@wwchen/stack-connections` in the app's `package.json` at the stack's version, and install.

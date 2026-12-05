@@ -136,10 +136,10 @@ describe("an app of the core, infra and fe alone", () => {
     expect(run.out).toEqual(["stack check: all passed"]);
   });
 
-  it("the blocks, .env.example and stack.files.json name no database, sign-in or mail", () => {
+  it("the blocks, .env.example and stack.files.json name no database, sign-in, mail or connected accounts", () => {
     rendered(minimal);
     const absent =
-      /@wwchen\/stack-(db|auth|notify)|DATABASE_URL|\.neon|BETTER_AUTH_SECRET|RESEND_API_KEY/;
+      /@wwchen\/stack-(db|auth|notify|connections)|DATABASE_URL|\.neon|BETTER_AUTH_SECRET|RESEND_API_KEY|TOKEN_ENCRYPTION_KEY/;
     for (const file of [
       "AGENTS.md",
       "CLAUDE.md",

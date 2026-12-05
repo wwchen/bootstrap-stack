@@ -1,4 +1,4 @@
-import { rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { CliError } from "../src/cli/context.ts";
@@ -72,6 +72,35 @@ describe("discover", () => {
         "@scope/auth needs @scope/notify: `pnpm add @scope/notify@1.0.0`. Nothing was run.",
       ].join("\n"),
     );
+  });
+
+  // Connected accounts' tokens live in the app's database: its package's peers name the database package, and not sign-in.
+  describe("an app that lists @wwchen/stack-connections", () => {
+    const peers = Object.keys(
+      (
+        JSON.parse(
+          readFileSync(new URL("../../connections/package.json", import.meta.url), "utf8"),
+        ) as { peerDependencies: Record<string, string> }
+      ).peerDependencies,
+    );
+
+    it("is refused without @wwchen/stack-db, naming the fix", () => {
+      const root = layout([
+        { name: "@wwchen/stack-connections", peers },
+        { name: "@wwchen/stack-db", listed: false },
+      ]);
+      expect(refusal(root)).toBe(
+        "@wwchen/stack-connections needs @wwchen/stack-db: `pnpm add @wwchen/stack-db@1.0.0`. Nothing was run.",
+      );
+    });
+
+    it("loads it after @wwchen/stack-db, with no sign-in", () => {
+      const root = layout([
+        { name: "@wwchen/stack-connections", peers },
+        { name: "@wwchen/stack-db" },
+      ]);
+      expect(names(root)).toEqual(["@wwchen/stack-db", "@wwchen/stack-connections"]);
+    });
   });
 
   it("ignores optional peers and peers that are not stack packages", () => {
