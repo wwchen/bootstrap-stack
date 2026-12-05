@@ -148,7 +148,10 @@ describe("the core's boundary", () => {
       ...["blocks", "files", "configs"].flatMap((dir) => textFiles(join(root, dir))),
       join(root, "README.md"),
     ]
-      .filter((file) => CONNECTIONS.test(readFileSync(file, "utf8")))
+      .filter((file) => {
+        const text = readFileSync(file, "utf8");
+        return CONNECTIONS.test(text) || /[Cc]onnected-account/.test(text);
+      })
       .map((file) => relative(root, file).split(sep).join("/"));
     expect(hits).toEqual([]);
   });
