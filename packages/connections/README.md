@@ -41,6 +41,6 @@ The package's `./stack` entry gives `stack sync` its `CLAUDE.md`, `AGENTS.md` an
 
 ## Adding it to an app
 
-1. List `@wwchen/stack-connections` in the app's `package.json` at the stack's version, and install.
+1. List `@wwchen/stack-connections` in the app's `package.json` at the stack's version, install, then `pnpm exec stack sync` (it writes the generated fragments, the blocks and the rules file).
 2. Add the table to `src/db/schema.ts`, beside the app's user table: `export const connection = connectionTable(appUser);`
 3. Generate its migration: `pnpm exec stack db:upgrade` (or `pnpm db:generate add_connections`).
