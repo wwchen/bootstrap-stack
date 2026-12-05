@@ -85,6 +85,7 @@ Delete the test's exception for `src/connections/`. `textFiles(dir)` lists every
 - [ ] **Step 2: Run it to see it fail**
 
 Run: `pnpm --filter @wwchen/stack test test/boundary.test.ts`
+
 Expected: FAIL, listing the `./connections` exports, `drizzle-orm`, and `src/connections/*` and `blocks/*` matches. The block and README matches stay red until Task 2.
 
 - [ ] **Step 3: Create `packages/connections` and move the code.**
@@ -134,6 +135,7 @@ Expected: FAIL, listing the `./connections` exports, `drizzle-orm`, and `src/con
 - [ ] **Step 2: Run them to see them fail**
 
 Run: `pnpm --filter @wwchen/stack-connections test`
+
 Expected: FAIL, "Cannot find module '../src/stack.ts'".
 
 - [ ] **Step 3: Write the entry, the checks, the blocks and the rules file.**
@@ -169,6 +171,7 @@ Expected: FAIL, "Cannot find module '../src/stack.ts'".
 - [ ] **Step 2: Run them**
 
 Run: `pnpm --filter @wwchen/stack-connections test test/table-history.test.ts`
+
 Expected: PASS against the unchanged table. Then check the test can fail: temporarily rename a column in `src/table.ts` and see it fail. Revert the rename.
 
 - [ ] **Step 3: Commit:** `test(connections): hold connectionTable to its migration history`.
@@ -195,6 +198,7 @@ Expected: PASS against the unchanged table. Then check the test can fail: tempor
 - [ ] **Step 2: Run them to see them fail**
 
 Run: `pnpm --filter @wwchen/stack test test/copier-tasks.test.ts`
+
 Expected: FAIL; Copier reports `connections` as an unknown answer, or the files are absent.
 
 - [ ] **Step 3: Add the question and the files.**
@@ -240,6 +244,7 @@ Expected: FAIL; Copier reports `connections` as an unknown answer, or the files 
 - [ ] **Step 2: Run them to see them fail**
 
 Run: `pnpm --filter @wwchen/stack-upgrade test test/release-0-13.test.ts`
+
 Expected: FAIL; the package is not added and the imports do not move.
 
 - [ ] **Step 3: Write the step.**
