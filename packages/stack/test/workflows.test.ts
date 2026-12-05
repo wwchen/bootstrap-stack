@@ -173,12 +173,13 @@ describe("workflows", () => {
     }
   });
 
-  // An example's `stack sync` loads the workspace's packages from its package.json: its blocks and files can be written only once they are built and the example is linked.
-  it("this repository's CI and `pnpm example` build, render, install, then sync both examples", () => {
+  // An example's `stack sync` loads the workspace's packages from its package.json: its blocks and files can be written only once they are built and the example is linked. Before it, basic's `stack db:upgrade` generates its `connection` migration, as Copier's task does for a new app.
+  it("this repository's CI and `pnpm example` build, render, install, upgrade basic's database, then sync both examples", () => {
     const order = [
       'pnpm --filter "./packages/**" build',
       "node scripts/render-example.mjs",
       "pnpm install",
+      "pnpm --dir examples/basic exec stack db:upgrade",
       "pnpm --dir examples/basic exec stack sync",
       "pnpm --dir examples/minimal exec stack sync",
     ];
@@ -193,15 +194,16 @@ describe("workflows", () => {
     for (const [name, job] of Object.entries(jobs)) {
       const runs = [...job.matchAll(/^ {6}- run: (.+)$/gm)].map((m) => m[1]);
       const at = runs.indexOf(order[0]);
-      expect(runs.slice(at, at + 5), name).toEqual([
+      expect(runs.slice(at, at + 6), name).toEqual([
         order[0],
         order[1],
         "pnpm install --frozen-lockfile",
         order[3],
         order[4],
+        order[5],
       ]);
       const next = name === "check" ? "pnpm lint" : "pnpm test";
-      expect(runs.indexOf(next), name).toBeGreaterThan(at + 4);
+      expect(runs.indexOf(next), name).toBeGreaterThan(at + 5);
     }
     expect(text).not.toContain("--no-blocks");
   });
@@ -692,6 +694,7 @@ describe("workflows", () => {
       /- uses: astral-sh\/setup-uv@[0-9a-f]{40} # v[\d.]+\n/,
       /- run: node scripts\/render-example\.mjs\n/,
       /- run: pnpm install --frozen-lockfile\n/,
+      /- run: pnpm --dir examples\/basic exec stack db:upgrade\n/,
       /- run: pnpm --dir examples\/basic exec stack sync\n/,
       /- run: pnpm --dir examples\/minimal exec stack sync\n/,
     ];

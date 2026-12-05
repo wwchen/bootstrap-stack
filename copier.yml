@@ -82,6 +82,9 @@ _skip_if_exists:
   - src/lib/db.ts
   - src/lib/auth.ts
   - src/lib/mail.ts
+  - src/lib/connections.ts
+  - src/app/api/connections/[provider]/start/route.ts
+  - src/app/api/connections/[provider]/callback/route.ts
   - tests/**
 
 _tasks:
@@ -113,7 +116,7 @@ app_slug:
     {% if not (app_slug | regex_search('^[a-z0-9]+(-[a-z0-9]+)*$')) %}Use lower-case letters,
     digits and single hyphens.{% endif %}
 
-# The packages the app starts with. Each answer decides package.json's dependencies and scripts and the scaffold-once files; from then on the app's package.json is its list of packages, where it adds or drops one. The defaults are every package: an app whose answers lack these questions has all of them, and `copier update --defaults` must render it whole.
+# The packages the app starts with. Each answer decides package.json's dependencies and scripts and the scaffold-once files; from then on the app's package.json is its list of packages, where it adds or drops one. The defaults are every package: an app whose answers lack these questions has all of them, and `copier update --defaults` must render it whole. Connected accounts are the exception, defaulting to no: no app made before that question had them from the template, and an existing app's `copier update` must not gain their files.
 database:
   type: bool
   help: A Postgres database (@wwchen/stack-db, Drizzle; src/lib/db.ts, src/db/schema.ts, drizzle.config.ts, drizzle/, db/seed.ts)
@@ -143,6 +146,15 @@ google_sign_in:
   help: Offer "Continue with Google" for users already added (needs GOOGLE_CLIENT_ID/SECRET)
   when: "{{ sign_in }}"
   default: false
+
+connections:
+  type: bool
+  help: Let signed-in people connect their accounts at other services (OAuth), so the app works on their behalf (@wwchen/stack-connections; src/lib/connections.ts, the connect routes, the connection table; needs TOKEN_ENCRYPTION_KEY)
+  when: "{{ sign_in }}"
+  default: false
+  validator: >-
+    {% if connections and not sign_in %}Connected accounts belong to signed-in people: answer
+    sign_in yes, or connections no.{% endif %}
 
 cron_route:
   type: bool

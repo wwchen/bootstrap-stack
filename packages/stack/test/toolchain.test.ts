@@ -38,10 +38,6 @@ const pinsOf = (pkg: PackageJson): [name: string, version: string][] =>
 const UPGRADE = "@wwchen/stack-upgrade";
 /** The suite's packages an app depends on: every one but the upgrade. */
 const appPackages = suitePackages.filter((name) => name !== UPGRADE);
-/** Connected accounts, which an app lists only when it connects accounts at other services. */
-const CONNECTIONS = "@wwchen/stack-connections";
-/** The suite's packages every app the template renders depends on: every one an app depends on but connected accounts. */
-const templatePackages = appPackages.filter((name) => name !== CONNECTIONS);
 
 /** The source directories of the packages the standing source rules cover, with the prefix their files are named by. */
 const sourceRoots: [prefix: string, dir: string][] = [
@@ -161,18 +157,22 @@ describe("toolchain", () => {
 
   // The app lists the suite's packages it uses, at the stack's version; the app's release-age hold, where it sets one, would stop the copier-update PR installing a release on the day it ships, so the packages and LDS are exempt by pattern, the upgrade (which Copier's task runs with `pnpm dlx`) among them.
   it("the template depends on the suite's packages at the stack's version, and exempts the suite and LDS from pnpm's release-age hold by pattern", () => {
-    expect(appPackages).toContain(CONNECTIONS);
-    expect(templatePackages).toEqual([
+    expect(appPackages).toEqual([
       "@wwchen/stack-auth",
+      "@wwchen/stack-connections",
       "@wwchen/stack-db",
       "@wwchen/stack-fe",
       "@wwchen/stack-infra",
       "@wwchen/stack-notify",
     ]);
+    // Connected accounts only for an app that asks for them.
+    expect(read("template/package.json.jinja")).toContain(
+      '{%- if connections %}\n    "@wwchen/stack-connections": "{{ stack_version }}",\n{%- endif %}\n',
+    );
     expect(suitePackages).toContain(UPGRADE);
     expect(templatePkg.dependencies[UPGRADE]).toBeUndefined();
     expect(templatePkg.devDependencies[UPGRADE]).toBeUndefined();
-    for (const name of templatePackages) {
+    for (const name of appPackages) {
       expect(templatePkg.dependencies[name], name).toBe(templatePkg.dependencies["@wwchen/stack"]);
     }
     const workspace = read(

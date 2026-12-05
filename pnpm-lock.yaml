@@ -187,6 +187,9 @@ importers:
       '@wwchen/stack-auth':
         specifier: workspace:*
         version: link:../../packages/auth
+      '@wwchen/stack-connections':
+        specifier: workspace:*
+        version: link:../../packages/connections
       '@wwchen/stack-db':
         specifier: workspace:*
         version: link:../../packages/db

@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 import { execFileSync, spawnSync } from "node:child_process";
-// Renders the template into the workspace's two apps: `examples/basic`, with every package, and `examples/minimal`, with the core, infra and fe alone. Each is what `copier copy` produces for a new app with those answers, built and tested by this repository's CI. They are never committed; run `pnpm example` to build the packages, render them, install them and sync each.
+// Renders the template into the workspace's two apps: `examples/basic`, with every package (connected accounts among them), and `examples/minimal`, with the core, infra and fe alone. Each is what `copier copy` produces for a new app with those answers, built and tested by this repository's CI. They are never committed; run `pnpm example` to build the packages, render them, install them and sync each.
 //
 //   node scripts/render-example.mjs
 //
-// Copier comes from `uvx` when uv is installed, else `copier` on PATH (a local `.venv/bin`). The template's tasks are skipped (`pnpm install` cannot resolve `workspace:*` outside this workspace). Its one file-changing task, `stack sync`, loads the packages each app's package.json lists, so `pnpm example` runs it in each app after the install.
+// Copier comes from `uvx` when uv is installed, else `copier` on PATH (a local `.venv/bin`). The template's tasks are skipped (`pnpm install` cannot resolve `workspace:*` outside this workspace). Its file-changing tasks, `stack db:upgrade` (which generates `examples/basic`'s `connection` migration, as Copier's task does for a new app) and `stack sync`, load the packages each app's package.json lists, so `pnpm example` runs them after the install.
 import { cpSync, existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
@@ -22,6 +22,7 @@ const EXAMPLES = {
     mail: true,
     cron_route: true,
     google_sign_in: false,
+    connections: true,
     stack_version: "workspace:*",
   },
   minimal: {
