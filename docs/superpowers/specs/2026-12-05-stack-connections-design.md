@@ -25,7 +25,7 @@ The template has no connections code: no app has ever had connections from it.
 
 ## Non-goals
 
-- Changing what the code does or what it exports. Only the paths move. `TOKEN_ENCRYPTION_KEY` stays optional in the fragment: production-required would also apply on every preview (Vercel runs previews with `NODE_ENV=production`), and no app is known to need that.
+- Changing what the code does or what it exports. Only the paths move; the one addition is the doctor warning for a Production without the key (see "The package"). `TOKEN_ENCRYPTION_KEY` stays optional in the fragment: production-required would also apply on every preview (Vercel runs previews with `NODE_ENV=production`), and no app is known to need that.
 - Any UI in the template: no connect button, list of connections or disconnect action. The README shows them.
 - A provider in the package. Each app writes its own `ConnectionProvider`.
 - Taking over either existing app's own code: the custom routes of the one, the token encryption of the other.
@@ -68,8 +68,10 @@ The owner chose A and starter files.
 | `./stack` | the package, for the CLI | none |
 
 - **Peers.** `@wwchen/stack` (`safeNext` from `./http`, the package contracts from the root export, `./vercel` for the doctor check), `@wwchen/stack-db` and `drizzle-orm`, which is required here, not optional. The code does not import db; it is a peer because the tokens live in the app's database and the table's migration reaches the app through db's `stack db:upgrade`. `@wwchen/stack-auth` is not a peer: the code imports nothing from it, `connectionTable` takes the user table as an argument, and an app that only uses the key need not keep auth for it. Signing in is still the flow's precondition: the template asks its question only with sign-in, and the README says a connection belongs to a signed-in user of the app's own auth. The host orders the package after db, and refuses an app that lists it without db, naming the fix, when db is installed (`discover.ts` skips a peer it cannot find on disk; pnpm installs peers, so in practice it is). `zod` is a dependency, for the env fragment, as in auth and db.
-- **The `./stack` entry** returns the package's blocks (`CLAUDE.md`, `AGENTS.md`, `.env.example`), its owned file, its doctor check and its env fragment (`{ from: "@wwchen/stack-connections/env", name: "connectionsEnv" }`). It has no commands, build steps, checks, health check, tracing or settings. Every `stack` command loads it, so at load it imports nothing but the core's contracts: `@wwchen/stack/vercel` loads only when `stack doctor` runs the check.
-- **The doctor check** is `previewOwnSecretsCheck(["TOKEN_ENCRYPTION_KEY"])`, as auth's is for its secrets: a warning when one variable serves Production and Preview.
+- **The `./stack` entry** returns the package's blocks (`CLAUDE.md`, `AGENTS.md`, `.env.example`), its owned file, its doctor checks and its env fragment (`{ from: "@wwchen/stack-connections/env", name: "connectionsEnv" }`). It has no commands, build steps, checks, health check, tracing or settings. Every `stack` command loads it, so at load it imports nothing but the core's contracts: `@wwchen/stack/vercel` loads only when `stack doctor` runs the checks.
+- **The doctor checks** are two warnings, both on `TOKEN_ENCRYPTION_KEY`:
+  - `previewOwnSecretsCheck(["TOKEN_ENCRYPTION_KEY"])`, as auth's is for its secrets: one variable serves Production and Preview.
+  - The package's own check that Production has the key: no variable named `TOKEN_ENCRYPTION_KEY` targets Production, so the first connect in production fails (`encryptionKey` is checked on first use, not when the app starts). Its message says how to make one (`openssl rand -base64 32`) and that the key is kept forever. When `truncated` says the API had more pages than were read, the check stays silent rather than warn about a key that may be on a later page. This is the release's one addition of behaviour: the key stays optional in the fragment, so previews and apps that never connect in production still start without it, and only an app that lists the package sees the warning.
 
 ## What leaves the core
 
@@ -148,7 +150,7 @@ The two app shapes, for the fixtures: an app that uses the whole flow (the packa
 ## Testing
 
 - The core's boundary test: its `package.json` declares no `drizzle-orm`; `src/` imports none; `src/`, `blocks/`, `files/`, `configs/` and the README name no `TOKEN_ENCRYPTION_KEY`, `connectionTable`, `createConnections` or connected-account rule.
-- The package: the moved tests (the crypto, with the stored-`v1` case; the flow); the table's history test (generates nothing new, passes `contractStatements`); its `./stack` entry's blocks and file load; the entry imports no `drizzle-orm` and no `@wwchen/stack/vercel` at load; the doctor check warns on one `TOKEN_ENCRYPTION_KEY` for Production and Preview and passes two.
+- The package: the moved tests (the crypto, with the stored-`v1` case; the flow); the table's history test (generates nothing new, passes `contractStatements`); its `./stack` entry's blocks and file load; the entry imports no `drizzle-orm` and no `@wwchen/stack/vercel` at load; the doctor checks warn on one `TOKEN_ENCRYPTION_KEY` for Production and Preview and pass two, warn when no variable targets Production, and stay silent on a truncated list that lacks it.
 - db: its fixture's own table generates the same SQL as `fixtures/drizzle/0001_connection.sql`.
 - The host: an app that lists the package without db is refused with the fix; one without auth is not.
 - The litmus: `examples/minimal`'s `.env.example`, `CLAUDE.md`, `AGENTS.md` and `stack.files.json` name nothing of connected accounts.
@@ -161,7 +163,7 @@ The two app shapes, for the fixtures: an app that uses the whole flow (the packa
 ## Risks
 
 - A fourth breaking release in a row. An app still on 0.11 or earlier takes 0.12's step and 0.13's in one run.
-- The app that encrypts its own token takes a package whose flow it does not use. It gains the package's blocks and doctor check, which apply to it, and needs nothing it lacks: it has db and `drizzle-orm`.
+- The app that encrypts its own token takes a package whose flow it does not use. It gains the package's blocks and doctor checks, which apply to it, and needs nothing it lacks: it has db and `drizzle-orm`.
 - An app that adds the package by hand and forgets the table's export has a flow that fails at its first connect. The README says what to add; nothing checks it.
 - `.copier-answers.yml` of the app that uses the whole flow records `connections: false` after its update (`--defaults` answers the new question with its default). Every later `copier update` renders with that answer, so the starter files never reach it, which is what it wants: its own routes stay its own. Answering yes there later would write the starter files beside its own and a second `connection` export into its schema; nothing guards against it but the answer.
 
