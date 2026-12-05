@@ -26,6 +26,7 @@ const packages = [
   { dir: "packages/notify", extra: ["blocks/"], bin: false },
   { dir: "packages/auth", extra: ["blocks/", "files/"], bin: false },
   { dir: "packages/infra", extra: ["blocks/"], bin: false },
+  { dir: "packages/connections", extra: [], bin: false },
   { dir: "packages/upgrade", extra: [], bin: true },
 ];
 

@@ -38,6 +38,10 @@ const pinsOf = (pkg: PackageJson): [name: string, version: string][] =>
 const UPGRADE = "@wwchen/stack-upgrade";
 /** The suite's packages an app depends on: every one but the upgrade. */
 const appPackages = suitePackages.filter((name) => name !== UPGRADE);
+/** Connected accounts, which an app lists only when it connects accounts at other services. */
+const CONNECTIONS = "@wwchen/stack-connections";
+/** The suite's packages every app the template renders depends on: every one an app depends on but connected accounts. */
+const templatePackages = appPackages.filter((name) => name !== CONNECTIONS);
 
 /** The source directories of the packages the standing source rules cover, with the prefix their files are named by. */
 const sourceRoots: [prefix: string, dir: string][] = [
@@ -73,16 +77,7 @@ describe("toolchain", () => {
 
   it("the stack depends on zod alone, with these peers", () => {
     expect(Object.keys(stackPkg.dependencies).sort()).toEqual(["zod"]);
-    expect(Object.keys(stackPkg.peerDependencies).sort()).toEqual([
-      "drizzle-orm",
-      "next",
-      "typescript",
-    ]);
-  });
-
-  // The connected accounts' table and queries are the core's only use of drizzle-orm, so an app without them installs none of it.
-  it("drizzle-orm is an optional peer of the stack, for connected accounts", () => {
-    expect(stackPkg.peerDependenciesMeta["drizzle-orm"]).toEqual({ optional: true });
+    expect(Object.keys(stackPkg.peerDependencies).sort()).toEqual(["next", "typescript"]);
   });
 
   it("every package names its dependencies and peers at exact versions, and no two pin one name apart", () => {
@@ -166,7 +161,8 @@ describe("toolchain", () => {
 
   // The app lists the suite's packages it uses, at the stack's version; the app's release-age hold, where it sets one, would stop the copier-update PR installing a release on the day it ships, so the packages and LDS are exempt by pattern, the upgrade (which Copier's task runs with `pnpm dlx`) among them.
   it("the template depends on the suite's packages at the stack's version, and exempts the suite and LDS from pnpm's release-age hold by pattern", () => {
-    expect(appPackages).toEqual([
+    expect(appPackages).toContain(CONNECTIONS);
+    expect(templatePackages).toEqual([
       "@wwchen/stack-auth",
       "@wwchen/stack-db",
       "@wwchen/stack-fe",
@@ -176,7 +172,7 @@ describe("toolchain", () => {
     expect(suitePackages).toContain(UPGRADE);
     expect(templatePkg.dependencies[UPGRADE]).toBeUndefined();
     expect(templatePkg.devDependencies[UPGRADE]).toBeUndefined();
-    for (const name of appPackages) {
+    for (const name of templatePackages) {
       expect(templatePkg.dependencies[name], name).toBe(templatePkg.dependencies["@wwchen/stack"]);
     }
     const workspace = read(

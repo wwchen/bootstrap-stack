@@ -5,7 +5,7 @@ import { z } from "zod";
 export const connectionsEnv = {
   name: "connectionsEnv",
   schema: {
-    // Encrypts connected-account tokens (`@wwchen/stack/connections`): 32 bytes, base64 (`openssl rand -base64 32`). Keep it forever: a new key makes every stored token unreadable.
+    // Encrypts connected-account tokens (`@wwchen/stack-connections`): 32 bytes, base64 (`openssl rand -base64 32`). Keep it forever: a new key makes every stored token unreadable.
     TOKEN_ENCRYPTION_KEY: z
       .string()
       .refine((v) => Buffer.from(v, "base64").length === 32, {

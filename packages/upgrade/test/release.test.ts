@@ -822,11 +822,18 @@ describe("what the edits know of the stack", () => {
     expect(OWN_VERSION).toBe(stackVersion);
   });
 
-  // The database's fragment also defines local tooling's opt-ins, which 0.11's edit drops from the app's own schema.
+  // The database's fragment also defines local tooling's opt-ins, which 0.11's edit drops from the app's own schema. Connected accounts' fragment is `@wwchen/stack-connections/env`, which the examples do not list: its variables are read from the package.
   it("names each fragment where the app imports it, with the variables it defines", async () => {
     const require = createRequire(join(example, "package.json"));
+    const connections = createRequire(
+      fileURLToPath(new URL("../../connections/package.json", import.meta.url)),
+    );
     for (const fragment of Object.values(FRAGMENTS)) {
-      const module = await import(pathToFileURL(require.resolve(fragment.from)).href);
+      const resolved =
+        fragment === FRAGMENTS.connections
+          ? connections.resolve("@wwchen/stack-connections/env")
+          : require.resolve(fragment.from);
+      const module = await import(pathToFileURL(resolved).href);
       const defined = module[fragment.name] as { schema: Record<string, unknown> };
       const vars =
         fragment === FRAGMENTS.db ? [...fragment.vars, ...DB_TOOLING_VARS] : fragment.vars;

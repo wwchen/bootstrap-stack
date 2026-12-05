@@ -110,8 +110,6 @@ describe("an app of the core, infra and fe alone", () => {
     const envs = [
       { id: "env_1", key: "CRON_SECRET", type: "encrypted", target: ["production"] },
       { id: "env_2", key: "CRON_SECRET", type: "encrypted", target: ["preview"] },
-      { id: "env_3", key: "TOKEN_ENCRYPTION_KEY", type: "encrypted", target: ["production"] },
-      { id: "env_4", key: "TOKEN_ENCRYPTION_KEY", type: "encrypted", target: ["preview"] },
     ];
     const run = await stack(dir, ["doctor"], {
       answer: (command, args) => {

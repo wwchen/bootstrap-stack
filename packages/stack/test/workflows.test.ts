@@ -43,8 +43,8 @@ function runShell(script: string, env: Record<string, string>, cwd?: string) {
   });
 }
 
-/** The packages release.yml publishes, dependencies first: fe, db and infra peer on the stack, auth peers on the stack, db and notify, and notify and the upgrade depend on no package of the suite. */
-const releasedInOrder = ["notify", "stack", "fe", "db", "auth", "infra", "upgrade"];
+/** The packages release.yml publishes, dependencies first: fe, db and infra peer on the stack, auth peers on the stack, db and notify, connections peers on the stack and db, and notify and the upgrade depend on no package of the suite. */
+const releasedInOrder = ["notify", "stack", "fe", "db", "auth", "connections", "infra", "upgrade"];
 /** A released package's npm name. */
 const npmName = (name: string) => (name === "stack" ? "@wwchen/stack" : `@wwchen/stack-${name}`);
 
@@ -781,17 +781,19 @@ exit 0
           "packages/fe",
           "packages/db",
           "packages/auth",
+          "packages/connections",
           "packages/infra",
           "packages/upgrade",
         ]);
         const publishes = result.calls.filter((call) => call.startsWith("npm publish"));
-        expect(publishes).toHaveLength(7);
+        expect(publishes).toHaveLength(8);
         const tarballs = [
           "stack-notify",
           "stack",
           "stack-fe",
           "stack-db",
           "stack-auth",
+          "stack-connections",
           "stack-infra",
           "stack-upgrade",
         ].map((n) => `wwchen-${n}-0.7.0.tgz`);
@@ -812,6 +814,8 @@ exit 0
           "npm view @wwchen/stack-db@0.7.0",
           "pnpm pack --pack-destination",
           "npm view @wwchen/stack-auth@0.7.0",
+          "pnpm pack --pack-destination",
+          "npm view @wwchen/stack-connections@0.7.0",
           "pnpm pack --pack-destination",
           "npm view @wwchen/stack-infra@0.7.0",
           "pnpm pack --pack-destination",
@@ -838,13 +842,15 @@ exit 0
         expect(result.stdout).toContain("@wwchen/stack-auth@0.7.0 is already on npm");
         const packs = result.calls.filter((call) => call.startsWith("pnpm pack"));
         expect(packs.map((call) => call.split(" in ")[1])).toEqual([
+          "packages/connections",
           "packages/infra",
           "packages/upgrade",
         ]);
         const publishes = result.calls.filter((call) => call.startsWith("npm publish"));
-        expect(publishes).toHaveLength(2);
-        expect(publishes[0]).toContain("wwchen-stack-infra-0.7.0.tgz");
-        expect(publishes[1]).toContain("wwchen-stack-upgrade-0.7.0.tgz");
+        expect(publishes).toHaveLength(3);
+        expect(publishes[0]).toContain("wwchen-stack-connections-0.7.0.tgz");
+        expect(publishes[1]).toContain("wwchen-stack-infra-0.7.0.tgz");
+        expect(publishes[2]).toContain("wwchen-stack-upgrade-0.7.0.tgz");
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }

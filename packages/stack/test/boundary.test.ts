@@ -93,18 +93,48 @@ describe("the core's boundary", () => {
     expect(contracts.match(/^import\b.*$/gm)).toEqual(['import type { z } from "zod";']);
   });
 
-  // The database is `@wwchen/stack-db`'s: the core loads no driver, migration tool or PGlite, and drizzle-orm only for connected accounts' table and queries.
-  it("imports no pg, drizzle-kit or @electric-sql/* in src/, and drizzle-orm only under src/connections/", () => {
+  // The database is `@wwchen/stack-db`'s: the core loads no driver, migration tool, PGlite or drizzle-orm.
+  it("imports no pg, drizzle-kit or @electric-sql/* in src/", () => {
     const database = /^(?:pg|drizzle-kit|@electric-sql\/[^/]+)(?:\/|$)/;
-    const orm = /^drizzle-orm(?:\/|$)/;
     const hits = sourceFiles().flatMap((file) =>
       specifiers(readFileSync(file, "utf8"))
-        .filter(
-          (s) => database.test(s) || (orm.test(s) && !underSrc(file).startsWith("connections/")),
-        )
+        .filter((s) => database.test(s))
         .map((s) => `${underSrc(file)}: ${s}`),
     );
     expect(hits).toEqual([]);
+  });
+
+  // Connected accounts are `@wwchen/stack-connections`': the core declares, exports, imports and names nothing of them.
+  const CONNECTIONS =
+    /TOKEN_ENCRYPTION_KEY|connectionTable|createConnections|@wwchen\/stack-connections/;
+
+  it("declares no drizzle-orm and no connections export", () => {
+    for (const section of [
+      "dependencies",
+      "devDependencies",
+      "peerDependencies",
+      "peerDependenciesMeta",
+    ] as const)
+      expect(
+        Object.keys(pkg[section] ?? {}).filter(
+          (name) => name.startsWith("drizzle-") || name === "@electric-sql/pglite",
+        ),
+        section,
+      ).toEqual([]);
+    expect(Object.keys(pkg.exports ?? {}).filter((key) => key.startsWith("./connections"))).toEqual(
+      [],
+    );
+  });
+
+  it("names nothing of connected accounts in src/", () => {
+    for (const file of sourceFiles()) {
+      const text = readFileSync(file, "utf8");
+      expect(text, underSrc(file)).not.toMatch(CONNECTIONS);
+      expect(
+        specifiers(text).filter((s) => /^drizzle-orm(?:\/|$)/.test(s)),
+        underSrc(file),
+      ).toEqual([]);
+    }
   });
 
   // Every text the core ships (sources, blocks, configs, owned files) names no database variable and no database tooling.

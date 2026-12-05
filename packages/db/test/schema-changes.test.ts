@@ -53,6 +53,14 @@ describe("pendingStatements", () => {
     expect(await pendingStatements(schema, fixtureMigrations)).toEqual([]);
   });
 
+  it("the fixture's connection table generates 0001_connection.sql unchanged", async () => {
+    const journal = JSON.parse(
+      readFileSync(join(fixtureMigrations, "meta", "_journal.json"), "utf8"),
+    ) as { entries: { tag: string }[] };
+    expect(journal.entries.at(-1)?.tag).toBe("0001_connection");
+    expect(await pendingStatements(schema, fixtureMigrations)).toEqual([]);
+  });
+
   it("gives the CREATE TABLE for a table the migrations do not have", async () => {
     const pending = await pendingStatements({ ...schema, extra }, fixtureMigrations);
     expect(pending).toHaveLength(1);
