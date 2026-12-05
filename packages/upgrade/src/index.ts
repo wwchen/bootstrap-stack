@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// `stack-upgrade`: moves the app in the working directory onto this release of `@wwchen/stack`. Run as `pnpm dlx @wwchen/stack-upgrade@<version>` (Copier's task on `copier update`, or by hand), never installed in the app. It refuses unless the app has that version of the stack installed, then runs the suite move, 0.10's step, 0.11's and 0.12's, so an app on 0.9, 0.10 or 0.11 arrives in one run. Every edit is worked out, and every file it rewrites formatted, before any file is written; each edit is a no-op on an app already moved, and whatever it cannot rewrite is printed as `<file>:<line>: <what to do>`, with exit 0.
+// `stack-upgrade`: moves the app in the working directory onto this release of `@wwchen/stack`. Run as `pnpm dlx @wwchen/stack-upgrade@<version>` (Copier's task on `copier update`, or by hand), never installed in the app. It refuses unless the app has that version of the stack installed, then runs the suite move, 0.10's step, 0.11's, 0.12's and 0.13's, so an app on 0.9, 0.10, 0.11 or 0.12 arrives in one run. Every edit is worked out, and every file it rewrites formatted, before any file is written; each edit is a no-op on an app already moved, and whatever it cannot rewrite is printed as `<file>:<line>: <what to do>`, with exit 0.
 import { spawn } from "node:child_process";
 import { appendFileSync, realpathSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -12,7 +12,7 @@ import {
   type UpgradeDeps,
   UpgradeError,
 } from "./context.ts";
-import { biomeConfig, DB, FE, STACK } from "./modules.ts";
+import { biomeConfig, CONNECTIONS_PKG, DB, FE, INFRA, STACK } from "./modules.ts";
 import {
   BIOME_CONFIG,
   BIOME_JSONC,
@@ -30,7 +30,8 @@ import {
   CONNECTIONS_NAMES,
   type FileEdit,
   fileEdits as fileEdits0_10,
-  usesConnections,
+  importsConnections,
+  namesConnectionsVariable,
 } from "./release-0-10/index.ts";
 import {
   dbImportsEdit,
@@ -48,6 +49,11 @@ import {
   feImportsEdit,
   OWNED as OWNED_0_12,
 } from "./release-0-12/index.ts";
+import {
+  addsConnections,
+  connectionsEnvEdit,
+  connectionsImportsEdit,
+} from "./release-0-13/index.ts";
 import { relocate } from "./relocate.ts";
 import {
   addPackages,
@@ -126,9 +132,33 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
     lists: (name) => listedBefore(name) || suite.includes(name),
     drizzleConfig: files.read(DRIZZLE_CONFIG) !== undefined,
   });
+  // What the app has of connected accounts, in its files before any edit: only a file that names the old path or the variable is parsed.
+  const connections = { referencesOldPath: false, namesKey: false };
+  for (const [path, text] of texts) {
+    if (!CONNECTIONS_NAMES.some((name) => text.includes(name))) continue;
+    const sf = parse(ts, path, text);
+    connections.referencesOldPath ||= importsConnections(ts, sf);
+    connections.namesKey ||= namesConnectionsVariable(ts, sf);
+  }
+  const addsConnectionsPkg = addsConnections({
+    ...connections,
+    listedInfraBefore: listedBefore(INFRA),
+  });
+  // Without the database the package's `stack` entry refuses every command, Copier's tasks among them: refused here, before any file is written.
+  if (addsConnectionsPkg && !listedBefore(DB) && !db) {
+    throw new UpgradeError(
+      `This app uses connected accounts (${CONNECTIONS_PKG}), which keep their tokens in the database: add ${DB} first, or drop the connected-accounts code, then run the upgrade again. Nothing was changed.`,
+    );
+  }
   const packages = addPackages(
     pkgText,
-    [...suite, ...ADDED, ...ADDED_0_12, ...(db ? [DB] : [])],
+    [
+      ...suite,
+      ...ADDED,
+      ...ADDED_0_12,
+      ...(db ? [DB] : []),
+      ...(addsConnectionsPkg ? [CONNECTIONS_PKG] : []),
+    ],
     version,
   );
   const scripts = scriptsEdit(packages.text);
@@ -157,12 +187,7 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
   const todoLines: (() => string[])[] = [];
   const facts: AppFacts = {
     dependsOn: lists,
-    // Only a file that names the module or one of its variables is parsed for it.
-    usesConnections: [...texts].some(
-      ([path, text]) =>
-        CONNECTIONS_NAMES.some((name) => text.includes(name)) &&
-        usesConnections(ts, parse(ts, path, text)),
-    ),
+    usesConnections: connections.referencesOldPath || connections.namesKey,
   };
   const moved: string[] = [];
   const rewritten: string[] = [];
@@ -177,8 +202,12 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
       ts,
       path,
       text,
-      [moveImports, dbImportsEdit, feImportsEdit],
-      [...fileEdits0_10(facts, envByHand), ...fileEdits0_11(lists, path)],
+      [moveImports, dbImportsEdit, feImportsEdit, connectionsImportsEdit],
+      [
+        ...fileEdits0_10(facts, envByHand),
+        ...fileEdits0_11(lists, path),
+        connectionsEnvEdit(lists),
+      ],
     );
     files.write(path, file.text);
     if (file.suite) moved.push(path);

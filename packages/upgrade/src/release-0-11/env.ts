@@ -1,7 +1,16 @@
-// The app's env takes the generated `fragments` (`src/stack/env.ts`, which `stack sync` writes from the packages package.json lists): 0.10's `defineEnv({ fragments: [coreEnv, dbEnv, …] })` lists `fragments`, followed by the app's own (`connectionsEnv`, which no package contributes, stays: `[...fragments, connectionsEnv]`), and its schema drops ALLOW_REMOTE_DATABASE and ENV_FILE, which `dbEnv` defines in this release. A list that names only some of the packages' fragments is the app's choice, and is left as it is.
+// The app's env takes the generated `fragments` (`src/stack/env.ts`, which `stack sync` writes from the packages package.json lists): 0.10's `defineEnv({ fragments: [coreEnv, dbEnv, …] })` lists `fragments`, followed by any fragment of the app's own, and its schema drops ALLOW_REMOTE_DATABASE and ENV_FILE, which `dbEnv` defines in this release. A list that names only some of the packages' fragments is the app's choice, and is left as it is.
 import { posix } from "node:path";
 import type * as TS from "typescript";
-import { AUTH, AUTH_ENV, DB, ENV, NOTIFY, STACK } from "../modules.ts";
+import {
+  AUTH,
+  AUTH_ENV,
+  CONNECTIONS,
+  CONNECTIONS_PKG,
+  DB,
+  ENV,
+  NOTIFY,
+  STACK,
+} from "../modules.ts";
 import { GENERATED_ENV } from "../paths.ts";
 import {
   ENV_COMMENT,
@@ -28,6 +37,11 @@ const PACKAGE_FRAGMENTS: readonly { name: string; from: readonly string[]; pkg: 
   { name: "dbEnv", from: [`${STACK}/db/env`, `${DB}/env`], pkg: DB },
   { name: "authEnv", from: [AUTH_ENV], pkg: AUTH },
   { name: "notifyEnv", from: [NOTIFY], pkg: NOTIFY },
+  {
+    name: "connectionsEnv",
+    from: [`${CONNECTIONS}/env`, `${CONNECTIONS_PKG}/env`],
+    pkg: CONNECTIONS_PKG,
+  },
 ];
 const GENERATED = "fragments";
 /** The variables `dbEnv` defines in this release that 0.10's template defined in the app's own schema: local tooling's opt-ins to a remote database. */
@@ -47,7 +61,7 @@ export function generatedFrom(path: string): string {
 }
 
 /** Whether a specifier in a file at `path` names the generated module: relative, or through the `@/` alias. */
-function isGenerated(path: string, specifier: string): boolean {
+export function isGenerated(path: string, specifier: string): boolean {
   const target = GENERATED_ENV.replace(/\.ts$/, "");
   const bare = specifier.replace(/\.[jt]s$/, "");
   if (bare.startsWith("@/")) return `src/${bare.slice(2)}` === target;
@@ -139,11 +153,12 @@ export function envEdit(lists: (pkg: string) => boolean) {
           } else {
             listsDb = names.has("dbEnv");
           }
-        } else if (value && bound.size > 0) {
+        } else if (value && [...bound.values()].some((f) => f.pkg !== CONNECTIONS_PKG)) {
+          // A file that binds connections' fragment alone hears of its list from 0.13's edit, which says why that one matters.
           at(
             prop,
             (line) =>
-              `${path}:${line}: defineEnv's fragments is not a list the upgrade can read; make it the generated \`${GENERATED}\`, imported from "${generatedFrom(path)}", followed by any fragment of the app's own (\`${GENERATED}: [...${GENERATED}, connectionsEnv]\`)`,
+              `${path}:${line}: defineEnv's fragments is not a list the upgrade can read; make it the generated \`${GENERATED}\`, imported from "${generatedFrom(path)}", followed by any fragment of the app's own`,
           );
         }
       }
@@ -244,7 +259,7 @@ export function namesGenerated(ts: Ts, sf: TS.SourceFile): TS.Node | undefined {
 }
 
 /** The edits that drop each import binding left unused once `removed` is gone: a name dropped from its braces, or the whole declaration when it binds nothing else. */
-function unusedImportEdits(ts: Ts, sf: TS.SourceFile, removed: TS.Node[]): Edit[] {
+export function unusedImportEdits(ts: Ts, sf: TS.SourceFile, removed: TS.Node[]): Edit[] {
   const gone = (node: TS.Node) => removed.some((r) => node.pos >= r.pos && node.end <= r.end);
   const uses = new Map<string, number>();
   const candidates = new Set<string>();

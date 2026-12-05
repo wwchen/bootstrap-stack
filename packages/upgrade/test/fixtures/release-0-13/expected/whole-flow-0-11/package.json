@@ -1,0 +1,23 @@
+{
+  "name": "whole-flow-0-11",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@wwchen/stack": "0.11.0",
+    "@wwchen/stack-connections": "<stack version>",
+    "@wwchen/stack-db": "0.11.0",
+    "@wwchen/stack-fe": "<stack version>",
+    "@wwchen/stack-infra": "0.11.0",
+    "drizzle-orm": "0.45.4",
+    "next": "16.4.6",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "typescript": "~6.0.3",
+    "vitest": "5.0.5"
+  }
+}
