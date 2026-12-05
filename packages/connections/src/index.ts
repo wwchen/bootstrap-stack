@@ -1,7 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { safeNext } from "@wwchen/stack/http";
 import { and, asc, eq } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import { safeNext } from "../http/index.ts";
 import { decryptToken, encryptToken, parseEncryptionKey } from "./crypto.ts";
 import type { ConnectionProvider } from "./providers.ts";
 import type { ConnectionTable } from "./table.ts";

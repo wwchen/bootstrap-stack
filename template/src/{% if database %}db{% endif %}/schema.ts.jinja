@@ -1,9 +1,17 @@
 // The app's Drizzle schema: drizzle-kit generates every table here into `drizzle/`. Imported by the CLI with Node's type stripping: relative `.ts` imports only.
 {%- if sign_in %}
 import { authTables } from "@wwchen/stack-auth/better-auth";
+{%- if connections %}
+import { connectionTable } from "@wwchen/stack-connections";
+{%- endif %}
 
 /** Sign-in's tables (users, sessions, linked accounts, link tokens). App tables reference `appUser.id`. */
 export const { appUser, session, account, verification } = authTables();
+{%- if connections %}
+
+/** Connected accounts: each signed-in person's token at another service, encrypted. */
+export const connection = connectionTable(appUser);
+{%- endif %}
 {%- else %}
 
 // The app's tables go here, each one exported: `export const widgets = pgTable("widgets", { … })`, with `pgTable` from `drizzle-orm/pg-core`.

@@ -1,0 +1,123 @@
+import { randomBytes } from "node:crypto";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { ConnectionProvider } from "@wwchen/stack-connections";
+import { startTestDatabase, type TestDatabase } from "@wwchen/stack-db/testing";
+import { eq } from "drizzle-orm";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import * as schema from "@/db/schema";
+
+/**
+ * The connect routes over the app's own migrations, with a fake provider, a fake session and a key of the test's own: `TOKEN_ENCRYPTION_KEY` has no test value, so `connectionsFor` takes it here.
+ */
+
+const root = fileURLToPath(new URL("../..", import.meta.url));
+const encryptionKey = randomBytes(32).toString("base64");
+
+/** A provider that approves at once: its code is the account. */
+const fakeProvider: ConnectionProvider = {
+  id: "fake",
+  authorizeUrl: ({ redirectUri, state }) =>
+    `https://fake.example/authorize?${new URLSearchParams({ redirect_uri: redirectUri, state })}`,
+  exchange: async ({ code }) => ({ token: `token-for-${code}`, subject: code, name: "Fake" }),
+};
+
+let database: TestDatabase<typeof schema>;
+let userId: string | null = null;
+
+vi.mock("@/lib/db", () => ({ db: database.db }));
+vi.mock("@/lib/auth", () => ({
+  auth: { getSession: async () => (userId ? { user: { id: userId } } : null) },
+}));
+vi.mock("@/lib/connections", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/connections")>();
+  const connections = actual.connectionsFor({
+    providers: [fakeProvider],
+    db: database.db,
+    encryptionKey,
+  });
+  return { ...actual, connections };
+});
+
+beforeAll(async () => {
+  database = await startTestDatabase({ schema, migrationsFolder: join(root, "drizzle") });
+});
+
+afterAll(async () => {
+  await database.stop();
+});
+
+beforeEach(async () => {
+  const [user] = await database.db
+    .insert(schema.appUser)
+    .values({ name: "Someone", email: "someone@example.com" })
+    .returning({ id: schema.appUser.id });
+  userId = user?.id ?? null;
+});
+
+afterEach(async () => {
+  await database.db.delete(schema.appUser);
+  userId = null;
+});
+
+const params = (provider: string) => ({ params: Promise.resolve({ provider }) });
+
+describe("GET /api/connections/[provider]/start", () => {
+  it("sends a signed-out person to sign-in, to come back here", async () => {
+    userId = null;
+    const { GET } = await import("@/app/api/connections/[provider]/start/route");
+
+    const response = await GET(
+      new Request("http://localhost:3000/api/connections/fake/start?next=/settings"),
+      params("fake"),
+    );
+
+    expect(response.status).toBe(307);
+    const location = new URL(response.headers.get("location") ?? "");
+    expect(location.pathname).toBe("/sign-in");
+    expect(location.searchParams.get("next")).toBe("/api/connections/fake/start?next=/settings");
+  });
+
+  it("answers an unknown provider with 404", async () => {
+    const { GET } = await import("@/app/api/connections/[provider]/start/route");
+
+    const response = await GET(
+      new Request("http://localhost:3000/api/connections/nope/start"),
+      params("nope"),
+    );
+
+    expect(response.status).toBe(404);
+  });
+});
+
+describe("start, then the callback", () => {
+  it("stores the token encrypted and lands on next", async () => {
+    const start = await import("@/app/api/connections/[provider]/start/route");
+    const callback = await import("@/app/api/connections/[provider]/callback/route");
+
+    const started = await start.GET(
+      new Request("http://localhost:3000/api/connections/fake/start?next=/settings"),
+      params("fake"),
+    );
+    expect(started.status).toBe(302);
+    const state = new URL(started.headers.get("location") ?? "").searchParams.get("state") ?? "";
+    const cookie = (started.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+
+    const landed = await callback.GET(
+      new Request(
+        `http://localhost:3000/api/connections/fake/callback?${new URLSearchParams({ code: "account-1", state })}`,
+        { headers: { cookie } },
+      ),
+    );
+
+    expect(landed.status).toBe(302);
+    expect(landed.headers.get("location")).toBe("/settings?connection=fake&result=connected");
+    const rows = await database.db
+      .select({ token: schema.connection.token })
+      .from(schema.connection)
+      .where(eq(schema.connection.userId, userId ?? ""));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.token.startsWith("v1:")).toBe(true);
+    expect(rows[0]?.token).not.toContain("token-for-account-1");
+  });
+});

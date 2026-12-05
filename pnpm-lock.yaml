@@ -187,6 +187,9 @@ importers:
       '@wwchen/stack-auth':
         specifier: workspace:*
         version: link:../../packages/auth
+      '@wwchen/stack-connections':
+        specifier: workspace:*
+        version: link:../../packages/connections
       '@wwchen/stack-db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -383,6 +386,37 @@ importers:
         specifier: 5.0.5
         version: 5.0.5(@types/node@24.19.4)(vite@8.4.0(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
 
+  packages/connections:
+    dependencies:
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@electric-sql/pglite':
+        specifier: 0.5.10
+        version: 0.5.10
+      '@types/node':
+        specifier: ^24.19.2
+        version: 24.19.4
+      '@wwchen/stack':
+        specifier: workspace:*
+        version: link:../stack
+      '@wwchen/stack-db':
+        specifier: workspace:*
+        version: link:../db
+      drizzle-kit:
+        specifier: 0.31.11
+        version: 0.31.11
+      drizzle-orm:
+        specifier: 0.45.4
+        version: 0.45.4(@electric-sql/pglite@0.5.10)(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1)
+      typescript:
+        specifier: ~6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: 5.0.5
+        version: 5.0.5(@types/node@24.19.4)(vite@8.4.0(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15))
+
   packages/db:
     dependencies:
       '@vercel/functions':
@@ -518,18 +552,9 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@electric-sql/pglite':
-        specifier: 0.5.10
-        version: 0.5.10
       '@types/node':
         specifier: ^24.19.2
         version: 24.19.4
-      drizzle-kit:
-        specifier: 0.31.11
-        version: 0.31.11
-      drizzle-orm:
-        specifier: 0.45.4
-        version: 0.45.4(@electric-sql/pglite@0.5.10)(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1)
       typescript:
         specifier: ~6.0.3
         version: 6.0.3

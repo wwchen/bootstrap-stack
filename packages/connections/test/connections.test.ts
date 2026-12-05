@@ -9,7 +9,7 @@ import {
   encryptToken,
   parseEncryptionKey,
   TokenKeyError,
-} from "../src/connections/index.ts";
+} from "../src/index.ts";
 import * as fixture from "./fixtures/schema.ts";
 import { type MemoryDatabase, memoryDatabase } from "./helpers/database.ts";
 

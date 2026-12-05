@@ -32,6 +32,5 @@ The request hook is `src/proxy.ts`, not `middleware.ts`. Next's own agent rules 
 1. `CRON_SECRET` can only trigger scheduled jobs; admin and data access never accept it.
 2. Never render free text from a URL; redirects carry short codes.
 3. Mutations require JSON and a same-origin request.
-4. Connected-account tokens are encrypted at rest.
-5. Previews get their own secrets and no production third-party keys.
-6. Never write a deployment's domain in the repo. Name variables (`APP_URL`), never a host.
+4. Previews get their own secrets and no production third-party keys.
+5. Never write a deployment's domain in the repo. Name variables (`APP_URL`), never a host.

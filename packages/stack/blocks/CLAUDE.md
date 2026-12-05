@@ -37,9 +37,8 @@ Next.js (App Router) · TypeScript · Vercel · `@wwchen/stack` for the shared c
 1. `CRON_SECRET` can only trigger scheduled jobs (counts-only responses); admin and data access never accept it.
 2. No free text from URLs is ever rendered; redirects carry short codes.
 3. Mutations require JSON and same-origin.
-4. Connected-account tokens are encrypted at rest (AES-256-GCM).
-5. Previews get their own secrets and no production third-party keys.
-6. Never commit secrets, `.env` or build output. No deployment's domain or key in the repo: code, docs and this file name variables (`APP_URL`), never a value. `.env.example` is committed and stays in sync; `.env` never is.
+4. Previews get their own secrets and no production third-party keys.
+5. Never commit secrets, `.env` or build output. No deployment's domain or key in the repo: code, docs and this file name variables (`APP_URL`), never a value. `.env.example` is committed and stays in sync; `.env` never is.
 
 ## Non-negotiable
 

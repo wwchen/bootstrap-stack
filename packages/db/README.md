@@ -30,7 +30,7 @@ Listing `@wwchen/stack-db` in the app's `package.json` composes it: `@wwchen/sta
 | `stack db:generate <name> [drizzle-kit flags]` | the app's `pnpm db:generate`: drizzle-kit generate under a snake_case name that says what the migration does (`stack_` names are the upgrade's) |
 | `stack db:upgrade` | generates the migration for the suite's tables' changes into `drizzle/` as `stack_<version>`; Copier's task runs it after the upgrade |
 
-It gives [`@wwchen/stack-infra`](../infra)'s commands their share: the `migrate` build step, which `stack vercel-build` runs before `next build` (a Preview or Production deployment migrates its own database, and a preview whose database URL is production's is refused; anything else does nothing), and `stack doctor`'s checks of the Neon integration and the database variables. The core checks its own secrets (`CRON_SECRET`, `TOKEN_ENCRYPTION_KEY`).
+It gives [`@wwchen/stack-infra`](../infra)'s commands their share: the `migrate` build step, which `stack vercel-build` runs before `next build` (a Preview or Production deployment migrates its own database, and a preview whose database URL is production's is refused; anything else does nothing), and `stack doctor`'s checks of the Neon integration and the database variables. The core checks its own secret (`CRON_SECRET`); [`@wwchen/stack-connections`](../connections) owns `TOKEN_ENCRYPTION_KEY`'s checks.
 
 `NEON_PROJECT_ID` comes from the environment; nothing in the package names a project or domain.
 

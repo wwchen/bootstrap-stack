@@ -1,0 +1,22 @@
+{
+  "name": "token-only",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@wwchen/stack": "0.12.0",
+    "@wwchen/stack-db": "0.12.0",
+    "@wwchen/stack-fe": "0.12.0",
+    "@wwchen/stack-infra": "0.12.0",
+    "drizzle-orm": "0.45.4",
+    "next": "16.4.6",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "typescript": "~6.0.3",
+    "vitest": "5.0.5"
+  }
+}

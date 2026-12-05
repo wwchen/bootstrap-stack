@@ -6,9 +6,10 @@ A shared stack for small apps: Next.js 16, Neon Postgres, Better Auth (magic lin
 
   | Package | For |
   |---|---|
-  | `@wwchen/stack` | env validation, the Next.js integration, connected accounts, shared tool configs, and the `stack` CLI |
+  | `@wwchen/stack` | env validation, the Next.js integration, shared tool configs, and the `stack` CLI |
   | `@wwchen/stack-db` | the database, optional: its client and variables, the migrations check, test databases (PGlite, or Postgres through `TEST_DATABASE_URL`), and the Neon branch and migration commands (`stack with-neon`, `stack dev`, `stack neon`, `stack db:check`, …) |
   | `@wwchen/stack-auth` | sessions and invite-only sign-in: `createAuth`, the Better Auth provider and its tables, the `proxy.ts` helpers |
+  | `@wwchen/stack-connections` | connected accounts, optional: a signed-in person connects an account at another service and the app stores its token encrypted (`connectionTable`, `createConnections`, `TOKEN_ENCRYPTION_KEY`), with its agent rules and two `stack doctor` warnings |
   | `@wwchen/stack-notify` | sending mail: Resend in production, a sink file everywhere else |
   | `@wwchen/stack-fe` | the front end: the lew-ds wiring, theme cookie, icon sprite and its usage check, the Tailwind and LDS stylesheets, and the Storybook preview |
   | `@wwchen/stack-infra` | hosting on Vercel: `stack vercel-build` (each composed package's build steps, then `next build`) and `stack doctor` (a read-only audit of the Vercel project, with each composed package's checks) |
@@ -29,7 +30,7 @@ A shared stack for small apps: Next.js 16, Neon Postgres, Better Auth (magic lin
 7. **Reproducible.** Node, pnpm and every dependency the stack names are pinned exactly.
 8. **Opinions are written down where they can be checked.** Where a rule can be enforced by a tool, it is; the table below says which rules are only conventions.
 
-Where it is going: a suite of `@wwchen/stack-*` packages, with a required core and Vercel infra and optional packages for the database, auth, email, frontend and connected accounts (`docs/superpowers/specs/2026-12-03-suite-roadmap.md`). It is six: the stack, the database, auth, notify, infra and the upgrade.
+Where it is going: a suite of `@wwchen/stack-*` packages, with a required core and Vercel infra and optional packages for the database, auth, email, frontend and connected accounts (`docs/superpowers/specs/2026-12-03-suite-roadmap.md`). It is eight: the stack, the database, auth, connected accounts, notify, the front end, infra and the upgrade.
 
 ## Design choices
 
@@ -75,7 +76,7 @@ uvx --from copier==9.19.1 copier copy --trust gh:wwchen/bootstrap-stack my-app
 cd my-app
 ```
 
-Copier asks for the app's name and the packages it starts with: `database`, `sign_in` (asked only with a database), `mail` (asked only without sign-in, which brings it), then `google_sign_in` (only with sign-in) and `cron_route`. The defaults keep everything on. It then runs `git init` (on `main`, unless the folder is already in a repository), installs dependencies and runs `stack sync`, which writes the stack's blocks, files and generated modules (the template's tasks, which is why it needs `--trust`). The app's `package.json` lists the packages it has; adding or dropping one later is an edit there, followed by `stack sync`. Dropping one also means setting its answer to false in `.copier-answers.yml` (`database` for `@wwchen/stack-db`, `sign_in` for `@wwchen/stack-auth`, `mail` for `@wwchen/stack-notify`), or the next `copier update` writes its scaffold-once files again; and `stack.config.ts`, which gives sign-in its settings, goes when `@wwchen/stack-auth` goes, because `stack` refuses settings for a package `package.json` does not list. Then follow `docs/runbook.md` to wire Vercel and, for an app with a database, to create the Neon project and seed it.
+Copier asks for the app's name and the packages it starts with: `database`, `sign_in` (asked only with a database), `mail` (asked only without sign-in, which brings it), then `google_sign_in` and `connections` (each only with sign-in, and `connections` defaults to false) and `cron_route`. The defaults keep everything on. It then runs `git init` (on `main`, unless the folder is already in a repository), installs dependencies and runs `stack sync`, which writes the stack's blocks, files and generated modules (the template's tasks, which is why it needs `--trust`). The app's `package.json` lists the packages it has; adding or dropping one later is an edit there, followed by `stack sync`. Dropping one also means setting its answer to false in `.copier-answers.yml` (`database` for `@wwchen/stack-db`, `sign_in` for `@wwchen/stack-auth`, `mail` for `@wwchen/stack-notify`, `connections` for `@wwchen/stack-connections`), or the next `copier update` writes its scaffold-once files again; and `stack.config.ts`, which gives sign-in its settings, goes when `@wwchen/stack-auth` goes, because `stack` refuses settings for a package `package.json` does not list. Then follow `docs/runbook.md` to wire Vercel and, for an app with a database, to create the Neon project and seed it.
 
 ## Keep an app current
 
@@ -97,7 +98,7 @@ To move a pinned version (a dependency or peer of a package: `next`, `react`, th
 
 | Path | What it is |
 |---|---|
-| `packages/stack`, `packages/fe`, `packages/db`, `packages/auth`, `packages/notify`, `packages/infra`, `packages/upgrade` | `@wwchen/stack`, `@wwchen/stack-fe`, `@wwchen/stack-db`, `@wwchen/stack-auth`, `@wwchen/stack-notify`, `@wwchen/stack-infra`, `@wwchen/stack-upgrade`, each built with `tsc` |
+| `packages/stack`, `packages/fe`, `packages/db`, `packages/auth`, `packages/connections`, `packages/notify`, `packages/infra`, `packages/upgrade` | `@wwchen/stack`, `@wwchen/stack-fe`, `@wwchen/stack-db`, `@wwchen/stack-auth`, `@wwchen/stack-connections`, `@wwchen/stack-notify`, `@wwchen/stack-infra`, `@wwchen/stack-upgrade`, each built with `tsc` |
 | `template/`, `copier.yml` | the Copier template |
 | `examples/basic`, `examples/minimal` | the template rendered by `pnpm example`, with every package and with the core, infra and fe alone (git-ignored) |
 | `.github/workflows/app-ci.yml` | the CI apps call (`ci-passed` is the one required check) |
@@ -105,4 +106,4 @@ To move a pinned version (a dependency or peer of a package: `next`, `react`, th
 
 ## Release
 
-One version covers the packages, template and workflow. Merge the release-please PR on `main`: it tags `vX.Y.Z` and the release workflow publishes notify, the stack, fe, db, auth, infra and the upgrade to npm, in that order (each after what it depends on), with provenance. A package's first publish is a step by hand; see the runbook.
+One version covers the packages, template and workflow. Merge the release-please PR on `main`: it tags `vX.Y.Z` and the release workflow publishes notify, the stack, fe, db, auth, connections, infra and the upgrade to npm, in that order (each after what it depends on), with provenance. A package's first publish is a step by hand; see the runbook.

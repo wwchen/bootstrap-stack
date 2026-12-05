@@ -95,7 +95,7 @@ describe("this release's edits", () => {
     expect(typecheck(root)).toEqual([]);
   });
 
-  it("says what it did, and lists only connectionsEnv where a file imports connections", async () => {
+  it("says what it did, and adds @wwchen/stack-connections where a file imports connections", async () => {
     const template = await upgrade(app("template-shaped"));
     expect(template.out).toBe(
       [
@@ -135,8 +135,11 @@ describe("this release's edits", () => {
     expect(read(join(fixtures, "expected", "template-shaped"), "src/lib/env.ts")).toContain(
       "  fragments,\n",
     );
-    expect(read(join(fixtures, "expected", "custom-shaped"), "src/lib/env.ts")).toContain(
-      "fragments: [...fragments, connectionsEnv]",
+    const custom = join(fixtures, "expected", "custom-shaped");
+    expect(read(custom, "src/lib/env.ts")).toContain("  fragments,\n");
+    expect(read(custom, "src/lib/env.ts")).not.toContain("connectionsEnv");
+    expect(read(custom, "package.json")).toContain(
+      '"@wwchen/stack-connections": "<stack version>"',
     );
   });
 
@@ -145,10 +148,13 @@ describe("this release's edits", () => {
     ["reads", 'import { env } from "./env.ts";\n\nexport const key = env.TOKEN_ENCRYPTION_KEY;\n'],
     ["requires in production", 'export const required = ["TOKEN_ENCRYPTION_KEY"];\n'],
   ]) {
-    it(`lists connectionsEnv where a file ${name} TOKEN_ENCRYPTION_KEY, and no import of connections`, async () => {
+    it(`adds @wwchen/stack-connections where a file ${name} TOKEN_ENCRYPTION_KEY, and no import of connections`, async () => {
       const root = app("template-shaped", { extra: { "src/lib/key.ts": file } });
       expect((await upgrade(root)).code).toBe(0);
-      expect(read(root, "src/lib/env.ts")).toContain("fragments: [...fragments, connectionsEnv]");
+      expect(read(root, "package.json")).toContain(
+        `"@wwchen/stack-connections": "${stackVersion}"`,
+      );
+      expect(read(root, "src/lib/env.ts")).toContain("  fragments,\n");
     });
   }
 
@@ -552,10 +558,10 @@ export const env = defineEnv({ schema: { ...stackEnvSchema } });
         "// Our preset, with its test-only secrets, and our setup.\nexport default",
       );
       expect(read(root, "vitest.config.ts")).toContain("{ fragments })");
-      expect(read(root, "src/lib/env.ts")).toContain("fragments: [...fragments, connectionsEnv]");
+      expect(read(root, "src/lib/env.ts")).toContain("defineEnv({ fragments })");
       const lines = out.split("\n").filter((line) => line.includes("reword this comment"));
       expect(lines).toEqual([
-        "stack-upgrade: src/lib/env.ts:5: reword this comment: each package gives its own variables (a fragment) and its own `.env.example` block",
+        "stack-upgrade: src/lib/env.ts:4: reword this comment: each package gives its own variables (a fragment) and its own `.env.example` block",
         "stack-upgrade: vitest.config.ts:5: reword this comment: the preset takes each package's test values from the generated fragments, auth's test secret among them; there is no `authTestEnv`",
       ]);
     });
@@ -569,7 +575,7 @@ export const env = defineEnv({ schema: { ...stackEnvSchema } });
       const { code: exit, out } = await upgrade(root);
       expect(exit).toBe(0);
       expect(out.split("\n").filter((line) => line.includes("reword this comment"))).toEqual([
-        "stack-upgrade: src/lib/env.ts:5: reword this comment: each package gives its own variables (a fragment) and its own `.env.example` block",
+        "stack-upgrade: src/lib/env.ts:4: reword this comment: each package gives its own variables (a fragment) and its own `.env.example` block",
       ]);
     });
 
@@ -585,7 +591,7 @@ export const env = ci ? stackEnv() : stackEnv();
         "/**\n * The stack's variables plus this app's. Add a variable to `schema` (and `.env.example`, outside the stack block); add it to `productionRequired` if production cannot run without it.\n */";
       const template =
         "/**\n * Each composed package's variables (the generated `fragments`) plus this app's own. Add a variable to `schema` (and `.env.example`, outside the stack's blocks); add it to `productionRequired` if production cannot run without it.\n */";
-      const fragments = "defineEnv({ fragments: [...fragments, connectionsEnv] })";
+      const fragments = "defineEnv({ fragments })";
 
       const ours = app("already-upgraded", { extra: { "src/lib/env.ts": twice(template09) } });
       const first = await upgrade(ours);
@@ -604,7 +610,7 @@ export const env = ci ? stackEnv() : stackEnv();
         `// The stack's variables plus ours.\nexport const env = ci ? ${fragments} : ${fragments};\n`,
       );
       expect(out.split("\n").filter((line) => line.includes("reword this comment"))).toEqual([
-        "stack-upgrade: src/lib/env.ts:6: reword this comment: each package gives its own variables (a fragment) and its own `.env.example` block",
+        "stack-upgrade: src/lib/env.ts:5: reword this comment: each package gives its own variables (a fragment) and its own `.env.example` block",
       ]);
     });
 
@@ -640,7 +646,7 @@ export const env = ci ? stackEnv() : stackEnv();
     });
     expect(exit).toBe(0);
     const paths =
-      "src/app/api/admin/users/route.ts, src/app/api/status/route.ts, src/app/api/things/[id]/route.ts, src/lib/db.ts, src/lib/env.ts, src/server/limits.ts, stack.config.ts, vitest.config.ts";
+      "src/app/api/admin/users/route.ts, src/app/api/status/route.ts, src/app/api/things/[id]/route.ts, src/lib/db.ts, src/lib/env.ts, src/server/limits.ts, src/server/tokens.ts, stack.config.ts, vitest.config.ts";
     expect(out).toContain(
       [
         `stack-upgrade: Biome could not format ${paths}; run \`pnpm lint:fix\`.`,
@@ -687,13 +693,10 @@ export const env = stackEnv();
 `;
     const root = app("already-upgraded", { extra: { "src/lib/env.ts": env } });
     expect((await upgrade(root)).code).toBe(0);
-    expect(
-      read(root, "src/lib/env.ts"),
-    ).toBe(`import { connectionsEnv } from "@wwchen/stack/connections/env";
-import { defineEnv } from "@wwchen/stack/env";
+    expect(read(root, "src/lib/env.ts")).toBe(`import { defineEnv } from "@wwchen/stack/env";
 import { fragments } from "../stack/env.ts";
 
-export const env = defineEnv({ fragments: [...fragments, connectionsEnv] });
+export const env = defineEnv({ fragments });
 `);
   });
 
@@ -721,9 +724,9 @@ export const env = defineEnv({ fragments: [...fragments, connectionsEnv] });
     const { code: exit, out } = await upgrade(root);
     expect(exit).toBe(0);
     expect(out).toContain(
-      "stack-upgrade: src/lib/env.ts:11: EMAIL_FROM is defined by notifyEnv: remove the app's own, and set its value in the environment",
+      "stack-upgrade: src/lib/env.ts:10: EMAIL_FROM is defined by notifyEnv: remove the app's own, and set its value in the environment",
     );
-    expect(read(root, "src/lib/env.ts").split("\n")[10]).toBe("    EMAIL_FROM: z.string().min(3),");
+    expect(read(root, "src/lib/env.ts").split("\n")[9]).toBe("    EMAIL_FROM: z.string().min(3),");
   });
 
   it("removes an app field a fragment defines when it is a plain string, saying what the app carries over", async () => {
