@@ -1,13 +1,13 @@
 import type { ConnectionProvider } from "@wwchen/stack/connections";
 import { env } from "@/lib/env";
 
-/** The calendar service people connect. */
-export const calendar: ConnectionProvider = {
-  id: "calendar",
+/** The service people connect. */
+export const example: ConnectionProvider = {
+  id: "example",
   authorizeUrl: ({ redirectUri, state }) =>
-    `https://calendar.example.invalid/oauth/authorize?client_id=${env.CALENDAR_CLIENT_ID}&redirect_uri=${encodeURIComponent(redirectUri)}&state=${state}`,
+    `https://provider.example.invalid/oauth/authorize?client_id=${env.EXAMPLE_CLIENT_ID}&redirect_uri=${encodeURIComponent(redirectUri)}&state=${state}`,
   async exchange({ code, redirectUri, fetch }) {
-    const response = await fetch("https://calendar.example.invalid/oauth/token", {
+    const response = await fetch("https://provider.example.invalid/oauth/token", {
       method: "POST",
       body: new URLSearchParams({ code, redirect_uri: redirectUri }),
     });

@@ -90,7 +90,7 @@ describe("0.13's step", () => {
         "  src/db/schema.ts",
         "  src/lib/connections.ts",
         "  src/lib/env.ts",
-        "  src/lib/providers/calendar.ts",
+        "  src/lib/providers/example.ts",
         "  tests/unit/tokens.test.ts",
         `stack-upgrade: rewritten for @wwchen/stack ${stackVersion} in 1 file:`,
         `  ${ENV}`,

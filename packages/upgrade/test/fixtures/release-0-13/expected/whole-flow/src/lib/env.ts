@@ -5,7 +5,7 @@ import { fragments } from "../stack/env.ts";
 export const env = defineEnv({
   fragments,
   schema: {
-    CALENDAR_CLIENT_ID: z.string().optional(),
-    CALENDAR_CLIENT_SECRET: z.string().optional(),
+    EXAMPLE_CLIENT_ID: z.string().optional(),
+    EXAMPLE_CLIENT_SECRET: z.string().optional(),
   },
 });
