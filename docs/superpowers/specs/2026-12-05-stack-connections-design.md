@@ -1,6 +1,6 @@
 # `@wwchen/stack-connections`: connected accounts leave the core
 
-Date: 2026-12-05 · Status: proposed · Roadmap: `2026-12-03-suite-roadmap.md`, step 5
+Date: 2026-12-05 · Status: approved · Roadmap: `2026-12-03-suite-roadmap.md`, step 5
 
 ## Intent
 
