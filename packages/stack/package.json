@@ -1,6 +1,6 @@
 {
   "name": "@wwchen/stack",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "description": "Shared Next.js building blocks, and the stack CLI that composes an app's packages.",
   "license": "MIT",
   "repository": {

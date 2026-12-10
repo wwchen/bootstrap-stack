@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.13.0](https://github.com/wwchen/bootstrap-stack/compare/v0.12.0...v0.13.0) (2026-12-10)
+
+
+### ⚠ BREAKING CHANGES
+
+* move connected accounts into @wwchen/stack-connections ([#64](https://github.com/wwchen/bootstrap-stack/issues/64))
+
+### Features
+
+* move connected accounts into @wwchen/stack-connections ([#64](https://github.com/wwchen/bootstrap-stack/issues/64)) ([feb12a9](https://github.com/wwchen/bootstrap-stack/commit/feb12a942de36a4eaa2dd739ac6b8047e45a1ecc))
+
 ## [0.12.0](https://github.com/wwchen/bootstrap-stack/compare/v0.11.1...v0.12.0) (2026-12-04)
 
 

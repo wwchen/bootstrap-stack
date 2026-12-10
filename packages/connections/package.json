@@ -1,6 +1,6 @@
 {
   "name": "@wwchen/stack-connections",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "description": "Connected accounts for an app on @wwchen/stack: a signed-in person connects an account at another service, and the app stores its token encrypted and works on their behalf.",
   "license": "MIT",
   "repository": {

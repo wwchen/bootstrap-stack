@@ -1,6 +1,6 @@
 {
   "name": "@wwchen/stack-fe",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "description": "The front end for an app on @wwchen/stack: the lew-ds wiring, theme cookie, icon sprite and its usage check, the Tailwind and LDS stylesheets, and the Storybook preview.",
   "license": "MIT",
   "repository": {
