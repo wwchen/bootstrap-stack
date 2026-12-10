@@ -31,6 +31,9 @@
 {%- if sign_in %}
     "@wwchen/stack-auth": "{{ stack_version }}",
 {%- endif %}
+{%- if connections %}
+    "@wwchen/stack-connections": "{{ stack_version }}",
+{%- endif %}
 {%- if database %}
     "@wwchen/stack-db": "{{ stack_version }}",
 {%- endif %}

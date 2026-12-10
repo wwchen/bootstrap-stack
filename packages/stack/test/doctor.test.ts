@@ -35,20 +35,16 @@ async function audit(h: DoctorFacts) {
 }
 
 describe("the built-in package's doctor check", () => {
-  it.each(["CRON_SECRET", "TOKEN_ENCRYPTION_KEY"])(
-    "warns when one %s variable targets Production and Preview",
-    async (key) => {
-      expect(await audit(hosting([meta(key, ["production", "preview"])]))).toEqual([
-        { severity: "warning", message: shared(key) },
-      ]);
-    },
-  );
+  it("warns when one CRON_SECRET variable targets Production and Preview", async () => {
+    expect(await audit(hosting([meta("CRON_SECRET", ["production", "preview"])]))).toEqual([
+      { severity: "warning", message: shared("CRON_SECRET") },
+    ]);
+  });
 
   it("passes separate variables, a shared non-secret and a project with none", async () => {
     const h = hosting([
       meta("CRON_SECRET", ["production"]),
       meta("CRON_SECRET", ["preview"]),
-      meta("TOKEN_ENCRYPTION_KEY", ["production"]),
       meta("APP_NAME", ["production", "preview"]),
     ]);
     expect(await audit(h)).toEqual([]);

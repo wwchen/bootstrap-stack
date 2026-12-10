@@ -1,6 +1,6 @@
 // Moves the app's env onto fragments: `defineEnv({ schema: { ...stackEnvSchema, …own }, productionRequired: [...stackProductionRequired, …], groups: { ...stackGroups, … } })` becomes `defineEnv({ fragments: [coreEnv, dbEnv, …], schema: { …own }, … })`, and a bare `stackEnv()` the same with no own fields.
 import type * as TS from "typescript";
-import { AUTH_ENV, CONNECTIONS, DB, ENV, NOTIFY } from "../modules.ts";
+import { AUTH_ENV, CONNECTIONS_PKG, DB, ENV, NOTIFY } from "../modules.ts";
 import {
   applyEdits,
   bindingsOf,
@@ -35,9 +35,10 @@ export const FRAGMENTS = {
     from: `${DB}/env`,
     vars: ["DATABASE_URL", "DATABASE_URL_UNPOOLED", "PRODUCTION_DATABASE_HOST"],
   },
+  // From the connected-accounts package, which 0.13's step adds to an app that uses connected accounts, so an app on 0.9 or 0.10 ends with no import of the core's old path.
   connections: {
     name: "connectionsEnv",
-    from: `${CONNECTIONS}/env`,
+    from: `${CONNECTIONS_PKG}/env`,
     vars: ["TOKEN_ENCRYPTION_KEY"],
   },
   auth: {

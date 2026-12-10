@@ -1,0 +1,33 @@
+// The app's connected accounts: the services a signed-in person can connect, and the flow that stores each one's token encrypted. Each service is a `ConnectionProvider` the app writes (the README of `@wwchen/stack-connections` has an example; `.claude/rules/stack-connections.md` has the rules), added to `providers`.
+import {
+  type ConnectionProvider,
+  type Connections,
+  type ConnectionsOptions,
+  createConnections,
+} from "@wwchen/stack-connections";
+import { connection } from "@/db/schema";
+import { db } from "@/lib/db";
+import { env } from "@/lib/env";
+
+/** The services people can connect here. */
+export const providers: ConnectionProvider[] = [];
+
+/** The app's connections, with any of the providers, the database or the encryption key replaced: a test's seam, since the env is parsed when `@/lib/env` loads. */
+export function connectionsFor(
+  overrides: {
+    providers?: ConnectionProvider[];
+    db?: ConnectionsOptions["db"];
+    encryptionKey?: string;
+  } = {},
+): Connections {
+  return createConnections({
+    db: overrides.db ?? db,
+    table: connection,
+    providers: overrides.providers ?? providers,
+    secret: env.BETTER_AUTH_SECRET,
+    encryptionKey: overrides.encryptionKey ?? env.TOKEN_ENCRYPTION_KEY,
+    baseURL: env.APP_URL,
+  });
+}
+
+export const connections = connectionsFor();

@@ -16,7 +16,7 @@ export const ADDED = [INFRA];
 export type AppFacts = { dependsOn(name: string): boolean; usesConnections: boolean };
 
 /** Whether a file refers to `@wwchen/stack/connections` (or one of its subpaths) in any form. */
-const importsConnections = (ts: Ts, sf: TS.SourceFile): boolean =>
+export const importsConnections = (ts: Ts, sf: TS.SourceFile): boolean =>
   moduleReferences(ts, sf).some(
     ({ literal }) => literal.text === CONNECTIONS || literal.text.startsWith(`${CONNECTIONS}/`),
   );
@@ -32,9 +32,9 @@ const namesVariable = (ts: Ts, sf: TS.SourceFile, vars: readonly string[]): bool
 /** The names a file that uses connections has in its text: a cheap test before it is parsed. */
 export const CONNECTIONS_NAMES: readonly string[] = [CONNECTIONS, ...FRAGMENTS.connections.vars];
 
-/** Whether a file uses connections: it imports the module, or names a variable its fragment defines, which the core's env defined before this release. */
-export const usesConnections = (ts: Ts, sf: TS.SourceFile): boolean =>
-  importsConnections(ts, sf) || namesVariable(ts, sf, FRAGMENTS.connections.vars);
+/** Whether a file names a variable connections' fragment defines, which the core's env defined before this release. A file that does, or that imports connections, uses connections. */
+export const namesConnectionsVariable = (ts: Ts, sf: TS.SourceFile): boolean =>
+  namesVariable(ts, sf, FRAGMENTS.connections.vars);
 
 /** The fragments the app's env lists: the core's always, connections' when any file uses it, the database's, auth's and notify's when the app depends on them. */
 export function fragmentsFor(facts: AppFacts): Fragment[] {

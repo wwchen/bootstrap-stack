@@ -1,4 +1,4 @@
-# release-please keeps one version for the packages, the Copier template and the shared workflow, and tags it `vX.Y.Z`. Merging its release PR tags the release, then this publishes @wwchen/stack-notify, @wwchen/stack, @wwchen/stack-fe, @wwchen/stack-db, @wwchen/stack-auth, @wwchen/stack-infra and @wwchen/stack-upgrade to npm with provenance, through npm trusted publishing (OIDC, no token).
+# release-please keeps one version for the packages, the Copier template and the shared workflow, and tags it `vX.Y.Z`. Merging its release PR tags the release, then this publishes @wwchen/stack-notify, @wwchen/stack, @wwchen/stack-fe, @wwchen/stack-db, @wwchen/stack-auth, @wwchen/stack-connections, @wwchen/stack-infra and @wwchen/stack-upgrade to npm with provenance, through npm trusted publishing (OIDC, no token).
 #
 # Before the first publish, and for the bot-PR token, see docs/runbook.md.
 #
@@ -72,7 +72,7 @@ jobs:
 
       - name: The tag carries its own version
         run: |
-          for name in notify stack fe db auth infra upgrade; do
+          for name in notify stack fe db auth connections infra upgrade; do
             version="v$(node -p "require('./packages/$name/package.json').version")"
             if [ "$version" != "$TAG" ]; then
               echo "::error::$TAG's packages/$name/package.json says $version; refusing to publish"
@@ -94,19 +94,20 @@ jobs:
       # uv runs Copier: to render the examples, and for the tests that render the template.
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
-      # The examples are the template rendered now, as in ci.yml: the stack's and the upgrade's tests read and typecheck them. The second frozen install links them; each one's `stack sync` loads the packages its package.json lists, so sync runs once they are built and linked.
+      # The examples are the template rendered now, as in ci.yml: the stack's and the upgrade's tests read and typecheck them. The second frozen install links them; each one's `stack sync` loads the packages its package.json lists, so sync runs once they are built and linked; before it, basic's `stack db:upgrade` generates its `connection` migration, as Copier's task does for a new app.
       - run: node scripts/render-example.mjs
       - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir examples/basic exec stack db:upgrade
       - run: pnpm --dir examples/basic exec stack sync
       - run: pnpm --dir examples/minimal exec stack sync
 
       - run: pnpm -r test
 
-      # Dependencies first: fe, db and infra peer on the stack, auth depends on notify and peers on the stack and db, and notify and the upgrade depend on no package of the suite, so a package is never on npm before what it depends on. `pnpm pack` turns `workspace:*` into the exact version; npm publishes the tarball. A version npm already has is skipped, so a run by hand finishes a release that stopped part-way. Trusted publishing needs npm >= 11.5.1; Node 24 ships a newer npm.
+      # Dependencies first: fe, db and infra peer on the stack, auth depends on notify and peers on the stack and db, connections peers on the stack and db, and notify and the upgrade depend on no package of the suite, so a package is never on npm before what it depends on. `pnpm pack` turns `workspace:*` into the exact version; npm publishes the tarball. A version npm already has is skipped, so a run by hand finishes a release that stopped part-way. Trusted publishing needs npm >= 11.5.1; Node 24 ships a newer npm.
       - name: Publish
         run: |
           out="$(mktemp -d)"
-          for name in notify stack fe db auth infra upgrade; do
+          for name in notify stack fe db auth connections infra upgrade; do
             dir="packages/$name"
             package="$(node -p "require('./$dir/package.json').name")"
             version="$(node -p "require('./$dir/package.json').version")"

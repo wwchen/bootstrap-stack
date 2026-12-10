@@ -41,14 +41,6 @@
       "types": "./dist/vercel/index.d.ts",
       "default": "./dist/vercel/index.js"
     },
-    "./connections": {
-      "types": "./dist/connections/index.d.ts",
-      "default": "./dist/connections/index.js"
-    },
-    "./connections/env": {
-      "types": "./dist/connections/env.d.ts",
-      "default": "./dist/connections/env.js"
-    },
     "./jobs": {
       "types": "./dist/jobs/index.d.ts",
       "default": "./dist/jobs/index.js"
@@ -78,20 +70,11 @@
     "zod": "4.6.7"
   },
   "peerDependencies": {
-    "drizzle-orm": "0.45.4",
     "next": "16.4.6",
     "typescript": "~6.0.3"
   },
-  "peerDependenciesMeta": {
-    "drizzle-orm": {
-      "optional": true
-    }
-  },
   "devDependencies": {
-    "@electric-sql/pglite": "0.5.10",
     "@types/node": "^24.19.2",
-    "drizzle-kit": "0.31.11",
-    "drizzle-orm": "0.45.4",
     "typescript": "~6.0.3",
     "vitest": "5.0.5"
   }

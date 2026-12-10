@@ -27,6 +27,7 @@ describe("the example apps", () => {
     expect(stackPackages("basic")).toEqual([
       "@wwchen/stack",
       "@wwchen/stack-auth",
+      "@wwchen/stack-connections",
       "@wwchen/stack-db",
       "@wwchen/stack-fe",
       "@wwchen/stack-infra",

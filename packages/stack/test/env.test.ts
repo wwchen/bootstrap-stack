@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { z } from "zod";
-import { connectionsEnv } from "../src/connections/env.ts";
 import { ConfigError, coreEnv, defineEnv, type EnvSource } from "../src/env/index.ts";
 
 const DEV_DATABASE_URL = "postgres://dev:dev@localhost:5432/dev";
@@ -35,7 +34,10 @@ const packageEnv = {
   groups: { pair: ["PAIR_ID", "PAIR_SECRET"] },
 } as const;
 
-const fragments = [coreEnv, dbEnv, connectionsEnv, packageEnv] as const;
+/** Stands in for a package's fragment of one optional variable. */
+const exampleEnv = { name: "exampleEnv", schema: { EXAMPLE_KEY: z.string().optional() } } as const;
+
+const fragments = [coreEnv, dbEnv, exampleEnv, packageEnv] as const;
 const appEnv = (source: EnvSource) => defineEnv({ fragments }, source);
 
 const validProd = {
@@ -70,10 +72,6 @@ describe("the core's fragments", () => {
     ]);
     expect([...coreEnv.productionRequired]).toEqual(["APP_URL"]);
   });
-
-  it("connectionsEnv holds TOKEN_ENCRYPTION_KEY", () => {
-    expect(Object.keys(connectionsEnv.schema)).toEqual(["TOKEN_ENCRYPTION_KEY"]);
-  });
 });
 
 describe("defineEnv over fragments", () => {
@@ -87,20 +85,6 @@ describe("defineEnv over fragments", () => {
     expect(env.MAIL_FROM).toBe("App <no-reply@example.invalid>");
     expect(env.MAIL_KEY).toBeUndefined();
     expect(env.PAIR_ID).toBeUndefined();
-  });
-
-  it("accepts a 32-byte base64 TOKEN_ENCRYPTION_KEY and names any other", () => {
-    const key = Buffer.alloc(32, 1).toString("base64");
-    expect(
-      appEnv({ DATABASE_URL: DEV_DATABASE_URL, TOKEN_ENCRYPTION_KEY: key }).TOKEN_ENCRYPTION_KEY,
-    ).toBe(key);
-    expect(appEnv({ DATABASE_URL: DEV_DATABASE_URL }).TOKEN_ENCRYPTION_KEY).toBeUndefined();
-    const short = Buffer.alloc(16, 1).toString("base64");
-    expect(
-      variablesOf(
-        configError(() => appEnv({ DATABASE_URL: DEV_DATABASE_URL, TOKEN_ENCRYPTION_KEY: short })),
-      ),
-    ).toEqual(["TOKEN_ENCRYPTION_KEY"]);
   });
 
   it("names DATABASE_URL when it is absent", () => {
@@ -316,7 +300,7 @@ describe("defineEnv over fragments", () => {
     expectTypeOf(env.NODE_ENV).toEqualTypeOf<"development" | "test" | "production">();
     expectTypeOf(env.DATABASE_URL_UNPOOLED).toEqualTypeOf<string | undefined>();
     expectTypeOf(env.MY_VAR).toEqualTypeOf<string>();
-    expectTypeOf(env).not.toHaveProperty("TOKEN_ENCRYPTION_KEY");
+    expectTypeOf(env).not.toHaveProperty("EXAMPLE_KEY");
     expect(env.MY_VAR).toBe("x");
   });
 
