@@ -155,7 +155,7 @@ A hold set anywhere else does hold `pnpm dlx` back: a `minimum-release-age` in t
 - **`pnpm-workspace.yaml`:** `minimumReleaseAgeExclude` exempts every package of the stack, the upgrade among them, with one pattern, `"@wwchen/*"`, which takes the place of the list's `@wwchen/` entries (keeping the first one's quote and comment), so a package a later release adds is exempt before its first install. Where only `minimumReleaseAge` is set, the key is added after it; with neither, nothing changes. 0.10's template comment above the list takes this release's.
 - **Database imports:** `@wwchen/stack/db`, `/db/env`, `/db/branches` and `/db/testing` become `@wwchen/stack-db`, `@wwchen/stack-db/env`, `/branches` and `/testing`, in static and dynamic imports, `import type`, and `vi.mock`.
 - **`stack.config.ts`:** 0.10's `defineStack({ packages: [...] })` becomes `defineStack({ settings: [...] })`, `authCommands({ auth })` becoming `authSettings({ auth })` with its loader as it is. The file is deleted when no package the app lists takes settings, and written when the app lists `@wwchen/stack-auth` and has none.
-- **The env, onto the generated fragments:** `defineEnv({ fragments: [coreEnv, dbEnv, …] })` takes `fragments` from `src/stack/env.ts`, followed by any fragment of the app's own (`connectionsEnv`, which no package contributes, stays: `fragments: [...fragments, connectionsEnv]`), and the app's own schema drops `ALLOW_REMOTE_DATABASE` and `ENV_FILE`, which `dbEnv` defines. A list that names only some of the packages' fragments is the app's choice, and is left as it is.
+- **The env, onto the generated fragments:** `defineEnv({ fragments: [coreEnv, dbEnv, …] })` takes `fragments` from `src/stack/env.ts`, followed by any fragment of the app's own, and the app's own schema drops `ALLOW_REMOTE_DATABASE` and `ENV_FILE`, which `dbEnv` defines. A list that names only some of the packages' fragments is the app's choice, and is left as it is.
 - **`vitest.config.ts`:** `stackVitestConfig(…, { fragments })`, with `fragments` from `./src/stack/env.ts`. `authTestEnv` and the `setupFiles` entry for 0.10's isolate module go, because each package's test values (auth's secret, the database's closed-port `DATABASE_URL`) arrive through `fragments`.
 - **`stack.files.json`:** the files the packages own at these paths are recorded when they carry the stack's `Owned by` mark, so `stack sync` writes them from then on: `src/app/api/health/route.ts`, `next.config.ts` and `.claude/rules/stack-ui.md` (`@wwchen/stack`), `.claude/rules/stack-database.md` (`@wwchen/stack-db`), and `src/proxy.ts`, `src/app/api/auth/[...all]/route.ts` and `src/app/(auth)/actions.ts` (`@wwchen/stack-auth`).
 
@@ -226,3 +226,37 @@ App CI always builds Storybook: `app-ci.yml@v0.12.0` runs `pnpm storybook:build`
 ### Order
 
 Run the upgrade, then `stack sync`, as `copier update` does: the upgrade lists `@wwchen/stack-fe` in `package.json` and records the app's Storybook files to it, and `stack sync` writes the blocks and files of the packages `package.json` lists. Run `stack sync` before the upgrade and it drops the Design system section and deletes `.claude/rules/stack-ui.md`, which no package it composes owns yet; run it again after the upgrade and fe's block and files are written. Then `stack check` and the Storybook build, both of which app CI runs: run them on the branch before merging.
+
+## 0.13: connected accounts move into `@wwchen/stack-connections`
+
+0.13 moves connected accounts out of `@wwchen/stack` into `@wwchen/stack-connections`, which an app lists only when it connects its people's accounts at other services: `connectionTable`, `createConnections`, the `ConnectionProvider` type, the token encryption, the `connectionsEnv` fragment (`TOKEN_ENCRYPTION_KEY`), the package's agent rules (`.claude/rules/stack-connections.md`) and `stack doctor`'s two checks of the key. `@wwchen/stack` has none of it: it exports no `@wwchen/stack/connections` or `@wwchen/stack/connections/env` path, and names no `TOKEN_ENCRYPTION_KEY`. The stored token format and the key's value are unchanged, so no stored token needs re-encrypting and no variable in Vercel changes. The codemod runs in each app's upgrade PR: Copier's task runs `@wwchen/stack-upgrade@0.13.0`, which makes the edits below and leaves a list of what it could not.
+
+Nothing goes into pnpm's release-age hold by hand first: no package the workflow installs before the upgrade needs `@wwchen/stack-connections`, and the upgrade's own install finds it exempt, by the pattern `"@wwchen/*"` that 0.11's upgrade writes where the app sets a `minimumReleaseAge`.
+
+### What the upgrade rewrites
+
+- **`package.json`:** adds `@wwchen/stack-connections` to `dependencies` at the stack's version when a TypeScript file refers to `@wwchen/stack/connections` or its `/env` subpath, or, on an app that listed no `@wwchen/stack-infra` (one from before 0.10), when a file names `TOKEN_ENCRYPTION_KEY`. On an app from 0.10 on, the variable alone is no sign: one that dropped connected accounts and keeps a key of its own is not given the package. An app with neither is left as it is.
+- **The imports:** `@wwchen/stack/connections` becomes `@wwchen/stack-connections` and `@wwchen/stack/connections/env` becomes `@wwchen/stack-connections/env`, in static and dynamic imports, `import type`, re-exports and `vi.mock`, in every TypeScript file git tracks.
+- **The env:** `defineEnv({ fragments: [...fragments, connectionsEnv] })` becomes `defineEnv({ fragments })`, because the generated `fragments` carries `connectionsEnv` once the app lists the package, and listed twice `defineEnv` throws "TOKEN_ENCRYPTION_KEY is defined twice" when the app starts. A fragment of the app's own stays after `fragments`, and an import of `connectionsEnv` left unused is removed.
+
+It then formats the files it rewrote with the app's Biome, writes them and installs, so Copier's next tasks find `@wwchen/stack-connections`.
+
+### The lines it leaves to change by hand
+
+Each line reads `<file>:<line>: <what to change by hand>`, listed in the PR's description. Among them:
+
+- `"<path>" is not a path @wwchen/stack-connections exports; …`, for an import of a path under `@wwchen/stack/connections` that the package does not export: import it from `@wwchen/stack-connections` or `@wwchen/stack-connections/env`;
+- `a string names "<path>" outside an import, …`, for a string that is exactly one of the two moved paths outside an import, said on every run while it is there: change it to the package's path where it names the module;
+- `defineEnv's fragments is not a list the upgrade can read; …`, for a `fragments` that is neither the generated `fragments` nor a list that spreads it: make it the generated `fragments`, followed by any fragment of the app's own, without `connectionsEnv`.
+
+### The refusal without `@wwchen/stack-db`
+
+The package's `stack` entry refuses every command, Copier's tasks among them, in an app without the database package, and connected accounts keep their tokens in the database. An app that gets `@wwchen/stack-connections` from the rule above and lists no `@wwchen/stack-db` (and is not given it by 0.11's step in the same run) is refused before any file is written, with exit 1: "This app uses connected accounts (@wwchen/stack-connections), which keep their tokens in the database: add @wwchen/stack-db first, or drop the connected-accounts code, then run the upgrade again. Nothing was changed."
+
+### After it
+
+`stack sync`, the task after the upgrade, writes the package's blocks (its `CLAUDE.md` and `AGENTS.md` sections and its `.env.example` line) and `.claude/rules/stack-connections.md`. The template's `connections` question is for a new app, and its starter files (`src/lib/connections.ts` and the connect routes) are scaffold-once: `copier update` never overwrites an app's own.
+
+### Order
+
+Run the upgrade, then `stack sync`, as `copier update` does: the upgrade lists `@wwchen/stack-connections` in `package.json`, and `stack sync` writes the blocks and files of the packages `package.json` lists. Run `stack sync` before the upgrade and the connected-accounts section of the blocks is not written yet. Then `stack check` and `stack doctor`, which warns when Preview shares Production's `TOKEN_ENCRYPTION_KEY` or Production has none.

@@ -31,6 +31,12 @@ function specifiers(text: string): string[] {
 /** A source file's path under src/, with `/` separators. */
 const underSrc = (file: string) => relative(src, file).split(sep).join("/");
 
+/** Every file under `dir`, at any depth. */
+const textFiles = (dir: string): string[] =>
+  readdirSync(dir, { recursive: true, encoding: "utf8" })
+    .map((f) => join(dir, f))
+    .filter((file) => statSync(file).isFile());
+
 const sourceFiles = (): string[] =>
   readdirSync(src, { recursive: true, encoding: "utf8" })
     .filter((f) => /\.tsx?$/.test(f))
@@ -93,17 +99,60 @@ describe("the core's boundary", () => {
     expect(contracts.match(/^import\b.*$/gm)).toEqual(['import type { z } from "zod";']);
   });
 
-  // The database is `@wwchen/stack-db`'s: the core loads no driver, migration tool or PGlite, and drizzle-orm only for connected accounts' table and queries.
-  it("imports no pg, drizzle-kit or @electric-sql/* in src/, and drizzle-orm only under src/connections/", () => {
+  // The database is `@wwchen/stack-db`'s: the core loads no driver, migration tool, PGlite or drizzle-orm.
+  it("imports no pg, drizzle-kit or @electric-sql/* in src/", () => {
     const database = /^(?:pg|drizzle-kit|@electric-sql\/[^/]+)(?:\/|$)/;
-    const orm = /^drizzle-orm(?:\/|$)/;
     const hits = sourceFiles().flatMap((file) =>
       specifiers(readFileSync(file, "utf8"))
-        .filter(
-          (s) => database.test(s) || (orm.test(s) && !underSrc(file).startsWith("connections/")),
-        )
+        .filter((s) => database.test(s))
         .map((s) => `${underSrc(file)}: ${s}`),
     );
+    expect(hits).toEqual([]);
+  });
+
+  // Connected accounts are `@wwchen/stack-connections`': the core declares, exports, imports and names nothing of them.
+  const CONNECTIONS =
+    /TOKEN_ENCRYPTION_KEY|connectionTable|createConnections|@wwchen\/stack-connections/;
+
+  it("declares no drizzle-orm and no connections export", () => {
+    for (const section of [
+      "dependencies",
+      "devDependencies",
+      "peerDependencies",
+      "peerDependenciesMeta",
+    ] as const)
+      expect(
+        Object.keys(pkg[section] ?? {}).filter(
+          (name) => name.startsWith("drizzle-") || name === "@electric-sql/pglite",
+        ),
+        section,
+      ).toEqual([]);
+    expect(Object.keys(pkg.exports ?? {}).filter((key) => key.startsWith("./connections"))).toEqual(
+      [],
+    );
+  });
+
+  it("names nothing of connected accounts in src/", () => {
+    for (const file of sourceFiles()) {
+      const text = readFileSync(file, "utf8");
+      expect(text, underSrc(file)).not.toMatch(CONNECTIONS);
+      expect(
+        specifiers(text).filter((s) => /^drizzle-orm(?:\/|$)/.test(s)),
+        underSrc(file),
+      ).toEqual([]);
+    }
+  });
+
+  it("names nothing of connected accounts in blocks/, files/, configs/ or README.md", () => {
+    const hits = [
+      ...["blocks", "files", "configs"].flatMap((dir) => textFiles(join(root, dir))),
+      join(root, "README.md"),
+    ]
+      .filter((file) => {
+        const text = readFileSync(file, "utf8");
+        return CONNECTIONS.test(text) || /[Cc]onnected-account/.test(text);
+      })
+      .map((file) => relative(root, file).split(sep).join("/"));
     expect(hits).toEqual([]);
   });
 

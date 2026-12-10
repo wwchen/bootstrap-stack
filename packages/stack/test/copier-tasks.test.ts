@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -104,6 +105,45 @@ const copier = ((): [string, string[]] | undefined => {
   return undefined;
 })();
 
+/** The Python Copier runs in, as `copier`'s own: its `pathspec` is the one that matches `_skip_if_exists`. */
+const copierPython = ((): [string, string[]] | undefined => {
+  if (!copier) return undefined;
+  const [bin, prefix] = copier;
+  if (bin === "uvx") return ["uvx", [...prefix.slice(0, -1), "python"]];
+  const path = spawnSync("sh", ["-c", "command -v copier"], { encoding: "utf8" }).stdout.trim();
+  const shebang = readFileSync(path, "utf8")
+    .split("\n")[0]
+    ?.match(/^#!(\S+)/)?.[1];
+  return shebang ? [shebang, []] : undefined;
+})();
+
+/** Every `_skip_if_exists` entry, as `copier.yml` writes it. */
+const skipIfExists = ((copierYml.split("\n_skip_if_exists:\n")[1] ?? "").split(/\n(?=\S)/)[0] ?? "")
+  .split("\n")
+  .map((line) => line.match(/^ {2}- (.*)$/)?.[1])
+  .filter((entry): entry is string => entry !== undefined);
+
+describe.skipIf(!copierPython)("Copier's _skip_if_exists", () => {
+  // Copier matches each entry as a gitignore pattern, where `[provider]` is a character class: an entry naming a path with brackets must escape them, or it skips nothing and an update overwrites the app's file.
+  it("matches the path each literal entry names, under Copier's own matcher", () => {
+    const literal = skipIfExists.filter((entry) => !entry.includes("*") && !entry.includes("{%"));
+    expect(literal).toContain("src/lib/connections.ts");
+    const script = [
+      "import json, sys",
+      "from pathspec import PathSpec",
+      "from copier._main import _pathspec_pattern",
+      "entries = json.loads(sys.argv[1])",
+      "print(json.dumps([e for e in entries if not PathSpec.from_lines(_pathspec_pattern, [e]).match_file(e.replace('\\\\', ''))]))",
+    ].join("\n");
+    const [bin, prefix] = copierPython as [string, string[]];
+    const result = spawnSync(bin, [...prefix, "-c", script, JSON.stringify(literal)], {
+      encoding: "utf8",
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual([]);
+  });
+});
+
 /** Every file under `dir`, path and text. */
 const files = (dir: string) =>
   readdirSync(dir, { recursive: true, withFileTypes: true })
@@ -112,42 +152,50 @@ const files = (dir: string) =>
     .sort()
     .map((path) => [relative(dir, path), readFileSync(path, "utf8")]);
 
+/** Git with an author, for the template's and the app's commits. */
+const gitEnv = {
+  ...process.env,
+  GIT_AUTHOR_NAME: "test",
+  GIT_AUTHOR_EMAIL: "test@example.com",
+  GIT_COMMITTER_NAME: "test",
+  GIT_COMMITTER_EMAIL: "test@example.com",
+};
+/** Runs `command` in `cwd` and expects it to succeed. */
+const sh = (cwd: string, command: string, args: string[]) => {
+  const result = spawnSync(command, args, { cwd, env: gitEnv, encoding: "utf8" });
+  expect(result.status, `${command} ${args.join(" ")}\n${result.stderr}`).toBe(0);
+};
+const commit = (cwd: string, tag?: string) => {
+  sh(cwd, "git", ["add", "-A"]);
+  sh(cwd, "git", ["commit", "-q", "-m", "commit"]);
+  if (tag) sh(cwd, "git", ["tag", tag]);
+};
+/** Copier with its tasks skipped and every unanswered question at its default. */
+const runCopier = (cwd: string, args: string[]) => {
+  const [bin, prefix] = copier as [string, string[]];
+  sh(cwd, bin, [...prefix, ...args, "--trust", "--skip-tasks", "--defaults", "--quiet"]);
+};
+/** A git repository in a fresh directory holding the template's files, `copier.yml` as given, committed and tagged `tag`. */
+const templateRepo = (yml: string, tag: string) => {
+  const template = mkdtempSync(join(tmpdir(), "copier-template-"));
+  writeFileSync(join(template, "copier.yml"), yml);
+  cpSync(join(repo, "template"), join(template, "template"), { recursive: true });
+  sh(template, "git", ["init", "-q", "-b", "main"]);
+  commit(template, tag);
+  return template;
+};
+
 describe("copier update and the app's own drizzle/ and stack.config.ts", () => {
   const dirs: string[] = [];
   afterEach(() => {
     for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
   });
 
-  const env = {
-    ...process.env,
-    GIT_AUTHOR_NAME: "test",
-    GIT_AUTHOR_EMAIL: "test@example.com",
-    GIT_COMMITTER_NAME: "test",
-    GIT_COMMITTER_EMAIL: "test@example.com",
-  };
-  const sh = (cwd: string, command: string, args: string[]) => {
-    const result = spawnSync(command, args, { cwd, env, encoding: "utf8" });
-    expect(result.status, `${command} ${args.join(" ")}\n${result.stderr}`).toBe(0);
-  };
-  const commit = (cwd: string, tag?: string) => {
-    sh(cwd, "git", ["add", "-A"]);
-    sh(cwd, "git", ["commit", "-q", "-m", "commit"]);
-    if (tag) sh(cwd, "git", ["tag", tag]);
-  };
-  const runCopier = (cwd: string, args: string[]) => {
-    const [bin, prefix] = copier as [string, string[]];
-    sh(cwd, bin, [...prefix, ...args, "--trust", "--skip-tasks", "--defaults", "--quiet"]);
-  };
-
   // `drizzle/` is the app's own migration history: a new template migration written into it would be an orphan beside the app's own, and `stack db:upgrade` generates a stack table's change there instead. `stack.config.ts` is the app's own composition of packages.
   it.skipIf(!copier)("never writes into them on update; a new app gets the template's", () => {
-    const template = mkdtempSync(join(tmpdir(), "copier-template-"));
+    const template = templateRepo(copierYml, "v0.0.1");
     const apps = mkdtempSync(join(tmpdir(), "copier-apps-"));
     dirs.push(template, apps);
-    cpSync(join(repo, "copier.yml"), join(template, "copier.yml"));
-    cpSync(join(repo, "template"), join(template, "template"), { recursive: true });
-    sh(template, "git", ["init", "-q", "-b", "main"]);
-    commit(template, "v0.0.1");
 
     const app = join(apps, "app");
     const data = ["--data", "app_name=Test", "--data", "stack_version=workspace:*"];
@@ -183,8 +231,60 @@ describe("copier update and the app's own drizzle/ and stack.config.ts", () => {
   });
 });
 
-/** The answers that choose an app's packages. Sign-in needs the database and sends mail, so these four sets are every app the questions can make. */
-type Packages = { database: boolean; sign_in: boolean; mail: boolean };
+// The question's default is no: an app made before it was asked has no `connections` answer, and the copier-update workflow's `copier update --defaults` must not give it connected accounts' files.
+describe("copier update of an app made before the connections question", () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  it.skipIf(!copier)(
+    "default to no connections, so an update of an app made before the question gains nothing",
+    () => {
+      // The template without the question: its answers file holds no `connections` key.
+      const before = copierYml.replace(/\nconnections:\n[\s\S]*?\n(?=\S)/, "\n");
+      expect(before).not.toBe(copierYml);
+      const template = templateRepo(before, "v0.0.1");
+      const apps = mkdtempSync(join(tmpdir(), "copier-apps-"));
+      dirs.push(template, apps);
+
+      const app = join(apps, "app");
+      const data = {
+        app_name: "Test",
+        stack_version: "workspace:*",
+        database: true,
+        sign_in: true,
+        mail: true,
+      };
+      const answers = Object.entries(data).flatMap(([key, value]) => ["--data", `${key}=${value}`]);
+      runCopier(apps, ["copy", "--vcs-ref", "v0.0.1", ...answers, template, app]);
+      expect(readFileSync(join(app, ".copier-answers.yml"), "utf8")).not.toContain("connections");
+      sh(app, "git", ["init", "-q", "-b", "main"]);
+      commit(app);
+      const pkg = readFileSync(join(app, "package.json"), "utf8");
+      const schema = readFileSync(join(app, "src/db/schema.ts"), "utf8");
+
+      writeFileSync(join(template, "copier.yml"), copierYml);
+      commit(template, "v0.0.2");
+      runCopier(app, ["update", "--vcs-ref", "v0.0.2"]);
+
+      for (const path of CONNECTIONS_FILES) expect(existsSync(join(app, path)), path).toBe(false);
+      expect(readFileSync(join(app, "package.json"), "utf8")).toBe(pkg);
+      expect(readFileSync(join(app, "src/db/schema.ts"), "utf8")).toBe(schema);
+    },
+  );
+});
+
+/** What an app gets with connected accounts: its starter files. */
+const CONNECTIONS_FILES = [
+  "src/lib/connections.ts",
+  "src/app/api/connections/[provider]/start/route.ts",
+  "src/app/api/connections/[provider]/callback/route.ts",
+  "tests/integration/connections.test.ts",
+];
+
+/** The answers that choose an app's packages. Sign-in needs the database and sends mail, and connected accounts need sign-in, so these five sets are every app the questions can make. */
+type Packages = { database: boolean; sign_in: boolean; mail: boolean; connections: boolean };
 
 describe.skipIf(!copier)("the template's answers", () => {
   const dirs: string[] = [];
@@ -245,6 +345,7 @@ describe.skipIf(!copier)("the template's answers", () => {
     for (const path of DATABASE_FILES) expect(has(path), path).toBe(packages.database);
     for (const path of SIGN_IN_FILES) expect(has(path), path).toBe(packages.sign_in);
     expect(has("src/lib/mail.ts"), "src/lib/mail.ts").toBe(packages.mail);
+    for (const path of CONNECTIONS_FILES) expect(has(path), path).toBe(packages.connections);
 
     expect(dependencies["@wwchen/stack"]).toBeDefined();
     expect(dependencies["@wwchen/stack-infra"]).toBeDefined();
@@ -253,6 +354,7 @@ describe.skipIf(!copier)("the template's answers", () => {
     }
     expect("@wwchen/stack-auth" in dependencies).toBe(packages.sign_in);
     expect("@wwchen/stack-notify" in dependencies).toBe(packages.mail);
+    expect("@wwchen/stack-connections" in dependencies).toBe(packages.connections);
     for (const name of DATABASE_SCRIPTS) expect(name in pkg.scripts, name).toBe(packages.database);
     expect(pkg.scripts.dev).toBe(packages.database ? "stack with-neon next dev" : "next dev");
 
@@ -265,6 +367,8 @@ describe.skipIf(!copier)("the template's answers", () => {
     expect(routes.includes('describe("the sign-in action"')).toBe(packages.sign_in);
     if (packages.database) {
       expect(text("src/db/schema.ts").includes("authTables")).toBe(packages.sign_in);
+      const table = "connectionTable(appUser)";
+      expect(text("src/db/schema.ts").includes(table)).toBe(packages.connections);
       expect(text("db/seed.ts").includes("appUser")).toBe(packages.sign_in);
     }
 
@@ -299,7 +403,7 @@ describe.skipIf(!copier)("the template's answers", () => {
   // The copier-update workflow updates an app with `--defaults`, and an app whose answers name none of these questions has every package: the defaults must render it whole.
   it("default to a database, sign-in and mail", () => {
     const app = render({});
-    expectApp(app, { database: true, sign_in: true, mail: true });
+    expectApp(app, { database: true, sign_in: true, mail: true, connections: false });
     const answers = readFileSync(join(app, ".copier-answers.yml"), "utf8");
     expect(answers).toContain("\ndatabase: true\n");
     expect(answers).toContain("\nsign_in: true\n");
@@ -319,11 +423,22 @@ describe.skipIf(!copier)("the template's answers", () => {
     }
   });
 
+  // Connected accounts are asked only with sign-in, so only `--data` can ask for them without it.
+  it("refuse connections without sign-in", () => {
+    const { app, result } = copy({ connections: true, sign_in: false });
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain(
+      "Connected accounts belong to signed-in people: answer sign_in yes, or connections no.",
+    );
+    expect(existsSync(app)).toBe(false);
+  });
+
   const sets: Packages[] = [
-    { database: true, sign_in: true, mail: true },
-    { database: true, sign_in: false, mail: false },
-    { database: false, sign_in: false, mail: true },
-    { database: false, sign_in: false, mail: false },
+    { database: true, sign_in: true, mail: true, connections: true },
+    { database: true, sign_in: true, mail: true, connections: false },
+    { database: true, sign_in: false, mail: false, connections: false },
+    { database: false, sign_in: false, mail: true, connections: false },
+    { database: false, sign_in: false, mail: false, connections: false },
   ];
   for (const packages of sets) {
     const name = Object.entries(packages)
@@ -333,4 +448,32 @@ describe.skipIf(!copier)("the template's answers", () => {
       expectApp(render({ app_name: "Test", stack_version: "workspace:*", ...packages }), packages);
     });
   }
+
+  // The `connection` table's migration is not in the template's `drizzle/`, which every app with sign-in shares: Copier's `stack db:upgrade` task generates it on copy, into the new app's own history. A rendered app cannot install `workspace:*` outside this workspace, so it runs that task on `examples/basic`'s installed packages.
+  const installed = join(repo, "examples/basic/node_modules");
+  it.skipIf(!existsSync(installed))(
+    "run db:upgrade on copy, generating the connection migration",
+    () => {
+      const app = render({ app_name: "Test", stack_version: "workspace:*", connections: true });
+      symlinkSync(installed, join(app, "node_modules"), "dir");
+      const task = tasks.find((t) => typeof t === "object" && t.command.includes("db:upgrade"));
+      expect(task).toEqual({ command: "pnpm exec stack db:upgrade", when: "{{ database }}" });
+      const result = spawnSync("sh", ["-c", (task as { command: string }).command], {
+        cwd: app,
+        encoding: "utf8",
+        env: { ...process.env, NODE_ENV: "test" },
+      });
+      expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+
+      const generated = readdirSync(join(app, "drizzle")).filter((f) =>
+        /^\d+_stack_.*\.sql$/.test(f),
+      );
+      const history = readdirSync(join(repo, "template/drizzle")).filter((f) => f.endsWith(".sql"));
+      const added = generated.filter((f) => !history.includes(f));
+      expect(added).toHaveLength(1);
+      expect(readFileSync(join(app, "drizzle", added[0] as string), "utf8")).toContain(
+        'CREATE TABLE "connection"',
+      );
+    },
+  );
 });

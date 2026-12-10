@@ -6,6 +6,7 @@
   "dependencies": {
     "@wwchen/stack": "0.9.1",
     "@wwchen/stack-auth": "0.9.1",
+    "@wwchen/stack-connections": "<stack version>",
     "@wwchen/stack-db": "<stack version>",
     "@wwchen/stack-fe": "<stack version>",
     "@wwchen/stack-infra": "<stack version>",

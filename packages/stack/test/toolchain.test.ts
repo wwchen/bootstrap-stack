@@ -73,16 +73,7 @@ describe("toolchain", () => {
 
   it("the stack depends on zod alone, with these peers", () => {
     expect(Object.keys(stackPkg.dependencies).sort()).toEqual(["zod"]);
-    expect(Object.keys(stackPkg.peerDependencies).sort()).toEqual([
-      "drizzle-orm",
-      "next",
-      "typescript",
-    ]);
-  });
-
-  // The connected accounts' table and queries are the core's only use of drizzle-orm, so an app without them installs none of it.
-  it("drizzle-orm is an optional peer of the stack, for connected accounts", () => {
-    expect(stackPkg.peerDependenciesMeta["drizzle-orm"]).toEqual({ optional: true });
+    expect(Object.keys(stackPkg.peerDependencies).sort()).toEqual(["next", "typescript"]);
   });
 
   it("every package names its dependencies and peers at exact versions, and no two pin one name apart", () => {
@@ -168,11 +159,16 @@ describe("toolchain", () => {
   it("the template depends on the suite's packages at the stack's version, and exempts the suite and LDS from pnpm's release-age hold by pattern", () => {
     expect(appPackages).toEqual([
       "@wwchen/stack-auth",
+      "@wwchen/stack-connections",
       "@wwchen/stack-db",
       "@wwchen/stack-fe",
       "@wwchen/stack-infra",
       "@wwchen/stack-notify",
     ]);
+    // Connected accounts only for an app that asks for them.
+    expect(read("template/package.json.jinja")).toContain(
+      '{%- if connections %}\n    "@wwchen/stack-connections": "{{ stack_version }}",\n{%- endif %}\n',
+    );
     expect(suitePackages).toContain(UPGRADE);
     expect(templatePkg.dependencies[UPGRADE]).toBeUndefined();
     expect(templatePkg.devDependencies[UPGRADE]).toBeUndefined();

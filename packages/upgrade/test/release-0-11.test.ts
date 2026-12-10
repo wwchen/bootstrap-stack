@@ -267,20 +267,19 @@ describe("0.11's step", () => {
     );
   });
 
-  it("env.ts takes the generated fragments, keeps connectionsEnv, and drops ALLOW_REMOTE_DATABASE and ENV_FILE", async () => {
+  it("env.ts takes the generated fragments, connections' among them, and drops ALLOW_REMOTE_DATABASE and ENV_FILE", async () => {
     const custom = app("custom-shaped");
     installModules(custom);
     await upgrade(custom);
     expect(read(custom, "src/env.ts")).toBe(
       [
         "// The fragments first, its own fields after.",
-        'import { connectionsEnv } from "@wwchen/stack/connections/env";',
         'import { defineEnv } from "@wwchen/stack/env";',
         'import { z } from "zod";',
         'import { fragments } from "./stack/env.ts";',
         "",
         "export const env = defineEnv({",
-        "  fragments: [...fragments, connectionsEnv],",
+        "  fragments,",
         "  schema: {",
         "    FEED_URL: z.url(),",
         "  },",
@@ -309,7 +308,7 @@ describe("0.11's step", () => {
     const { out } = await upgrade(other);
     expect(read(other, "src/lib/env.ts")).toBe(built);
     expect(out).toBe(
-      "stack-upgrade: src/lib/env.ts:4: defineEnv's fragments is not a list the upgrade can read; make it the generated `fragments`, imported from \"../stack/env.ts\", followed by any fragment of the app's own (`fragments: [...fragments, connectionsEnv]`)",
+      "stack-upgrade: src/lib/env.ts:4: defineEnv's fragments is not a list the upgrade can read; make it the generated `fragments`, imported from \"../stack/env.ts\", followed by any fragment of the app's own",
     );
   });
 

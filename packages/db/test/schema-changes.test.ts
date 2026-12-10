@@ -50,6 +50,10 @@ afterEach(() => {
 
 describe("pendingStatements", () => {
   it("is empty when the latest snapshot matches the schema", async () => {
+    const journal = JSON.parse(
+      readFileSync(join(fixtureMigrations, "meta", "_journal.json"), "utf8"),
+    ) as { entries: { tag: string }[] };
+    expect(journal.entries.at(-1)?.tag).toBe("0001_connection");
     expect(await pendingStatements(schema, fixtureMigrations)).toEqual([]);
   });
 

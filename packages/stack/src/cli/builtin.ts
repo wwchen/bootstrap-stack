@@ -1,4 +1,3 @@
-import type { connectionsEnv } from "../connections/env.ts";
 import type { coreEnv } from "../env/core-env.ts";
 import {
   BLOCK_FILES,
@@ -18,10 +17,7 @@ const BLOCKS = new URL("../../blocks/", import.meta.url);
 const FILES = new URL("../../files/", import.meta.url);
 
 /** The core's secrets, which a preview must hold its own values of. */
-const PREVIEW_OWN_SECRETS = [
-  "CRON_SECRET" satisfies VariableOf<typeof coreEnv>,
-  "TOKEN_ENCRYPTION_KEY" satisfies VariableOf<typeof connectionsEnv>,
-] as const;
+const PREVIEW_OWN_SECRETS = ["CRON_SECRET" satisfies VariableOf<typeof coreEnv>] as const;
 
 /** `stack doctor`'s check of the core's secrets, which a preview must hold its own values of, never production's (runbook §3); named, so a failure names it. The Vercel reader loads only when the doctor runs it. */
 const previewOwnSecrets: DoctorCheck = async (facts) =>

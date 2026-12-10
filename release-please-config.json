@@ -34,6 +34,11 @@
         },
         {
           "type": "json",
+          "path": "packages/connections/package.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
           "path": "packages/infra/package.json",
           "jsonpath": "$.version"
         },

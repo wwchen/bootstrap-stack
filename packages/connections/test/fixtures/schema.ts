@@ -1,5 +1,5 @@
 import { pgTable, serial, text, uuid } from "drizzle-orm/pg-core";
-import { connectionTable } from "../../src/connections/table.ts";
+import { connectionTable } from "../../src/table.ts";
 
 /** The package's fixture schema: a user table of the app's own, one app table, and the connections table. */
 export const appUser = pgTable("app_user", {
