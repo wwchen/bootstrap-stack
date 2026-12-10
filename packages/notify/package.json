@@ -1,6 +1,6 @@
 {
   "name": "@wwchen/stack-notify",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "description": "Send mail through Resend, or to a sink file in development and tests.",
   "license": "MIT",
   "repository": {

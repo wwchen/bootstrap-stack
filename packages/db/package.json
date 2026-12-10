@@ -1,6 +1,6 @@
 {
   "name": "@wwchen/stack-db",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "description": "The database for an app on @wwchen/stack: the Postgres client and its guard against production, migrations in the build and in CI, Neon branches, test databases, and the commands that drive them.",
   "license": "MIT",
   "repository": {
