@@ -34,7 +34,7 @@ pnpm exec stack sync
 
 The codemod runs in each app's upgrade PR. Every release publishes `@wwchen/stack-upgrade` at its version, holding the edits that move the app's own files (scaffold-once files and everything the app wrote) onto that release, and Copier's task runs it with `pnpm dlx` after the install; it is never installed in the app. It refuses (exit 1) unless the app has that version of `@wwchen/stack` installed. Each of its edits is a no-op on an app already moved, so a second run says `nothing to change`; what each release's upgrade rewrites is in that release's section below.
 
-It reads the code's syntax tree (in a stylesheet, the `@import` rules outside its comments), and formats each file it rewrites with the app's Biome. A shape it cannot rewrite it leaves as it is and prints as `<file>:<line>: <what to change by hand>`, still with exit 0. The `copier-update` PR's description lists those lines under **stack-upgrade left these to change by hand**, and on any Actions run the upgrade also lists every one in the run's summary under that heading, and marks the first ones on their files with warning annotations (GitHub keeps only the first few per step): work through them on the PR's branch before merging. A file with merge-conflict markers, or one that does not parse, is listed and left alone; fix it and run the upgrade again.
+It reads the code's syntax tree (in a stylesheet, the `@import` rules outside its comments), and formats each file it rewrites with the app's Biome, keeping a file's opening comments directly above its first import where they were (Biome's import sorter puts a blank line under them when it moves the import that was first). A shape it cannot rewrite it leaves as it is and prints as `<file>:<line>: <what to change by hand>`, still with exit 0. The `copier-update` PR's description lists those lines under **stack-upgrade left these to change by hand**, and on any Actions run the upgrade also lists every one in the run's summary under that heading, and marks the first ones on their files with warning annotations (GitHub keeps only the first few per step): work through them on the PR's branch before merging. A file with merge-conflict markers, or one that does not parse, is listed and left alone; fix it and run the upgrade again.
 
 ## A change to the stack's tables
 
@@ -247,7 +247,8 @@ Each line reads `<file>:<line>: <what to change by hand>`, listed in the PR's de
 
 - `"<path>" is not a path @wwchen/stack-connections exports; …`, for an import of a path under `@wwchen/stack/connections` that the package does not export: import it from `@wwchen/stack-connections` or `@wwchen/stack-connections/env`;
 - `a string names "<path>" outside an import, …`, for a string that is exactly one of the two moved paths outside an import, said on every run while it is there: change it to the package's path where it names the module;
-- `defineEnv's fragments is not a list the upgrade can read; …`, for a `fragments` that is neither the generated `fragments` nor a list that spreads it: make it the generated `fragments`, followed by any fragment of the app's own, without `connectionsEnv`.
+- `defineEnv's fragments is not a list the upgrade can read; …`, for a `fragments` that is neither the generated `fragments` nor a list that spreads it: make it the generated `fragments`, followed by any fragment of the app's own, without `connectionsEnv`;
+- ``reword this comment: it names `connectionsEnv`, …``, for the app's own comment on a `defineEnv` call the upgrade rewrote, when it names `connectionsEnv`: say that the generated `fragments` carries connected accounts' variables. It is said only on the run that rewrites the call.
 
 ### The refusal without `@wwchen/stack-db`
 
