@@ -22,6 +22,13 @@
       "when": 1796294567664,
       "tag": "0002_stack_drop_rate_limit",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797238544750,
+      "tag": "0003_stack_assume",
+      "breakpoints": true
     }
   ]
 }

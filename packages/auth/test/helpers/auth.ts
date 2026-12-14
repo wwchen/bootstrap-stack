@@ -24,6 +24,7 @@ export const fixtureTables: Tables = {
   session: fixture.session,
   account: fixture.account,
   verification: fixture.verification,
+  assumeEvent: fixture.assumeEvent,
 };
 
 export type AuthHarness = {

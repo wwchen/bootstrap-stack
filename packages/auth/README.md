@@ -26,13 +26,13 @@ An app reaches Better Auth only through `createAuth`: the provider does not hand
 
 ## Files the app writes
 
-`src/lib/auth.ts` is the app's own code, which `stack sync` never writes: it exports `auth`, the app's one `createAuth` object. Sign-in's route (`auth.handler`) and sign-in actions import it as `@/lib/auth`, and `stack.config.ts`'s `authSettings` loader imports it for `stack user:create` and `stack user:role`. `stack check` names it when it is missing (`@wwchen/stack-auth: src/lib/auth.ts: missing: …`), and the template writes it for an app with sign-in. It takes the app's database client (`src/lib/db.ts`), sign-in's tables from its schema (`export const { appUser, session, account, verification } = authTables()` in `src/db/schema.ts`, with `authTables` from `@wwchen/stack-auth/better-auth`), its `env` and its mailer (`src/lib/mail.ts`: `export const mailer = mailerFromEnv(env)`, with `mailerFromEnv` from `@wwchen/stack-notify`):
+`src/lib/auth.ts` is the app's own code, which `stack sync` never writes: it exports `auth`, the app's one `createAuth` object. Sign-in's route (`auth.handler`) and sign-in actions import it as `@/lib/auth`, and `stack.config.ts`'s `authSettings` loader imports it for `stack user:create` and `stack user:role`. `stack check` names it when it is missing (`@wwchen/stack-auth: src/lib/auth.ts: missing: …`), and the template writes it for an app with sign-in. It takes the app's database client (`src/lib/db.ts`), sign-in's tables from its schema (`export const { appUser, session, account, verification, assumeEvent } = authTables()` in `src/db/schema.ts`, with `authTables` from `@wwchen/stack-auth/better-auth`), its `env` and its mailer (`src/lib/mail.ts`: `export const mailer = mailerFromEnv(env)`, with `mailerFromEnv` from `@wwchen/stack-notify`):
 
 ```ts
 // The app's one auth object. Imported by the CLI (`stack user:create`, through `stack.config.ts`'s `authSettings` loader) with Node's type stripping: relative `.ts` imports only.
 import { createAuth } from "@wwchen/stack-auth";
 import { betterAuthProvider } from "@wwchen/stack-auth/better-auth";
-import { account, appUser, session, verification } from "../db/schema.ts";
+import { account, appUser, assumeEvent, session, verification } from "../db/schema.ts";
 import { db } from "./db.ts";
 import { env } from "./env.ts";
 import { mailer } from "./mail.ts";
@@ -40,7 +40,7 @@ import { mailer } from "./mail.ts";
 export const auth = createAuth({
   provider: betterAuthProvider({
     db,
-    tables: { appUser, session, account, verification },
+    tables: { appUser, session, account, verification, assumeEvent },
     baseURL: env.APP_URL,
     secret: env.BETTER_AUTH_SECRET,
     mailer,

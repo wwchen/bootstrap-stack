@@ -138,7 +138,7 @@ function createInstance(opts: BetterAuthProviderOptions) {
     secret: opts.secret,
     database: drizzleAdapter(db, {
       provider: "pg",
-      // Better Auth owns exactly these four. No app column is ever added to them.
+      // Better Auth owns these four tables. Sign-in's own columns on `session` (the acting state) are declared to it as fields it never takes from a caller, and only the stack writes them.
       schema: {
         [userModel]: tables.appUser,
         session: tables.session,
@@ -196,6 +196,11 @@ function createInstance(opts: BetterAuthProviderOptions) {
       // Database sessions: every request reads the row, so deleting it signs the person out.
       expiresIn: 30 * DAY,
       updateAge: DAY, // refreshed on use once older than a day
+      // The acting state, read with the session row and returned on it. Never taken from a caller (`input: false`): only the stack sets it.
+      additionalFields: {
+        impersonatingUserId: { type: "string", required: false, input: false },
+        viewAsUser: { type: "boolean", required: false, input: false, defaultValue: false },
+      },
     },
     databaseHooks: {
       // Better Auth stores no third-party API token (security rule 7): a provider's access, refresh and id tokens are dropped before every account write.

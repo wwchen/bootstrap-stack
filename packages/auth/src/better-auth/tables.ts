@@ -1,12 +1,14 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, index, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
 /**
  * The auth tables, as Drizzle definitions the app re-exports from its own schema so drizzle-kit generates them into the app's one migration history. The package never migrates anything itself.
  *
  * **One user table.** Better Auth's user model *is* the app's user table (`app_user`, or the name the app passes, such as `user`): there is no second identity table to keep in sync, so removing a person cannot leave a sign-in-able account behind. App tables reference `appUser.id`, a uuid. `role` is declared to Better Auth as an additional field it never takes from a caller, and is set only by `users.ts`.
  *
- * Better Auth owns exactly the user, session, account and verification tables: no app column is ever added to them.
+ * Better Auth owns the user, session, account and verification tables. Sign-in's own columns on `session` (the acting state) are declared to it as fields it never takes from a caller, and only the stack writes them.
+ *
+ * **`assume_event`** is sign-in's record of each time an admin views the app as a user or impersonates someone. Better Auth never reads it.
  */
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -45,6 +47,12 @@ export function authTables<TUser extends string = "app_user">(opts: { userTable?
       .references(() => appUser.id, { onDelete: "cascade" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
+    // The acting state: whom this session's admin is impersonating, if anyone. Removing that user ends the impersonation, not the session.
+    impersonatingUserId: uuid("impersonating_user_id").references(() => appUser.id, {
+      onDelete: "set null",
+    }),
+    // The admin is viewing the app as a user would see it.
+    viewAsUser: boolean("view_as_user").notNull().default(false),
   });
 
   const account = pgTable("account", {
@@ -75,7 +83,28 @@ export function authTables<TUser extends string = "app_user">(opts: { userTable?
     updatedAt: updatedAt(),
   });
 
-  return { appUser, session, account, verification };
+  const assumeEvent = pgTable(
+    "assume_event",
+    {
+      id: uuid("id").primaryKey().defaultRandom(),
+      // Not a foreign key: the record outlives the session it was made in.
+      sessionId: text("session_id"),
+      // Both users by id and by email, so the record still names them once a user is removed.
+      actorUserId: uuid("actor_user_id").references(() => appUser.id, { onDelete: "set null" }),
+      actorEmail: text("actor_email"),
+      targetUserId: uuid("target_user_id").references(() => appUser.id, { onDelete: "set null" }),
+      targetEmail: text("target_email"),
+      kind: text("kind").notNull(),
+      mode: text("mode"),
+      environment: text("environment").notNull(),
+      clientAddress: text("client_address"),
+      startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+      endedAt: timestamp("ended_at", { withTimezone: true }),
+    },
+    (t) => [index("assume_event_session_id_idx").on(t.sessionId)],
+  );
+
+  return { appUser, session, account, verification, assumeEvent };
 }
 
 /** The tables `betterAuthProvider` takes. */

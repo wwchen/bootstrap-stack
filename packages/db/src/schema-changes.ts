@@ -74,10 +74,20 @@ const ADD_CONSTRAINT = new RegExp(
   String.raw`^ALTER\s+TABLE\s+(?:ONLY\s+)?${TABLE}\s+ADD\s+CONSTRAINT\b`,
   "i",
 );
+const ADD_COLUMN = new RegExp(
+  String.raw`^ALTER\s+TABLE\s+(?:ONLY\s+)?${TABLE}\s+ADD\s+COLUMN\s+(?:IF\s+NOT\s+EXISTS\s+)?(${NAME})`,
+  "i",
+);
+const FOREIGN_KEY = /\bFOREIGN\s+KEY\s*\(([^)]*)\)/i;
 const UNIQUE_INDEX = new RegExp(
   String.raw`^CREATE\s+UNIQUE\s+INDEX\b[\s\S]*?\bON\s+(?:ONLY\s+)?${TABLE}`,
   "i",
 );
+
+/** A column name, unquoted. */
+function columnKey(name: string): string {
+  return name.trim().replace(/^"|"$/g, "").replaceAll('""', '"');
+}
 
 /** One spelling per table: unquoted, and without the default `public.` schema. */
 function tableKey(name: string): string {
@@ -94,7 +104,7 @@ function tableKey(name: string): string {
  * - each `RENAME`;
  * - `ADD COLUMN … NOT NULL` without a default: the old code's inserts leave it empty;
  * - `SET NOT NULL` and `SET DATA TYPE` on an existing column: the old code's writes may no longer fit;
- * - `ADD CONSTRAINT` (any kind) and `CREATE UNIQUE INDEX` on a table the same migration did not create: they can reject the old code's inserts. drizzle-kit writes a new table's foreign keys as separate `ADD CONSTRAINT` statements, and those pass.
+ * - `ADD CONSTRAINT` (any kind) and `CREATE UNIQUE INDEX` on a table the same migration did not create: they can reject the old code's inserts. drizzle-kit writes a new table's foreign keys as separate `ADD CONSTRAINT` statements, and those pass. So does a foreign key whose columns the same migration adds, nullable: the old code's inserts leave them null, which a foreign key accepts.
  */
 export function contractStatements(sql: string): string[] {
   const statements = sql
@@ -107,13 +117,33 @@ export function contractStatements(sql: string): string[] {
       return name ? [tableKey(name)] : [];
     }),
   );
+  // `table.column` for each nullable column the migration adds.
+  const addedNullable = new Set(
+    statements.flatMap((statement) => {
+      const added = ADD_COLUMN.exec(statement);
+      if (!added || /\bNOT\s+NULL\b/i.test(statement.replace(QUOTED, '""'))) return [];
+      return [`${tableKey(added[1] as string)}.${columnKey(added[2] as string)}`];
+    }),
+  );
+  const onAddedNullable = (table: string, statement: string) => {
+    const columns = FOREIGN_KEY.exec(statement)?.[1]?.split(",") ?? [];
+    return (
+      columns.length > 0 &&
+      columns.every((column) => addedNullable.has(`${tableKey(table)}.${columnKey(column)}`))
+    );
+  };
   return statements.filter((statement) => {
     const code = statement.replace(QUOTED, '""');
     if (/\bDROP\b(?!\s+NOT\s+NULL\b)/i.test(code)) return true;
     if (/\bRENAME\b/i.test(code)) return true;
     if (/\bSET\s+(NOT\s+NULL|DATA\s+TYPE)\b/i.test(code)) return true;
     const constrained = (ADD_CONSTRAINT.exec(statement) ?? UNIQUE_INDEX.exec(statement))?.[1];
-    if (constrained !== undefined && !created.has(tableKey(constrained))) return true;
+    if (
+      constrained !== undefined &&
+      !created.has(tableKey(constrained)) &&
+      !(ADD_CONSTRAINT.test(statement) && onAddedNullable(constrained, statement))
+    )
+      return true;
     return (
       /\bADD\s+COLUMN\b/i.test(code) &&
       /\bNOT\s+NULL\b/i.test(code) &&

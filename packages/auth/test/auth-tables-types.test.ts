@@ -21,4 +21,13 @@ describe("authTables types", () => {
     expectTypeOf<keyof Row>().toEqualTypeOf<"session" | "user">();
     expectTypeOf<Row["user"]["email"]>().toEqualTypeOf<string>();
   });
+
+  it("has the acting columns on session and the assume_event table", () => {
+    const { session, assumeEvent } = authTables();
+    expectTypeOf<(typeof session)["$inferSelect"]["impersonatingUserId"]>().toEqualTypeOf<
+      string | null
+    >();
+    expectTypeOf<(typeof session)["$inferSelect"]["viewAsUser"]>().toEqualTypeOf<boolean>();
+    expectTypeOf<(typeof assumeEvent)["_"]["name"]>().toEqualTypeOf<"assume_event">();
+  });
 });
