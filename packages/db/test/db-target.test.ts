@@ -1,3 +1,7 @@
+import {
+  endpointOf as endpointOfSubpath,
+  isLoopbackUrl as isLoopbackUrlSubpath,
+} from "@wwchen/stack-db/target";
 import { describe, expect, it } from "vitest";
 import { assertDevDatabase, endpointOf, isLoopbackUrl } from "../src/target.ts";
 
@@ -121,5 +125,14 @@ describe("production's pooled and direct hosts (Review Focus 3)", () => {
       expect(message).toContain("ep-cool-1-pooler.us-east-1.aws.neon.tech");
       expect(message).not.toContain("p@ss");
     }
+  });
+});
+
+describe("@wwchen/stack-db/target", () => {
+  it("is importable from its own subpath", () => {
+    expect(isLoopbackUrlSubpath("postgres://u:p@127.0.0.1:5432/db")).toBe(true);
+    expect(endpointOfSubpath("ep-a-pooler.eu.aws.neon.tech")).toBe(
+      endpointOfSubpath("ep-a.eu.aws.neon.tech"),
+    );
   });
 });
