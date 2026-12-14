@@ -1,5 +1,6 @@
 import type { EnvSource } from "@wwchen/stack/env";
 import {
+  connectionHostOf,
   endpointOf,
   isLoopbackUrl,
   namesHostInQuery,
@@ -11,18 +12,13 @@ import { type AssumeConfig, environmentOf } from "./config.ts";
 export type WithoutMail = false | "open" | "secret";
 
 /**
- * Whether the database is one a mail-free sign-in may touch: this machine's, or one that is known not to be production's. Anything unknown counts as production: a connection string that does not parse, one whose query names its host (`host=`, `hostaddr=`), and a remote database with no usable `PRODUCTION_DATABASE_HOST` to compare against.
+ * Whether the database is one a mail-free sign-in may touch: this machine's, or one that is known not to be production's. Anything unknown counts as production: a connection string that does not parse, one whose host pg would read differently and that cannot be decoded (`connectionHostOf`), one whose query names its host (`host=`, `hostaddr=`), and a remote database with no usable `PRODUCTION_DATABASE_HOST` to compare against.
  */
 function databaseIsSafe(source: EnvSource): boolean {
   const url = source.DATABASE_URL;
   if (!url || namesHostInQuery(url)) return false;
-  let host: string;
-  try {
-    host = new URL(url).hostname;
-  } catch {
-    return false;
-  }
-  if (host === "") return false;
+  const host = connectionHostOf(url);
+  if (host === undefined || host === "") return false;
   if (isLoopbackUrl(url)) return true;
   const production = productionHostOf(source.PRODUCTION_DATABASE_HOST);
   if (production === undefined) return false;

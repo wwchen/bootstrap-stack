@@ -21,6 +21,9 @@ describe("isLoopbackUrl", () => {
     "postgres://u:p@Localhost:5432/db",
     "postgres://[::1]:5432/db",
     "postgres://postgres@[::1]/db",
+    // pg decodes the host and connects to localhost.
+    "postgres://u:p@%6Cocalhost/db",
+    "postgres://u:p@%6cocalhost:5432/db",
   ])("treats %s as local", (url) => {
     expect(isLoopbackUrl(url)).toBe(true);
   });
@@ -31,6 +34,9 @@ describe("isLoopbackUrl", () => {
     "postgres://ep-x-pooler.neon.tech/db",
     "postgresql://u:p@localhost/app?host=ep-prod-1.us-east-2.aws.neon.tech",
     "postgresql://u:p@127.0.0.1/app?sslmode=disable&HostAddr=10.0.0.5",
+    "postgres://u:p@%6Cocalhost.evil.com/db",
+    "postgres://u:p@loc%E0alhost/db",
+    "postgres://u:p@%256Cocalhost/db",
     "not a url",
     "",
     undefined,
@@ -69,6 +75,8 @@ describe("productionHostOf", () => {
       "postgres://u:p@ep-prod-1.us-east-2.aws.neon.tech:5432/db",
       "ep-prod-1.us-east-2.aws.neon.tech",
     ],
+    ["ep%2Dprod-1.us-east-2.aws.neon.tech", "ep-prod-1.us-east-2.aws.neon.tech"],
+    ["postgres://u:p@EP%2Dprod-1.us-east-2.aws.neon.tech/db", "ep-prod-1.us-east-2.aws.neon.tech"],
   ])("reads %j as %s", (value, host) => {
     expect(productionHostOf(value)).toBe(host);
   });
@@ -82,6 +90,8 @@ describe("productionHostOf", () => {
     "ep-prod-1.neon.tech:port",
     "a b.neon.tech",
     "ep-prod-1.neon.tech/db",
+    "ep%E0prod-1.neon.tech",
+    "ep%252Dprod-1.neon.tech",
   ])("reads %j as nothing", (value) => {
     expect(productionHostOf(value)).toBeUndefined();
   });
@@ -91,6 +101,11 @@ describe("endpointOf", () => {
   it("treats a pooled and a direct host as one endpoint", () => {
     expect(endpointOf("ep-a-1-pooler.us-east-2.aws.neon.tech")).toBe(
       endpointOf("postgres://u:p@ep-a-1.us-east-2.aws.neon.tech/db?sslmode=require"),
+    );
+  });
+  it("reads a percent-encoded host as the host pg connects to", () => {
+    expect(endpointOf("postgres://u:p@ep%2Da-1%2Dpooler.us-east-2.aws.neon.tech/db")).toBe(
+      endpointOf("ep-a-1.us-east-2.aws.neon.tech"),
     );
   });
   it("tells two branches apart", () => {
@@ -166,6 +181,33 @@ describe("assertDevDatabase", () => {
     expect(() =>
       assertDevDatabase("postgresql://u:p@127.0.0.1/app?hostaddr=10.0.0.5", dev),
     ).toThrow(/query names the host/);
+  });
+  // pg decodes the URL's host before it connects; URL keeps it encoded.
+  it.each([
+    "postgres://user:s3cret@ep%2Dprod-1-pooler.us-east-2.aws.neon.tech/db",
+    "postgres://user:s3cret@EP%2DPROD-1.us-east-2.aws.neon.tech/db",
+  ])("refuses production through a percent-encoded host: %s", (url) => {
+    expect(() => assertDevDatabase(url, dev)).toThrow(/production database/);
+  });
+  it("refuses production when PRODUCTION_DATABASE_HOST is percent-encoded", () => {
+    expect(() =>
+      assertDevDatabase(production, {
+        ...dev,
+        productionHost: "ep%2Dprod-1.us-east-2.aws.neon.tech",
+      }),
+    ).toThrow(/production database/);
+  });
+  it.each([
+    "postgres://u:p@ep%E0dev-2.us-east-2.aws.neon.tech/db",
+    "postgres://u:p@ep%252Ddev-2.us-east-2.aws.neon.tech/db",
+  ])("refuses a host it cannot read as pg would: %s", (url) => {
+    expect(() => assertDevDatabase(url, dev)).toThrow(/host/);
+    expect(() => assertDevDatabase(url, dev)).not.toThrow(/production database/);
+  });
+  it("allows a dev branch whose host is percent-encoded", () => {
+    expect(() =>
+      assertDevDatabase("postgres://u:p@ep%2Ddev-2.us-east-2.aws.neon.tech/db", dev),
+    ).not.toThrow();
   });
   it("allows production when ENV_FILE is set", () => {
     expect(() =>

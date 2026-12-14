@@ -129,6 +129,32 @@ describe("withoutMailFor", () => {
       `postgres://u:p@${PRODUCTION_HOST}/app`,
       `${PRODUCTION_HOST}.`,
     ],
+    // pg decodes the URL's host before it connects; URL keeps it encoded.
+    [
+      "production through a percent-encoded host",
+      "postgres://u:p@ep%2Dprod-123.us-east-2.aws.neon.tech/app",
+      PRODUCTION_HOST,
+    ],
+    [
+      "production's pooler through a percent-encoded host",
+      "postgres://u:p@EP%2Dprod-123-pooler.us-east-2.aws.neon.tech/app",
+      PRODUCTION_HOST,
+    ],
+    [
+      "production through a percent-encoded production host",
+      `postgres://u:p@${PRODUCTION_HOST}/app`,
+      "ep%2Dprod-123.us-east-2.aws.neon.tech",
+    ],
+    [
+      "a host that does not decode",
+      "postgres://u:p@ep%E0dev-9.us-east-2.aws.neon.tech/app",
+      PRODUCTION_HOST,
+    ],
+    [
+      "a host still encoded after decoding",
+      "postgres://u:p@ep%252Ddev-9.us-east-2.aws.neon.tech/app",
+      PRODUCTION_HOST,
+    ],
   ])("refuses %s", (_name, url, host) => {
     expect(
       withoutMailFor(DEFAULT_ASSUME, { DATABASE_URL: url, PRODUCTION_DATABASE_HOST: host }),
@@ -146,6 +172,21 @@ describe("withoutMailFor", () => {
       ).toBe("open");
     },
   );
+
+  it("is open on a percent-encoded loopback host, which pg connects to as localhost", () => {
+    expect(withoutMailFor(DEFAULT_ASSUME, { DATABASE_URL: "postgres://u:p@%6Cocalhost/app" })).toBe(
+      "open",
+    );
+  });
+
+  it("accepts a dev branch whose host is percent-encoded", () => {
+    expect(
+      withoutMailFor(DEFAULT_ASSUME, {
+        DATABASE_URL: "postgres://u:p@ep%2Ddev-9.us-east-2.aws.neon.tech/app",
+        PRODUCTION_DATABASE_HOST: PRODUCTION_HOST,
+      }),
+    ).toBe("open");
+  });
 
   it("accepts a production host given as a url", () => {
     expect(
