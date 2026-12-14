@@ -104,7 +104,7 @@ function tableKey(name: string): string {
  * - each `RENAME`;
  * - `ADD COLUMN … NOT NULL` without a default: the old code's inserts leave it empty;
  * - `SET NOT NULL` and `SET DATA TYPE` on an existing column: the old code's writes may no longer fit;
- * - `ADD CONSTRAINT` (any kind) and `CREATE UNIQUE INDEX` on a table the same migration did not create: they can reject the old code's inserts. drizzle-kit writes a new table's foreign keys as separate `ADD CONSTRAINT` statements, and those pass. So does a foreign key whose columns the same migration adds, nullable: the old code's inserts leave them null, which a foreign key accepts.
+ * - `ADD CONSTRAINT` (any kind) and `CREATE UNIQUE INDEX` on a table the same migration did not create: they can reject the old code's inserts. drizzle-kit writes a new table's foreign keys as separate `ADD CONSTRAINT` statements, and those pass. So does a foreign key whose columns the same migration adds, nullable and without a default: the old code's inserts leave them null, which a foreign key accepts.
  */
 export function contractStatements(sql: string): string[] {
   const statements = sql
@@ -117,11 +117,14 @@ export function contractStatements(sql: string): string[] {
       return name ? [tableKey(name)] : [];
     }),
   );
-  // `table.column` for each nullable column the migration adds.
+  // `table.column` for each column the migration adds that the old code's inserts leave null.
   const addedNullable = new Set(
     statements.flatMap((statement) => {
       const added = ADD_COLUMN.exec(statement);
-      if (!added || /\bNOT\s+NULL\b/i.test(statement.replace(QUOTED, '""'))) return [];
+      const code = statement.replace(QUOTED, '""');
+      // A default fills the column on the old code's inserts, so only a column with neither stays null.
+      if (!added || /\b(NOT\s+NULL|DEFAULT|GENERATED|SERIAL|SMALLSERIAL|BIGSERIAL)\b/i.test(code))
+        return [];
       return [`${tableKey(added[1] as string)}.${columnKey(added[2] as string)}`];
     }),
   );
