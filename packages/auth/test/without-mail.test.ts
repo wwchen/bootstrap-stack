@@ -81,6 +81,59 @@ describe("withoutMailFor", () => {
     );
   });
 
+  it.each([
+    ["a blank production host", "postgres://u:p@ep-prod-123.us-east-2.aws.neon.tech/app", "  "],
+    [
+      "an unescaped # in the password",
+      "postgres://u:p#ss@ep-prod-123.us-east-2.aws.neon.tech/app",
+      PRODUCTION_HOST,
+    ],
+    [
+      "a port that is not a number",
+      "postgres://u:p@ep-prod-123.us-east-2.aws.neon.tech:notaport/app",
+      PRODUCTION_HOST,
+    ],
+    [
+      "a keyword connection string",
+      "host=ep-prod-123.us-east-2.aws.neon.tech dbname=app",
+      PRODUCTION_HOST,
+    ],
+    [
+      "a production host that is not a host",
+      "postgres://u:p@ep-dev-9.us-east-2.aws.neon.tech/app",
+      "x",
+    ],
+    [
+      "a production host url that does not parse",
+      "postgres://u:p@ep-dev-9.us-east-2.aws.neon.tech/app",
+      "postgres://",
+    ],
+    ["a malformed loopback lookalike", "localhost dbname=app", PRODUCTION_HOST],
+  ])("refuses %s", (_name, url, host) => {
+    expect(
+      withoutMailFor(DEFAULT_ASSUME, { DATABASE_URL: url, PRODUCTION_DATABASE_HOST: host }),
+    ).toBe(false);
+  });
+
+  it("accepts a production host given as a url", () => {
+    expect(
+      withoutMailFor(DEFAULT_ASSUME, {
+        DATABASE_URL: "postgres://u:p@ep-dev-9.us-east-2.aws.neon.tech/app",
+        PRODUCTION_DATABASE_HOST: `postgres://u:p@${PRODUCTION_HOST}/app`,
+      }),
+    ).toBe("open");
+  });
+
+  it.each([" ", "short", "x".repeat(31)])("ignores a preview secret that is %j", (secret) => {
+    expect(
+      withoutMailFor(DEFAULT_ASSUME, {
+        VERCEL_ENV: "preview",
+        DATABASE_URL: LOCAL,
+        PREVIEW_SIGN_IN_SECRET: secret,
+      }),
+    ).toBe(false);
+  });
+
   it("allows a known dev branch", () => {
     expect(
       withoutMailFor(DEFAULT_ASSUME, {

@@ -57,6 +57,12 @@ describe("environmentOf", () => {
     [{ NODE_ENV: "development" }, "development"],
     [{ VERCEL_ENV: "development", NODE_ENV: "development" }, "development"],
     [{}, "development"],
+    [{ VERCEL_ENV: "", NODE_ENV: "production" }, "production"],
+    [{ VERCEL_ENV: "Production" }, "production"],
+    [{ VERCEL_ENV: " production" }, "production"],
+    [{ VERCEL_ENV: " Preview " }, "preview"],
+    [{ VERCEL_ENV: "staging" }, "production"],
+    [{ NODE_ENV: " production " }, "production"],
   ])("%j is %s", (source, expected) => {
     expect(environmentOf(source)).toBe(expected);
   });

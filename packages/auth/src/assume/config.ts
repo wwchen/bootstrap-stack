@@ -127,11 +127,12 @@ export function resolveAssume(settings: AssumeSettings = {}): AssumeConfig {
 }
 
 /**
- * The environment a process runs in. Vercel's `VERCEL_ENV` decides where it is set; otherwise `NODE_ENV=production` is production (a self-hosted build) and everything else is development.
+ * The environment a process runs in. `VERCEL_ENV` decides where it is set, ignoring case and surrounding space: `preview` and `development` are themselves and any other value, one this code does not know, is production. Without it, `NODE_ENV=production` is production (a self-hosted build) and everything else is development.
  */
 export function environmentOf(source: EnvSource): Environment {
-  if (source.VERCEL_ENV === "production") return "production";
-  if (source.VERCEL_ENV === "preview") return "preview";
-  if (source.VERCEL_ENV === undefined && source.NODE_ENV === "production") return "production";
-  return "development";
+  const vercel = source.VERCEL_ENV?.trim().toLowerCase() || undefined;
+  if (vercel === "preview") return "preview";
+  if (vercel === "development") return "development";
+  if (vercel !== undefined) return "production";
+  return source.NODE_ENV?.trim().toLowerCase() === "production" ? "production" : "development";
 }
