@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { inServerAction, thrownBy } from "./helpers/server-action.ts";
 
 /**
- * The owned sign-in actions for acting and signing in without mail, as `stack sync` writes them into an app, over a stand-in `@/lib/auth`.
+ * The owned sign-in actions for acting, as `stack sync` writes them into an app, over a stand-in `@/lib/auth`.
  *
  * Each start and stop ends in `redirect()`, never in anything that renders again in the same request (`revalidatePath`, `refresh`): Next keeps the `next-action` header visible to `headers()` through such a render, so in see-only mode the `(app)` layout's `requireSession` would throw `ReadOnlySessionError`. A redirect makes the next page a request of its own.
  */
@@ -25,13 +25,8 @@ vi.mock("@/lib/auth", () => ({
         app.calls.push("stop");
       },
     },
-    signInWithoutMail: async (input: Record<string, unknown>) => {
-      app.calls.push(`signInWithoutMail ${JSON.stringify(input)}`);
-      return app.results.signInWithoutMail ?? { ok: true, redirect: "http://localhost:3000/link" };
-    },
   },
 }));
-vi.mock("@/lib/env", () => ({ env: { TRUSTED_PROXY_HOPS: 0 } }));
 
 const ACTIONS = new URL("../files/src/app/(auth)/actions.ts", import.meta.url);
 /** The actions module. A path tsc does not follow: the module imports the app's `@/` paths, which only an app resolves. */
@@ -46,7 +41,7 @@ const form = (fields: Record<string, string>) => {
 
 /** Where `fn`, run as a server action, redirected. */
 const landing = (fn: () => Promise<unknown>) =>
-  thrownBy(() => inServerAction({ "next-action": "x", "x-forwarded-for": "198.51.100.7" }, fn));
+  thrownBy(() => inServerAction({ "next-action": "x" }, fn));
 
 beforeEach(() => {
   calls.length = 0;
@@ -83,23 +78,7 @@ describe("starting and stopping acting", () => {
   });
 });
 
-describe("signing in without mail", () => {
-  it("redirects to the link, with the safe next, the secret and the client's address", async () => {
-    const { signInWithoutMail } = await actions();
-    const fields = { email: "dev@example.com", secret: "s", next: "https://evil.example" };
-    expect(await landing(() => signInWithoutMail(form(fields)))).toBe(
-      "redirect:http://localhost:3000/link",
-    );
-    expect(calls).toEqual([
-      `signInWithoutMail ${JSON.stringify({ email: "dev@example.com", next: "/", secret: "s", clientAddress: "198.51.100.7" })}`,
-    ]);
-  });
-
-  it("a refusal goes back to sign-in with its code and next", async () => {
-    const { signInWithoutMail } = await actions();
-    app.results.signInWithoutMail = { ok: false, code: "refused" };
-    expect(
-      await landing(() => signInWithoutMail(form({ email: "dev@example.com", next: "/reports" }))),
-    ).toBe("redirect:/sign-in?failed=refused&next=%2Freports");
-  });
+it("signs in without mail through the route, never a server action", async () => {
+  // Next fetches a same-host redirect from a server action itself: the single-use link would be spent there and its cookie kept from the browser.
+  expect(Object.keys(await actions())).not.toContain("signInWithoutMail");
 });

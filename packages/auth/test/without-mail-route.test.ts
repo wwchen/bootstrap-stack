@@ -55,6 +55,16 @@ const post = async (body: unknown, headers: Record<string, string> = {}) =>
     }),
   );
 
+/** The sign-in page's form, posted natively. */
+const postForm = async (fields: Record<string, string>) =>
+  (await route()).POST(
+    new Request(`${BASE_URL}/api/auth/without-mail`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams(fields).toString(),
+    }),
+  );
+
 const freshUser = () => h.provider.users.add(`route-${++counter}@example.com`);
 
 describe("POST /api/auth/without-mail", () => {
@@ -118,5 +128,52 @@ describe("POST /api/auth/without-mail", () => {
     appWith({ DATABASE_URL: "postgres://db.example.com:5432/app" });
     const user = await freshUser();
     expect((await post({ email: user.email })).status).toBe(404);
+  });
+});
+
+describe("POST /api/auth/without-mail from the sign-in page's form", () => {
+  it("303 to a link that, followed, signs in", async () => {
+    const auth = appWith({ DATABASE_URL: LOCAL_DATABASE });
+    const user = await freshUser();
+    const response = await postForm({ email: user.email, next: "/reports" });
+    expect(response.status).toBe(303);
+    const landed = await auth.handler(new Request(response.headers.get("location") ?? ""));
+    expect(landed.headers.get("location")).toBe(`${BASE_URL}/reports`);
+    const cookie = sessionCookie(landed);
+    if (!cookie) throw new Error("the link set no session cookie");
+    expect((await auth.getSession(headersWith(cookie)))?.user.email).toBe(user.email);
+  });
+
+  it("takes the secret from the form on a preview, and sends a refusal back to sign-in", async () => {
+    appWith({
+      VERCEL_ENV: "preview",
+      DATABASE_URL: LOCAL_DATABASE,
+      PREVIEW_SIGN_IN_SECRET: SECRET,
+    });
+    const user = await freshUser();
+    const attempts: Record<string, string>[] = [
+      { email: user.email, next: "/reports", secret: "wrong" },
+      { email: user.email, next: "/reports" },
+      { email: "nobody@example.com", next: "/reports", secret: SECRET },
+    ];
+    for (const fields of attempts) {
+      const refused = await postForm(fields);
+      expect(refused.status).toBe(303);
+      expect(refused.headers.get("location")).toBe("/sign-in?failed=refused&next=%2Freports");
+    }
+    const offSite = await postForm({ email: user.email, next: "https://evil.example" });
+    expect(offSite.headers.get("location")).toBe("/sign-in?failed=refused&next=%2F");
+
+    const signedIn = await postForm({ email: user.email, next: "/reports", secret: SECRET });
+    expect(signedIn.status).toBe(303);
+    expect(signedIn.headers.get("location")?.startsWith(BASE_URL)).toBe(true);
+  });
+
+  it("404 in production", async () => {
+    appWith({ VERCEL_ENV: "production", DATABASE_URL: LOCAL_DATABASE });
+    const user = await freshUser();
+    const response = await postForm({ email: user.email, next: "/" });
+    expect(response.status).toBe(404);
+    expect(response.headers.get("location")).toBeNull();
   });
 });
