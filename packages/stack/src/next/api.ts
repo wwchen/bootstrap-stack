@@ -5,7 +5,7 @@ import type { Gate } from "../stack/contracts.ts";
 /**
  * The shell every API route runs in: the gate, the request guards, the handler, and the envelope for whatever it throws. Written once so route files cannot drift on it.
  *
- * The gate decides who the caller is: its 401 is answered `unauthenticated`, its 404 `not_found` (never a 403, so a route the caller may not use does not announce itself), and its principal is handed to the handler. A gate that throws is a bug like any other.
+ * The gate decides who the caller is, from the request's headers and method: its 401 is answered `unauthenticated`, its 404 `not_found` (so a route the caller may not use does not announce itself), and its principal is handed to the handler. Its 403 is answered `read_only` and only ever means "this session may only read"; nothing else a gate refuses is a 403. A gate that throws is a bug like any other.
  *
  * Every failure answers `{ error: { code, message } }`. An `ApiError` is answered as it says; that is how `readJson` reports the request body (400 `invalid_json`, 422 `invalid_input`). Anything else is a bug, even a SyntaxError or a ZodError from the route's own code, and becomes a 500 with a fixed message: what was thrown is logged for the operator and never sent to the caller.
  *
@@ -116,11 +116,14 @@ export function apiHandler<P, C = unknown>(
 ): (req: Request, ctx: C) => Promise<Response> {
   return async (req, ctx) => {
     try {
-      const admitted = await opts.gate(req.headers);
+      const admitted = await opts.gate(req.headers, { method: req.method });
       if (!admitted.ok) {
-        return admitted.status === 401
-          ? apiError(401, "unauthenticated", "Sign in to continue.")
-          : apiError(404, "not_found", "Not found.");
+        if (admitted.status === 401)
+          return apiError(401, "unauthenticated", "Sign in to continue.");
+        if (admitted.status === 403) {
+          return apiError(403, "read_only", "This session may only read.");
+        }
+        return apiError(404, "not_found", "Not found.");
       }
 
       if (isMutation(req)) {

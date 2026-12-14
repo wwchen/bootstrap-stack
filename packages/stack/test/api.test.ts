@@ -49,6 +49,28 @@ describe("apiHandler", () => {
     expect(fn).not.toHaveBeenCalled();
   });
 
+  it("passes the request method to the gate", async () => {
+    const check = vi.fn(signedIn);
+    await apiHandler({ gate: check, label: "PATCH /t" }, ok)(
+      new Request(URL_, { method: "PATCH", headers: json, body: "{}" }),
+      {},
+    );
+    expect(check.mock.calls[0]?.[1]).toEqual({ method: "PATCH" });
+  });
+
+  it("answers a 403 gate as read_only, and never calls the handler", async () => {
+    const fn = vi.fn(ok);
+    const res = await apiHandler({ gate: gate({ ok: false, status: 403 }), label: "POST /t" }, fn)(
+      post(),
+      {},
+    );
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({
+      error: { code: "read_only", message: "This session may only read." },
+    });
+    expect(fn).not.toHaveBeenCalled();
+  });
+
   it("hands the gate the request's headers, and the gate's principal to the handler", async () => {
     const check = vi.fn(signedIn);
     const fn = vi.fn(ok);
@@ -56,7 +78,7 @@ describe("apiHandler", () => {
     const ctx = { params: Promise.resolve({ id: "1" }) };
     const res = await apiHandler({ gate: check, label: "GET /t" }, fn)(req, ctx);
     expect(res.status).toBe(200);
-    expect(check).toHaveBeenCalledWith(req.headers);
+    expect(check).toHaveBeenCalledWith(req.headers, { method: "GET" });
     expect(fn).toHaveBeenCalledWith(req, ctx, { id: "u1" });
   });
 
