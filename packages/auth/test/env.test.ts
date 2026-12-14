@@ -26,6 +26,12 @@ describe("authEnv", () => {
   it("refuses a secret under 32 characters", () => {
     expect(schema.safeParse({ BETTER_AUTH_SECRET: "x" }).success).toBe(false);
   });
+
+  it("makes PREVIEW_SIGN_IN_SECRET optional and at least 32 characters", () => {
+    expect(schema.parse({}).PREVIEW_SIGN_IN_SECRET).toBeUndefined();
+    expect(schema.safeParse({ PREVIEW_SIGN_IN_SECRET: "x".repeat(31) }).success).toBe(false);
+    expect(schema.safeParse({ PREVIEW_SIGN_IN_SECRET: "x".repeat(32) }).success).toBe(true);
+  });
 });
 
 // The fragment as an app composes it: `defineEnv` enforces the group and the production requirement.

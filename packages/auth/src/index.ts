@@ -212,4 +212,14 @@ export type {
 
 /** The sign-in link the mail sink received after line `afterLine` (a count from `countSinkLines`), polling until `timeoutMs`. */
 export const waitForMagicLink: typeof waitForLink = waitForLink;
+export {
+  type AssumeConfig,
+  type AssumeSettings,
+  DEFAULT_ASSUME,
+  type Environment,
+  environmentOf,
+  type ImpersonateMode,
+  resolveAssume,
+} from "./assume/config.ts";
+export { type WithoutMail, withoutMailFor } from "./assume/without-mail.ts";
 export { PASSWORD_ROUTES } from "./password-routes.ts";
