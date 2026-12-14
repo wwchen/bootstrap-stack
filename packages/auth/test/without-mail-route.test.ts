@@ -55,12 +55,15 @@ const post = async (body: unknown, headers: Record<string, string> = {}) =>
     }),
   );
 
-/** The sign-in page's form, posted natively. */
-const postForm = async (fields: Record<string, string>) =>
+/** The sign-in page's form, posted natively: a browser sends the page's `Origin` with it. */
+const postForm = async (
+  fields: Record<string, string>,
+  headers: Record<string, string> = { origin: BASE_URL },
+) =>
   (await route()).POST(
     new Request(`${BASE_URL}/api/auth/without-mail`, {
       method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
+      headers: { "content-type": "application/x-www-form-urlencoded", ...headers },
       body: new URLSearchParams(fields).toString(),
     }),
   );
@@ -124,6 +127,19 @@ describe("POST /api/auth/without-mail", () => {
     expect(signedIn.status).toBe(303);
   });
 
+  it("takes JSON with parameters on its media type, and 404 for JSON under another type", async () => {
+    appWith({ DATABASE_URL: LOCAL_DATABASE });
+    const user = await freshUser();
+    const withCharset = await post(
+      { email: user.email },
+      { "content-type": "Application/JSON; charset=utf-8" },
+    );
+    expect(withCharset.status).toBe(303);
+    for (const type of ["text/plain", "text/plain;charset=UTF-8", "multipart/form-data"]) {
+      expect((await post({ email: user.email }, { "content-type": type })).status).toBe(404);
+    }
+  });
+
   it("404 where the database may be production's", async () => {
     appWith({ DATABASE_URL: "postgres://db.example.com:5432/app" });
     const user = await freshUser();
@@ -167,6 +183,39 @@ describe("POST /api/auth/without-mail from the sign-in page's form", () => {
     const signedIn = await postForm({ email: user.email, next: "/reports", secret: SECRET });
     expect(signedIn.status).toBe(303);
     expect(signedIn.headers.get("location")?.startsWith(BASE_URL)).toBe(true);
+  });
+
+  it("reads a form whose media type carries parameters or capitals", async () => {
+    appWith({ DATABASE_URL: LOCAL_DATABASE });
+    const user = await freshUser();
+    const response = await postForm(
+      { email: user.email, next: "/" },
+      { origin: BASE_URL, "content-type": "Application/X-WWW-Form-Urlencoded; charset=UTF-8" },
+    );
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")?.startsWith(BASE_URL)).toBe(true);
+  });
+
+  // `isSameOrigin`: `Origin` is compared with the host addressed; without it, `Sec-Fetch-Site` decides; with neither, the post is not from this app's page.
+  it("404 for a form posted from another site, or with no sign of where it came from", async () => {
+    appWith({ DATABASE_URL: LOCAL_DATABASE });
+    const user = await freshUser();
+    const refusals: Record<string, string>[] = [
+      { origin: "https://evil.example" },
+      { origin: "null" },
+      { "sec-fetch-site": "cross-site" },
+      {},
+    ];
+    for (const headers of refusals) {
+      const response = await postForm({ email: user.email, next: "/" }, headers);
+      expect(response.status).toBe(404);
+      expect(response.headers.get("location")).toBeNull();
+    }
+    const sameSite = await postForm(
+      { email: user.email, next: "/" },
+      { "sec-fetch-site": "same-origin" },
+    );
+    expect(sameSite.status).toBe(303);
   });
 
   it("404 in production", async () => {

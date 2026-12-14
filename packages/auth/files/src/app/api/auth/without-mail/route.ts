@@ -1,10 +1,10 @@
 // Owned by @wwchen/stack-auth: `stack sync` writes this file.
 //
 // `POST /api/auth/without-mail`: signs in as an existing user without mail by answering 303 to the sign-in link, which the browser or client follows at the top level and so keeps the session cookie. Two callers:
-// - tests and scripts send JSON `{ "email": "…", "next": "/path" }`, and on a preview the `x-preview-sign-in-secret` header; every refusal is a 404, so the route does not announce itself;
-// - the sign-in page's form posts `email`, `next` and on a preview `secret`; a refusal goes back to `/sign-in?failed=<code>&next=<path>`.
+// - tests and scripts send JSON `{ "email": "…", "next": "/path" }` as `application/json`, and on a preview the `x-preview-sign-in-secret` header; every refusal is a 404, so the route does not announce itself;
+// - the sign-in page's form posts `email`, `next` and on a preview `secret`; a refusal goes back to `/sign-in?failed=<code>&next=<path>`. A form posted from anywhere but this app's own pages is a 404.
 // Wherever signing in without mail is off (always in production) both get a 404. A native form post, not a server action: Next fetches a same-host redirect from a server action itself, which would spend the single-use link and keep its cookie from the browser.
-import { clientIp, safeNext } from "@wwchen/stack/http";
+import { clientIp, isJsonRequest, isSameOrigin, safeNext } from "@wwchen/stack/http";
 import { auth } from "@/lib/auth";
 import { env } from "@/lib/env";
 
@@ -56,8 +56,10 @@ async function formInput(request: Request): Promise<Input> {
 
 export async function POST(request: Request): Promise<Response> {
   if (auth.withoutMail() === false) return notFound();
-  const type = request.headers.get("content-type") ?? "";
-  const fromForm = type.startsWith("application/x-www-form-urlencoded");
+  const type = (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  const fromForm = type === "application/x-www-form-urlencoded";
+  if (fromForm && !isSameOrigin(request)) return notFound();
+  if (!fromForm && !isJsonRequest(request)) return notFound();
   const input = fromForm ? await formInput(request) : await jsonInput(request);
   if (!input) return notFound();
   const result = await auth.signInWithoutMail({

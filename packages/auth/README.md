@@ -143,8 +143,8 @@ On a preview with `signInWithoutMail.preview: "secret"`, it also needs `PREVIEW_
 
 Two ways in:
 
-- the form on the sign-in page, which posts `email`, `secret` and `next` natively to `/api/auth/without-mail` (never through a server action: Next fetches a same-host redirect from an action itself, which would spend the single-use link) and follows the 303 to the link;
-- `POST /api/auth/without-mail` for tests and scripts: JSON `{ "email", "next"? }` and, on a preview, the `x-preview-sign-in-secret` header. It answers `303` to the sign-in link, which the client follows to get the session cookie, and `404` wherever signing in without mail is off and for every refusal. `next` that points off-site lands on `/`. The runbook has a `curl` example (`docs/runbook.md`, "Signing in on a preview").
+- the form on the sign-in page, which posts `email`, `secret` and `next` natively to `/api/auth/without-mail` (never through a server action: Next fetches a same-host redirect from an action itself, which would spend the single-use link) and follows the 303 to the link; a form posted from anywhere but the app's own pages (`Origin`, or without it `Sec-Fetch-Site`, not this site) is a 404;
+- `POST /api/auth/without-mail` for tests and scripts: JSON `{ "email", "next"? }` as `application/json` (any other media type is a 404) and, on a preview, the `x-preview-sign-in-secret` header. It answers `303` to the sign-in link, which the client follows to get the session cookie, and `404` wherever signing in without mail is off and for every refusal. `next` that points off-site lands on `/`. The runbook has a `curl` example (`docs/runbook.md`, "Signing in on a preview").
 
 ### Doctor checks
 
