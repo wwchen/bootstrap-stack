@@ -1,5 +1,4 @@
 import { createRequire } from "node:module";
-import { createServer } from "node:net";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
@@ -66,33 +65,17 @@ class RetryingPool extends Pool {
   }
 }
 
-async function freePort(host: string): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = createServer();
-    probe.once("error", reject);
-    probe.listen(0, host, () => {
-      const address = probe.address();
-      if (address === null || typeof address === "string") {
-        probe.close();
-        reject(new Error("could not find a free port"));
-        return;
-      }
-      probe.close(() => resolve(address.port));
-    });
-  });
-}
-
 export async function startTestDatabase(opts: { migrationsFolder: string }): Promise<TestDatabase> {
   const require = createRequire(import.meta.url);
   const { PGlite } = require("@electric-sql/pglite") as typeof import("@electric-sql/pglite");
   const { PGLiteSocketServer } =
     require("@electric-sql/pglite-socket") as typeof import("@electric-sql/pglite-socket");
   const host = "127.0.0.1";
-  const port = await freePort(host);
   const pglite = await PGlite.create();
-  const server = new PGLiteSocketServer({ db: pglite, host, port, maxConnections: 1 });
+  // Port 0: the system picks a free port as the server binds, so parallel test files never race for one.
+  const server = new PGLiteSocketServer({ db: pglite, host, port: 0, maxConnections: 1 });
   await server.start();
-  const url = `postgres://postgres@${host}:${port}/postgres`;
+  const url = `postgres://postgres@${server.getServerConn()}/postgres`;
 
   const pool = new RetryingPool({
     connectionString: url,

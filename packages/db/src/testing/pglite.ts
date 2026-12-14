@@ -1,5 +1,4 @@
 import { createRequire } from "node:module";
-import { createServer } from "node:net";
 import { join } from "node:path";
 
 /**
@@ -14,22 +13,6 @@ export type PgliteServer = {
   port: number;
   stop(): Promise<void>;
 };
-
-async function freePort(host: string): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = createServer();
-    probe.once("error", reject);
-    probe.listen(0, host, () => {
-      const address = probe.address();
-      if (address === null || typeof address === "string") {
-        probe.close();
-        reject(new Error("could not find a free port"));
-        return;
-      }
-      probe.close(() => resolve(address.port));
-    });
-  });
-}
 
 /**
  * PGlite and pglite-socket are optional peers, loaded only here, on the PGlite path: a Postgres-only setup (`TEST_DATABASE_URL`) need not install them. With `from` (an app's root), both come from that app's own dependencies instead of this package's resolution, as one pair: pglite-socket then loads the same PGlite build it is handed.
@@ -68,13 +51,13 @@ export async function startPgliteServer(
 ): Promise<PgliteServer> {
   const { PGlite, PGLiteSocketServer } = await loadPglite(options.resolveFrom);
   const host = options.host ?? "127.0.0.1";
-  const port = options.port ? options.port : await freePort(host);
 
   const db = await PGlite.create(options.dataDir);
   const server = new PGLiteSocketServer({
     db,
     host,
-    port,
+    // 0 lets the system pick a free port as the server binds, so servers started at once never race for one.
+    port: options.port ?? 0,
     maxConnections: PGLITE_MAX_CONNECTIONS,
   });
   try {
@@ -84,6 +67,8 @@ export async function startPgliteServer(
     throw error;
   }
 
+  // The bound address, `host:port`, with the port the system picked.
+  const port = Number(server.getServerConn().split(":").pop());
   return {
     url: `postgres://postgres@${host}:${port}/postgres`,
     port,
