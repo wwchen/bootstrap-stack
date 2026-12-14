@@ -38,6 +38,7 @@ function recordingProvider(): AuthProvider {
     signIn: {
       magicLink: vi.fn(async () => ({ ok: true as const })),
       oauth: vi.fn(async () => ({ ok: true as const, redirect: "https://idp.example/authorize" })),
+      linkWithoutMail: vi.fn(async () => null),
     },
     signOut: vi.fn(async () => {}),
     users: {
@@ -45,6 +46,13 @@ function recordingProvider(): AuthProvider {
       remove: vi.fn(),
       setRole: vi.fn(),
       list: vi.fn(),
+    },
+    assume: {
+      setState: vi.fn(),
+      userById: vi.fn(),
+      userByEmail: vi.fn(),
+      record: vi.fn(),
+      endRecords: vi.fn(),
     },
   };
 }

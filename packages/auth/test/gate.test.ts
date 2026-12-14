@@ -1,25 +1,35 @@
 import { describe, expect, it, vi } from "vitest";
 import { createAuth } from "../src/index.ts";
-import type { AuthProvider, Role, Session } from "../src/types.ts";
+import type { AuthProvider, ProviderSession, Role } from "../src/types.ts";
 
 const GET = { method: "GET" };
 
-const as = (role: Role): Session => ({
+const as = (role: Role): ProviderSession => ({
+  id: "s1",
+  impersonatingUserId: null,
+  viewAsUser: false,
   user: { id: "u1", email: "pat@example.com", name: null, role, createdAt: new Date() },
   createdAt: new Date(),
   expiresAt: new Date(Date.now() + 60_000),
 });
 
 /** `createAuth` over a provider whose only live part is a session read answering `session`. */
-function authWith(session: Session | null) {
+function authWith(session: ProviderSession | null) {
   const getSession = vi.fn(async (_headers: Headers) => session);
   const unused = vi.fn();
   const provider: AuthProvider = {
     handler: unused,
     getSession,
-    signIn: { magicLink: unused, oauth: unused },
+    signIn: { magicLink: unused, oauth: unused, linkWithoutMail: unused },
     signOut: unused,
     users: { add: unused, remove: unused, setRole: unused, list: unused },
+    assume: {
+      setState: unused,
+      userById: unused,
+      userByEmail: unused,
+      record: unused,
+      endRecords: unused,
+    },
   };
   return { auth: createAuth({ provider }), getSession };
 }

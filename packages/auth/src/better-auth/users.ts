@@ -44,26 +44,30 @@ type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
 const toRole = (role: string): Role => (role === "admin" ? "admin" : "user");
 
+/** The columns of an `AppUser`, to select from the user table. */
+export const appUserColumns = (appUser: AuthTables["appUser"]) => ({
+  id: appUser.id,
+  email: appUser.email,
+  name: appUser.name,
+  role: appUser.role,
+  createdAt: appUser.createdAt,
+});
+
+/** A row selected with `appUserColumns`, as an `AppUser`: being admin is granted, never assumed. */
+export const toAppUser = (row: {
+  id: string;
+  email: string;
+  name: string;
+  role: string;
+  createdAt: Date;
+}): AppUser => ({
+  ...row,
+  role: toRole(row.role),
+});
+
 export function createUsers(db: Database, tables: AuthTables): AuthProvider["users"] {
   const { appUser, session, account } = tables;
-
-  const columns = {
-    id: appUser.id,
-    email: appUser.email,
-    name: appUser.name,
-    role: appUser.role,
-    createdAt: appUser.createdAt,
-  };
-  const toAppUser = (row: {
-    id: string;
-    email: string;
-    name: string;
-    role: string;
-    createdAt: Date;
-  }): AppUser => ({
-    ...row,
-    role: toRole(row.role),
-  });
+  const columns = appUserColumns(appUser);
 
   /** Locks every admin row for the rest of the transaction and returns their ids. */
   async function lockAdmins(tx: Transaction): Promise<string[]> {

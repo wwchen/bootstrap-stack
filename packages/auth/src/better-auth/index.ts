@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import type { Mailer } from "@wwchen/stack-notify";
 import { betterAuth } from "better-auth";
@@ -10,6 +11,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
 import { PASSWORD_ROUTES } from "../password-routes.ts";
 import type { AuthProvider, AuthResult } from "../types.ts";
+import { createAssume } from "./assume.ts";
 import { rememberInstance } from "./instance.ts";
 import { betterAuthPasswords } from "./password.ts";
 import type { AuthTables } from "./tables.ts";
@@ -54,6 +56,19 @@ const DAY = 60 * 60 * 24;
 /** Where a refused link or Google sign-in lands, keeping where the person was going. */
 const signInErrorURL = (next: string) => `/sign-in?next=${encodeURIComponent(next)}`;
 
+/**
+ * Where `sendMagicLink` puts the link instead of mailing it, while `linkWithoutMail` runs. Module-private: only `linkWithoutMail` opens one, so no request over HTTP and no other caller can turn the mail off.
+ */
+const withoutMail = new AsyncLocalStorage<{ url: string | null }>();
+
+/** The magic-link request `magicLink` and `linkWithoutMail` both make. */
+const magicLinkBody = (email: string, next: string) => ({
+  email,
+  callbackURL: next,
+  // A second open of a consumed link lands here, with `?error=`.
+  errorCallbackURL: signInErrorURL(next),
+});
+
 export function betterAuthProvider(opts: BetterAuthProviderOptions): AuthProvider {
   const auth = createInstance(opts);
 
@@ -68,6 +83,9 @@ export function betterAuthProvider(opts: BetterAuthProviderOptions): AuthProvide
         if (!current) return null;
         const { user } = current;
         return {
+          id: current.session.id,
+          impersonatingUserId: current.session.impersonatingUserId ?? null,
+          viewAsUser: current.session.viewAsUser === true,
           user: {
             id: user.id,
             email: user.email,
@@ -86,16 +104,23 @@ export function betterAuthProvider(opts: BetterAuthProviderOptions): AuthProvide
           const email = normaliseEmail(rawEmail);
           if (!z.email().safeParse(email).success) return { ok: false, code: "invalid_email" };
           return attempt("magic-link request", () =>
-            auth.api.signInMagicLink({
-              body: {
-                email,
-                callbackURL: next,
-                // A second open of a consumed link lands here, with `?error=`.
-                errorCallbackURL: signInErrorURL(next),
-              },
-              headers: new Headers(),
-            }),
+            auth.api.signInMagicLink({ body: magicLinkBody(email, next), headers: new Headers() }),
           );
+        },
+
+        async linkWithoutMail(rawEmail, next) {
+          const email = normaliseEmail(rawEmail);
+          if (!z.email().safeParse(email).success) return null;
+          const capture = { url: null as string | null };
+          const result = await withoutMail.run(capture, () =>
+            attempt("mail-free link request", () =>
+              auth.api.signInMagicLink({
+                body: magicLinkBody(email, next),
+                headers: new Headers(),
+              }),
+            ),
+          );
+          return result.ok ? capture.url : null;
         },
 
         async oauth(providerId, next) {
@@ -122,6 +147,8 @@ export function betterAuthProvider(opts: BetterAuthProviderOptions): AuthProvide
       },
 
       users: createUsers(opts.db, opts.tables),
+
+      assume: createAssume(opts.db, opts.tables),
     },
     auth,
   );
@@ -237,6 +264,13 @@ function createInstance(opts: BetterAuthProviderOptions) {
             normaliseEmail(email),
           );
           if (!existing?.user) return;
+
+          // Inside `linkWithoutMail`: the link is handed back, not mailed.
+          const capture = withoutMail.getStore();
+          if (capture) {
+            capture.url = url;
+            return;
+          }
 
           await mailer.send({
             to: existing.user.email,

@@ -82,9 +82,16 @@ function recordingProvider(): AuthProvider & { password: NonNullable<AuthProvide
   return {
     handler: vi.fn(async () => new Response("from provider")),
     getSession: vi.fn(async () => null),
-    signIn: { magicLink: vi.fn(), oauth: vi.fn() },
+    signIn: { magicLink: vi.fn(), oauth: vi.fn(), linkWithoutMail: vi.fn() },
     signOut: vi.fn(async () => {}),
     users: { add: vi.fn(), remove: vi.fn(), setRole: vi.fn(), list: vi.fn() },
+    assume: {
+      setState: vi.fn(),
+      userById: vi.fn(),
+      userByEmail: vi.fn(),
+      record: vi.fn(),
+      endRecords: vi.fn(),
+    },
     password: {
       signIn: vi.fn(async () => "refused" as const),
       has: vi.fn(async () => false),
