@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.1](https://github.com/wwchen/bootstrap-stack/compare/v0.14.0...v0.14.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **db:** refuse a database URL with no host, which pg takes from PGHOST ([#69](https://github.com/wwchen/bootstrap-stack/issues/69)) ([1885258](https://github.com/wwchen/bootstrap-stack/commit/1885258aaa5177581c5f43a6e716f0cda1a3e4f8))
+
 ## [0.14.0](https://github.com/wwchen/bootstrap-stack/compare/v0.13.0...v0.14.0) (2026-12-14)
 
 
