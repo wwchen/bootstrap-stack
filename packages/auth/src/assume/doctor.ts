@@ -20,7 +20,7 @@ export const signInSecretNotInProductionCheck: DoctorCheck = async ({ envs }) =>
 };
 
 /**
- * The preview's setting for signing in without mail against Preview's variables: `"secret"` needs `PREVIEW_SIGN_IN_SECRET` on Preview (silent when the API had more pages than were read, where it may be), and `true` lets anyone who reaches a preview sign in as anyone.
+ * The preview's setting for signing in without mail against Preview's variables: `"secret"` needs `PREVIEW_SIGN_IN_SECRET` on Preview, and without it the mode is off, which fails safe, so its absence is a warning (silent when the API had more pages than were read, where it may be); `true` lets anyone who reaches a preview sign in as anyone.
  */
 export function signInSecretForPreviewCheck(config: AssumeConfig): DoctorCheck {
   return async ({ envs, truncated }) => {
@@ -41,8 +41,8 @@ export function signInSecretForPreviewCheck(config: AssumeConfig): DoctorCheck {
     if (inPreview) return [];
     return [
       {
-        severity: SEVERITY.error,
-        message: `${PREVIEW_SIGN_IN_SECRET} is not set for Preview, and assume.signInWithoutMail.preview is "secret": nobody can sign in without mail on a preview. Set it for Preview (at least 32 characters, e.g. \`openssl rand -base64 32\`), or turn the setting off.`,
+        severity: SEVERITY.warning,
+        message: `${PREVIEW_SIGN_IN_SECRET} is not set for Preview, and assume.signInWithoutMail.preview is "secret": signing in without mail is off on previews. Set it for Preview (at least 32 characters, e.g. \`openssl rand -base64 32\`) to turn it on, or turn the setting off.`,
       },
     ];
   };

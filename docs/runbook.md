@@ -62,6 +62,7 @@ pnpm exec stack user:create you@example.com --admin --preview
 3. For a test or a script, `POST /api/auth/without-mail` with the secret in a header. The `303` it answers points at a single-use sign-in link, so follow the redirect and keep the cookies:
 
 ```sh
+# Behind Deployment Protection, also send -H "x-vercel-protection-bypass: <Protection Bypass for Automation secret>".
 curl -sS -L -c cookies.txt \
   -H 'content-type: application/json' \
   -H "x-preview-sign-in-secret: $PREVIEW_SIGN_IN_SECRET" \
@@ -69,7 +70,7 @@ curl -sS -L -c cookies.txt \
   https://<the-preview-url>/api/auth/without-mail
 ```
 
-The route answers `404` for every refusal (an unknown email, a wrong secret) and wherever signing in without mail is off, so it does not announce itself; a preview behind Deployment Protection also needs Vercel's bypass for automation. It is refused in production by type and at runtime, and on any database that is production's endpoint or cannot be told apart from it (a remote database with `PRODUCTION_DATABASE_HOST` unset). In development it needs no secret. Every use is recorded in `assume_event`.
+To a JSON caller the route answers `404` for every refusal (an unknown email, a wrong secret, a body that is not `application/json`) and wherever signing in without mail is off, so it does not announce itself; the sign-in page's form gets a `303` back to `/sign-in?failed=<code>` instead, and a `404` where signing in without mail is off. A preview behind Deployment Protection also needs Vercel's Protection Bypass for Automation: send its secret in the `x-vercel-protection-bypass` header. It is refused in production by type and at runtime, and on any database that is production's endpoint or cannot be told apart from it (a remote database with `PRODUCTION_DATABASE_HOST` unset or not a host, or a `DATABASE_URL` whose query names its host). In development it needs no secret. Every use is recorded in `assume_event`.
 
 **Acting.** An admin on a preview, or in any environment the settings allow, can view the app as a user or impersonate a user from the picker in the header; the banner says so and `Back to me` ends it. See [`@wwchen/stack-auth`](../packages/auth/README.md#assume-roles-view-as-a-user-impersonate-sign-in-without-mail).
 
@@ -106,7 +107,7 @@ Production variables are the names in `.env.example` (the blocks of the packages
 | warning | with `@wwchen/stack-connections`, no `TOKEN_ENCRYPTION_KEY` targets Production, so the first connect there fails (silent when Vercel's list of variables was truncated) |
 | warning | Production has no `DATABASE_URL_UNPOOLED`, so migrations run through the pooler |
 | error | with sign-in, `PREVIEW_SIGN_IN_SECRET` targets Production |
-| error | with sign-in, `assume.signInWithoutMail.preview` is `"secret"` and no `PREVIEW_SIGN_IN_SECRET` targets Preview (silent when Vercel's list of variables was truncated) |
+| warning | with sign-in, `assume.signInWithoutMail.preview` is `"secret"` and no `PREVIEW_SIGN_IN_SECRET` targets Preview: signing in without mail is off on previews (silent when Vercel's list of variables was truncated) |
 | warning | with sign-in, `assume.signInWithoutMail.preview` is `true`: anyone who reaches a preview signs in as anyone, behind only Deployment Protection |
 
 Whether Preview's `DATABASE_URL` is production's database can only be told from its value, so the doctor leaves that to `stack vercel-build`, which refuses it at build time. Run it after any change to the project's settings or variables, and before an app's first deploy.

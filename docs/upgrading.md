@@ -338,7 +338,7 @@ Any route handler of the app that writes on a GET, or does not use `auth.gate()`
 
 ### In Vercel
 
-Nothing changes unless the app wants signing in without mail on previews, which the default (`"secret"`) offers: set `PREVIEW_SIGN_IN_SECRET` for Preview (at least 32 characters, never for Production). Without it, signing in without mail is off on previews, and `stack doctor` errors until the variable is set or `assume.signInWithoutMail.preview` is `false`. Set `assume` in `stack.config.ts` to turn a mode off in an environment.
+Nothing is required. To sign in without mail on previews, which the default (`"secret"`) offers, set `PREVIEW_SIGN_IN_SECRET` for Preview (at least 32 characters, never for Production). Without it, signing in without mail stays off on previews, and `stack doctor` warns until the variable is set or `assume.signInWithoutMail.preview` is `false`. Set `assume` in `stack.config.ts` to turn a mode off in an environment.
 
 ### Order
 

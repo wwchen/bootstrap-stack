@@ -29,7 +29,7 @@ const findings = async (
 const IN_PRODUCTION =
   "error: PREVIEW_SIGN_IN_SECRET targets Production: remove it there. It signs in as anyone without mail, which production never allows.";
 const NOT_IN_PREVIEW =
-  'error: PREVIEW_SIGN_IN_SECRET is not set for Preview, and assume.signInWithoutMail.preview is "secret": nobody can sign in without mail on a preview. Set it for Preview (at least 32 characters, e.g. `openssl rand -base64 32`), or turn the setting off.';
+  'warning: PREVIEW_SIGN_IN_SECRET is not set for Preview, and assume.signInWithoutMail.preview is "secret": signing in without mail is off on previews. Set it for Preview (at least 32 characters, e.g. `openssl rand -base64 32`) to turn it on, or turn the setting off.';
 const OPEN_PREVIEW =
   "warning: assume.signInWithoutMail.preview is true: anyone who reaches a preview signs in as anyone, without mail or a secret. Only Vercel's Deployment Protection stands in front of it.";
 
@@ -51,7 +51,8 @@ describe("stack doctor's checks of signing in without mail", () => {
     ).toEqual([IN_PRODUCTION]);
   });
 
-  it('errs when the preview setting is "secret" and no PREVIEW_SIGN_IN_SECRET targets Preview', async () => {
+  // A warning, not an error: without the secret the mode is off, which fails safe.
+  it('warns when the preview setting is "secret" and no PREVIEW_SIGN_IN_SECRET targets Preview', async () => {
     expect(await findings(undefined, [])).toEqual([NOT_IN_PREVIEW]);
     expect(await findings(undefined, [meta("PREVIEW_SIGN_IN_SECRET", ["development"])])).toEqual([
       NOT_IN_PREVIEW,

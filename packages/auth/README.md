@@ -151,7 +151,7 @@ Two ways in:
 | Severity | Finding |
 | --- | --- |
 | error | `PREVIEW_SIGN_IN_SECRET` targets Production |
-| error | `signInWithoutMail.preview` is `"secret"` and no `PREVIEW_SIGN_IN_SECRET` targets Preview |
+| warning | `signInWithoutMail.preview` is `"secret"` and no `PREVIEW_SIGN_IN_SECRET` targets Preview: signing in without mail is off on previews |
 | warning | `signInWithoutMail.preview` is `true`: anyone who reaches a preview signs in as anyone, behind only Vercel's Deployment Protection |
 
 ### Agent rules
