@@ -339,7 +339,11 @@ describe("seeing only", () => {
     const { target, cookie } = await adminAndTarget();
     await asAction(() => auth.assume.impersonate(target.email), { cookie });
 
-    for (const headers of [{ cookie }, { cookie, "content-type": "application/json" }]) {
+    const requests: Record<string, string>[] = [
+      { cookie },
+      { cookie, "content-type": "application/json" },
+    ];
+    for (const headers of requests) {
       expect((await asAction(() => auth.getSession(), headers))?.user).toEqual(target);
     }
   });
