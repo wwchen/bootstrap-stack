@@ -29,16 +29,28 @@ function hostAsPgReadsIt(host: string): string | undefined {
 }
 
 /**
- * The host pg connects to for `connectionString`, decoded and lower-cased; "" for a URL with no host. Undefined for a string that does not parse, or a host that does not decode or still holds a `%` once decoded: every guard treats that as unknown, so as production. Reads the URL's host only; `namesHostInQuery` covers a host the query names.
+ * The host pg connects to for `connectionString`, decoded and lower-cased; "" for a URL with no host, which pg takes from `PGHOST`, else localhost, so no guard can say which database that is. Undefined for a string that does not parse, or a host that does not decode or still holds a `%` once decoded: every guard treats that as unknown, so as production. Reads the URL's host only; `namesHostInQuery` covers a host the query names.
  */
 export function connectionHostOf(connectionString: string): string | undefined {
   let host: string;
   try {
     host = new URL(connectionString).hostname;
   } catch {
-    return undefined;
+    // pg-connection-string reads `user:pass@/db`, which URL refuses, as a URL with no host.
+    return connectionString.includes("@/") && canParse(connectionString.replace("@/", "@h/"))
+      ? ""
+      : undefined;
   }
   return hostAsPgReadsIt(host);
+}
+
+function canParse(url: string): boolean {
+  try {
+    new URL(url);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** True only when `connectionString` parses, the host pg connects to is this machine, and its query names no other host. Unparseable, or a host that cannot be read, is not local. */
@@ -102,7 +114,7 @@ export type DatabaseTargetOptions = {
 };
 
 /**
- * Local tooling (dev server, scripts, drizzle-kit, psql) works against a Neon dev branch, and must not reach production by accident — a dev branch's URL and production's differ only in the endpoint. So a remote database is allowed only when `PRODUCTION_DATABASE_HOST` names production and this URL is a different endpoint, read as pg connects to it (`connectionHostOf`), whose query names no other host. Production itself is exempt, a loopback database (the tests' PGlite) always passes, and a command that opted in with `ENV_FILE=…` or `ALLOW_REMOTE_DATABASE=1` is deliberate. Throws; the message names the host only, never the credentials.
+ * Local tooling (dev server, scripts, drizzle-kit, psql) works against a Neon dev branch, and must not reach production by accident — a dev branch's URL and production's differ only in the endpoint. So a remote database is allowed only when `PRODUCTION_DATABASE_HOST` names production and this URL is a different endpoint, read as pg connects to it (`connectionHostOf`), whose query names no other host. A URL with no host is refused: pg takes its host from `PGHOST`, else localhost, which the guard cannot see. Production itself is exempt, a loopback database (the tests' PGlite) always passes, and a command that opted in with `ENV_FILE=…` or `ALLOW_REMOTE_DATABASE=1` is deliberate. Throws; the message names the host only, never the credentials.
  */
 export function assertDevDatabase(
   connectionString: string | undefined,
@@ -124,6 +136,12 @@ export function assertDevDatabase(
     throw new Error(
       `Refusing a DATABASE_URL whose query names the host (host= or hostaddr=), which overrides ` +
         `the host it shows (host: ${host}). Put the host in the URL itself. ${optIn}`,
+    );
+  }
+  if (connectionHostOf(connectionString) === "") {
+    throw new Error(
+      "Refusing a DATABASE_URL with no host: pg then connects to PGHOST, else localhost, which " +
+        `this guard cannot see. Put the host in the URL itself. ${optIn}`,
     );
   }
   if (connectionHostOf(connectionString) === undefined) {

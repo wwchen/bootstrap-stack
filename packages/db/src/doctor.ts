@@ -68,7 +68,7 @@ export const migrateStep: BuildStep = {
     requireDatabaseUrl(ctx, environment === VERCEL_TARGET.preview ? "Preview" : "Production");
 
     if (environment === VERCEL_TARGET.preview) {
-      // A backstop for a mis-scoped variable: a preview must never migrate or serve production. Every database URL is checked, not just the one migrate uses: the running preview reads DATABASE_URL, and Vercel previews run with NODE_ENV=production, so assertDevDatabase does not catch it at runtime. Pooled and direct hosts of one endpoint compare equal (endpointOf), whichever form each variable holds, each host read as pg connects to it (connectionHostOf), and `PRODUCTION_DATABASE_HOST` is read as the local guards read it (productionHostOf). Not optional: without production's host there is nothing to check against, and the host is not a secret, so it is set for every environment.
+      // A backstop for a mis-scoped variable: a preview must never migrate or serve production. Every database URL is checked, not just the one migrate uses: the running preview reads DATABASE_URL, and Vercel previews run with NODE_ENV=production, so assertDevDatabase does not catch it at runtime. Pooled and direct hosts of one endpoint compare equal (endpointOf), whichever form each variable holds, each host read as pg connects to it (connectionHostOf) and none left to PGHOST, and `PRODUCTION_DATABASE_HOST` is read as the local guards read it (productionHostOf). Not optional: without production's host there is nothing to check against, and the host is not a secret, so it is set for every environment.
       const productionHost = ctx.env[PRODUCTION_DATABASE_HOST] ?? "";
       if (productionHost.trim() === "") {
         throw new Error(
@@ -90,6 +90,12 @@ export const migrateStep: BuildStep = {
           throw new Error(
             `This preview's ${name} names its host in the query (host= or hostaddr=), which ` +
               "overrides the host it shows. Refusing to migrate or build; put the host in the URL itself.",
+          );
+        }
+        if (value && connectionHostOf(value) === "") {
+          throw new Error(
+            `This preview's ${name} has no host, so pg would connect to PGHOST, else localhost, ` +
+              "which this build cannot check. Refusing to migrate or build; put the host in the URL itself.",
           );
         }
         if (value && connectionHostOf(value) === undefined) {

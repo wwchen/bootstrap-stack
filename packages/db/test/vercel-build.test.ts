@@ -223,6 +223,17 @@ describe("the migrate build step", () => {
     expect(t.calls).toEqual([]);
   });
 
+  it("refuses a preview database URL with no host", async () => {
+    const t = build({
+      VERCEL_ENV: "preview",
+      DATABASE_URL: url(DEV),
+      DATABASE_URL_UNPOOLED: "postgres://u:p@/app",
+      PRODUCTION_DATABASE_HOST: PROD_DIRECT,
+    });
+    expect(await refusal(t)).toMatch(/^This preview's DATABASE_URL_UNPOOLED has no host/);
+    expect(t.calls).toEqual([]);
+  });
+
   it("does not suggest the Neon integration when a deployment has no DATABASE_URL", async () => {
     const t = build({ VERCEL_ENV: "preview" });
     const message = await refusal(t);

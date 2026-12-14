@@ -182,6 +182,19 @@ describe("assertDevDatabase", () => {
       assertDevDatabase("postgresql://u:p@127.0.0.1/app?hostaddr=10.0.0.5", dev),
     ).toThrow(/query names the host/);
   });
+  // pg takes a URL with no host from PGHOST, then localhost: the guard cannot see where that goes.
+  it.each(["postgres:///app", "postgres://u:p@/app", "socket:/var/run/postgresql?db=app"])(
+    "refuses a URL with no host: %s",
+    (url) => {
+      expect(() => assertDevDatabase(url, dev)).toThrow(/no host/);
+      expect(() => assertDevDatabase(url, { ...dev, productionHost: undefined })).toThrow(
+        /no host/,
+      );
+    },
+  );
+  it("allows a URL with no host when a command opts in", () => {
+    expect(() => assertDevDatabase("postgres:///app", { ...dev, allowRemote: "1" })).not.toThrow();
+  });
   // pg decodes the URL's host before it connects; URL keeps it encoded.
   it.each([
     "postgres://user:s3cret@ep%2Dprod-1-pooler.us-east-2.aws.neon.tech/db",

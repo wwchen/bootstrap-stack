@@ -93,6 +93,8 @@ describe("withoutMailFor", () => {
       "postgres://u:p@ep-prod-123.us-east-2.aws.neon.tech:notaport/app",
       PRODUCTION_HOST,
     ],
+    ["no host, which pg takes from PGHOST", "postgres:///app", PRODUCTION_HOST],
+    ["userinfo and no host", "postgres://u:p@/app", PRODUCTION_HOST],
     [
       "a keyword connection string",
       "host=ep-prod-123.us-east-2.aws.neon.tech dbname=app",
