@@ -304,8 +304,9 @@ export function createAuth(opts: CreateAuthOptions): StackAuth {
       async stop() {
         const raw = await provider.getSession(await requestHeaders());
         if (!raw) return;
-        await provider.assume.endRecords(raw.id);
+        // Acting stops first, as in `start`: a failure after it leaves at worst an open record, never a session still acting.
         await provider.assume.setState(raw.id, { impersonatingUserId: null, viewAsUser: false });
+        await provider.assume.endRecords(raw.id);
       },
     },
 

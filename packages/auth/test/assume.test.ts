@@ -183,6 +183,52 @@ describe("starting and stopping", () => {
     for (const event of await eventsOf(sessionId)) expect(event.endedAt).toBeInstanceOf(Date);
   });
 
+  // Stop clears acting first, then ends the records: a failure leaves at worst an open record after acting stopped, never a session still acting with its record closed.
+  it("leaves the records open when stop cannot clear the acting state", async () => {
+    const failing: AuthProvider = {
+      ...h.provider,
+      assume: {
+        ...h.provider.assume,
+        setState: async () => {
+          throw new Error("the state failed");
+        },
+      },
+    };
+    const auth = authOf();
+    const { target, cookie, sessionId } = await adminAndTarget();
+    await asAction(() => auth.assume.impersonate(target.email), { cookie });
+
+    await expect(
+      asAction(() => authOf({ provider: failing }).assume.stop(), { cookie }),
+    ).rejects.toThrow("the state failed");
+    expect((await auth.getSession(headersWith(cookie)))?.acting?.mode).toBe("act");
+    expect(await eventsOf(sessionId)).toMatchObject([{ kind: "impersonate", endedAt: null }]);
+  });
+
+  it("leaves the session not acting when stop cannot end the records", async () => {
+    const failing: AuthProvider = {
+      ...h.provider,
+      assume: {
+        ...h.provider.assume,
+        endRecords: async () => {
+          throw new Error("the records failed");
+        },
+      },
+    };
+    const auth = authOf();
+    const { target, cookie, sessionId } = await adminAndTarget();
+    await asAction(() => auth.assume.impersonate(target.email), { cookie });
+
+    await expect(
+      asAction(() => authOf({ provider: failing }).assume.stop(), { cookie }),
+    ).rejects.toThrow("the records failed");
+    expect(await sessionRow(sessionId)).toMatchObject({
+      impersonatingUserId: null,
+      viewAsUser: false,
+    });
+    expect((await auth.getSession(headersWith(cookie)))?.acting).toBeUndefined();
+  });
+
   it("refuses a non-admin", async () => {
     const auth = authOf();
     const user = await h.provider.users.add(freshEmail("user"));
