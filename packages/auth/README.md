@@ -99,6 +99,8 @@ authSettings({
 
 The environment is `VERCEL_ENV` where it is set (`production`, `preview`, `development`; any other value counts as production), else `production` when `NODE_ENV=production` (a self-hosted build) and `development` otherwise.
 
+So `next start`, or any production build run on your machine with no `VERCEL_ENV`, counts as production, since Next runs it with `NODE_ENV=production`: impersonation follows production's setting (`"see"` by default) and signing in without mail is off, even against a local database. To try a production build locally with development's settings, run it with `VERCEL_ENV=development`: impersonation, viewing as a user and signing in without mail then follow `development` (signing in without mail still only on a database that is not production's). `NODE_ENV` stays `production`, so everything else, required variables included, behaves as production does.
+
 ### What an acting session is
 
 `auth.getSession()` returns the effective session: while impersonating, `user` is that person with their role; while viewing as a user, `user` is the admin with role `user`. `session.acting` is set only while acting and holds the real user and the mode (`"view_as_user"`, `"see"` or `"act"`; the impersonation's mode is the environment's setting at this request, not stored). `requireAdmin()` and `gate({ admin: true })` judge the effective role. Starting one ends the other, and signing out ends both.
