@@ -41,7 +41,7 @@ export type AssumeResult =
   | { ok: false; code: "not_allowed" | "unknown_user" | "self" };
 
 /**
- * What `getSession` and `requireSession` throw in a server action while the session impersonates in `see`: the action stops before it writes in the other person's name. A server action is a request with Next's `next-action` header, or a form post (`multipart/form-data` or `application/x-www-form-urlencoded`), which Next runs as an action with no header when a form is posted before the page's JavaScript loads. Sign-in's own actions (`assume.*`, `signOut`) read the real session and never throw it.
+ * What `getSession` and `requireSession` throw in a request that may write while the session impersonates in `see`: a server action (Next's `next-action` header, or a form post, which Next runs as an action with no header when it is posted before the page's JavaScript loads) or any request with a body (a non-empty `content-type`, a `content-length` other than 0, or a `transfer-encoding`), such as a route handler's JSON post. The write stops before it is made in the other person's name. Headers carry no method, so a body-less `DELETE` to a route handler is not caught. Sign-in's own actions (`assume.*`, `signOut`) read the real session and never throw it.
  */
 export class ReadOnlySessionError extends Error {
   constructor() {
@@ -52,7 +52,7 @@ export class ReadOnlySessionError extends Error {
 
 export type StackAuth = {
   /**
-   * The effective session, or null: while acting, `user` is the impersonated user, or the admin with role `user`, and `acting` says who is behind it. Reads `headers` when given (route handlers), else the request's. Throws `ReadOnlySessionError` in a server action while impersonating in `see`.
+   * The effective session, or null: while acting, `user` is the impersonated user, or the admin with role `user`, and `acting` says who is behind it. Reads `headers` when given (route handlers), else the request's. Throws `ReadOnlySessionError` in a server action, or a request with a body, while impersonating in `see`.
    */
   getSession(headers?: Headers): Promise<Session | null>;
   /**
@@ -149,17 +149,14 @@ const notFoundResponse = () =>
 
 const NOT_ALLOWED = { ok: false, code: "not_allowed" } as const;
 
-/** The media types of a form post, which Next may run as a server action with no `next-action` header. */
-const FORM_POST_TYPES: ReadonlySet<string> = new Set([
-  "multipart/form-data",
-  "application/x-www-form-urlencoded",
-]);
-
-/** Whether the request may be a server action: it carries Next's `next-action` header or is a form post. */
-function mayBeAction(headers: Headers): boolean {
-  if (headers.has("next-action")) return true;
-  const type = (headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
-  return FORM_POST_TYPES.has(type);
+/**
+ * Whether the request may write: it carries Next's `next-action` header (a server action) or a body (a non-empty `content-type`, a `content-length` other than 0, or a `transfer-encoding`). A form post is a server action with no `next-action` header when it is posted before the page's JavaScript loads; a JSON post is a route handler's write. A page render, an RSC fetch and a GET carry none of these. Headers carry no method, so a body-less `DELETE` is not caught here.
+ */
+function mayWrite(headers: Headers): boolean {
+  if (headers.has("next-action") || headers.has("transfer-encoding")) return true;
+  if ((headers.get("content-type") ?? "").trim() !== "") return true;
+  const length = (headers.get("content-length") ?? "").trim();
+  return length !== "" && Number(length) !== 0;
 }
 
 export function createAuth(opts: CreateAuthOptions): StackAuth {
@@ -203,7 +200,7 @@ export function createAuth(opts: CreateAuthOptions): StackAuth {
   async function getSession(headers?: Headers): Promise<Session | null> {
     const given = headers ?? (await requestHeaders());
     const session = (await resolve(given))?.session ?? null;
-    if (session?.acting?.mode === "see" && mayBeAction(given)) {
+    if (session?.acting?.mode === "see" && mayWrite(given)) {
       throw new ReadOnlySessionError();
     }
     return session;

@@ -107,10 +107,10 @@ Acting state is two columns on the session row (`impersonating_user_id`, which `
 
 While acting in `"see"`:
 
-- `getSession` and `requireSession` throw `ReadOnlySessionError` in a server action, so an action that reads its session stops before it writes: in `"see"` an app's server actions are off, reads included. A server action is a request with Next's `next-action` header or a form post (`multipart/form-data` or `application/x-www-form-urlencoded`), which Next runs as an action with no header when a form is posted before the page's JavaScript loads. Pages, GET routes and links are the way to look around;
+- `getSession` and `requireSession` throw `ReadOnlySessionError` in a request that may write, so a write that reads its session stops before it is made: in `"see"` an app's server actions are off, reads included. A request may write when it carries Next's `next-action` header (a server action), or a body: a non-empty `content-type` (a form post, which Next runs as an action with no header when it is posted before the page's JavaScript loads, or a route handler's JSON post), a `content-length` other than 0, or a `transfer-encoding`. A page render, an RSC fetch and a GET carry none of these, so pages, GET routes and links are the way to look around;
 - `gate()` answers `403 { error: { code: "read_only", message: "This session may only read." } }` to any method but GET and HEAD, which `apiHandler` passes through.
 
-An app's own route handler that writes on a GET, or skips `gate()`, is not covered: check `session.acting` there.
+Headers carry no method, so a body-less request (a plain `DELETE`) to a route handler that skips `gate()` reads the session without a throw, and so does a route handler that writes on a GET: check `session.acting` there.
 
 In every acting mode:
 

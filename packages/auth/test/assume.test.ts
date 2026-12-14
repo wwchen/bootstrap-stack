@@ -380,18 +380,51 @@ describe("seeing only", () => {
     ).rejects.toBeInstanceOf(ReadOnlySessionError);
   });
 
-  it("reads a see-only session in a request that is not an action", async () => {
+  // A route handler that writes on a JSON POST reads the session from the request's headers: any body counts as a write.
+  it.each<[string, Record<string, string>]>([
+    ["a JSON post", { "content-type": "application/json", "content-length": "2" }],
+    ["a JSON post with no length", { "content-type": "application/json" }],
+    ["a body with a length and no type", { "content-length": "12" }],
+    ["a chunked body", { "transfer-encoding": "chunked" }],
+  ])("throws ReadOnlySessionError for %s while seeing only", async (_, body) => {
     const auth = seeing();
     const { target, cookie } = await adminAndTarget();
     await asAction(() => auth.assume.impersonate(target.email), { cookie });
 
-    const requests: Record<string, string>[] = [
-      { cookie },
-      { cookie, "content-type": "application/json" },
-    ];
-    for (const headers of requests) {
-      expect((await asAction(() => auth.getSession(), headers))?.user).toEqual(target);
-    }
+    await expect(auth.getSession(new Headers({ cookie, ...body }))).rejects.toBeInstanceOf(
+      ReadOnlySessionError,
+    );
+    await expect(asAction(() => auth.requireSession(), { cookie, ...body })).rejects.toBeInstanceOf(
+      ReadOnlySessionError,
+    );
+  });
+
+  // A page render, an RSC fetch and a route handler's GET carry no body headers.
+  it.each<[string, Record<string, string>]>([
+    ["a page render", { accept: "text/html" }],
+    ["an RSC fetch", { rsc: "1", "next-router-state-tree": "%5B%5D", "next-url": "/things" }],
+    ["a GET with an empty length", { "content-length": "0" }],
+    ["a GET with an empty type", { "content-type": "" }],
+  ])("reads a see-only session in %s", async (_, request) => {
+    const auth = seeing();
+    const { target, cookie } = await adminAndTarget();
+    await asAction(() => auth.assume.impersonate(target.email), { cookie });
+
+    expect((await auth.getSession(new Headers({ cookie, ...request })))?.user).toEqual(target);
+    expect((await asAction(() => auth.getSession(), { cookie, ...request }))?.user).toEqual(target);
+  });
+
+  it("reads a session with a body in act, and an admin's own", async () => {
+    const act = authOf();
+    const { admin, target, cookie } = await adminAndTarget();
+    const body = { "content-type": "application/json", "content-length": "2" };
+    expect((await act.getSession(new Headers({ cookie, ...body })))?.user).toEqual(admin);
+
+    await asAction(() => act.assume.impersonate(target.email), { cookie });
+    expect((await act.getSession(new Headers({ cookie, ...body })))?.user).toEqual(target);
+    expect((await act.getSession(new Headers({ cookie, "next-action": "a1" })))?.user).toEqual(
+      target,
+    );
   });
 
   it("lets an acting session's actions run in act", async () => {
