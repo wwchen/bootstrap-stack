@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { countSinkLines } from "@wwchen/stack-notify";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -229,12 +230,16 @@ describe("links without mail", () => {
     expect(countSinkLines(h.sink)).toBe(before);
   });
 
-  it("mails a link as before outside linkWithoutMail", async () => {
+  it("mails an ordinary link requested alongside one", async () => {
     const pat = await h.provider.users.add(freshEmail("pat"));
-    await Promise.all([
+    const before = countSinkLines(h.sink);
+    const [link] = await Promise.all([
       h.provider.signIn.linkWithoutMail(pat.email, "/"),
-      // Requested alongside a mail-free link: still mailed.
+      // Requested alongside a mail-free link: still mailed, and signs in.
       signInByMagicLink(h.provider, h.sink, pat.email),
     ]);
+    expect(link).toContain(`${BASE_URL}/api/auth/magic-link/verify?token=`);
+    expect(countSinkLines(h.sink)).toBe(before + 1);
+    expect(readFileSync(h.sink, "utf8")).not.toContain(link ?? "");
   });
 });

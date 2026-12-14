@@ -103,7 +103,7 @@ The environment is `VERCEL_ENV` where it is set (`production`, `preview`, `devel
 
 `auth.getSession()` returns the effective session: while impersonating, `user` is that person with their role; while viewing as a user, `user` is the admin with role `user`. `session.acting` is set only while acting and holds the real user and the mode (`"view_as_user"`, `"see"` or `"act"`; the impersonation's mode is the environment's setting at this request, not stored). `requireAdmin()` and `gate({ admin: true })` judge the effective role. Starting one ends the other, and signing out ends both.
 
-Acting state is two columns on the session row (`impersonating_user_id`, which `on delete set null` ends when the person is deleted, and `view_as_user`), so it ends with the session. Every start, and every mail-free sign-in, is a row in `assume_event` (the real user and the person acted as, copied emails, the kind, the mode, the environment, started and ended times, and for a mail-free sign-in the client's address); stopping and signing out end the row.
+Acting state is two columns on the session row (`impersonating_user_id`, which `on delete set null` ends when the person is deleted, and `view_as_user`), so it ends with the session. Every start, and every mail-free sign-in, is a row in `assume_event` (the real user and the person acted as, copied emails, the kind, the mode, the environment, started and ended times, and for a mail-free sign-in the client's address); stopping and signing out end the row, and an acting row left with no end means its session ended without one (expired, or its end failed to write). A `sign_in_without_mail` row is different: it records a link handed out, has no session (`session_id` is null) and never ends.
 
 While acting in `"see"`:
 
@@ -114,7 +114,7 @@ An app's own route handler that writes on a GET, or skips `gate()`, is not cover
 
 In every acting mode:
 
-- Better Auth's own routes under `/api/auth` answer 404 but for reading the session and signing out, since they act on the admin's session;
+- Better Auth's own routes under `/api/auth` answer 404 but for reading the session and signing out, since they act on the admin's session. That includes a magic link's verify route and Google's callback: an acting admin stops acting (`Back to me`) before following a sign-in link;
 - `password.has` is `false` and `password.set` is `unavailable`;
 - connecting an account is refused: the template's connect routes check `session.acting` (start lands on `next` with `result=acting`; the callback stores nothing).
 
@@ -137,7 +137,7 @@ It is the magic-link flow with the link handed back instead of mailed, so everyt
 It is refused, whatever the settings:
 
 - in production (by type and at runtime);
-- when the database is production's endpoint, or cannot be told apart from it: a remote database with `PRODUCTION_DATABASE_HOST` unset, or a connection string that does not parse. Only a loopback database (a local Postgres, the tests' PGlite) or a remote one known not to be production's passes. So local tooling pointed at production (`ALLOW_REMOTE_DATABASE=1`, `ENV_FILE`) never signs in as production's users.
+- when the database is production's endpoint, or cannot be told apart from it: a remote database with `PRODUCTION_DATABASE_HOST` unset or not a host, a connection string that does not parse, or one whose query names its host (`?host=` or `?hostaddr=`, which pg connects to instead of the host the URL shows). `PRODUCTION_DATABASE_HOST` is read as `assertDevDatabase` reads it: a host, a host with a port, either with a trailing dot, or a connection string. Only a loopback database (a local Postgres, the tests' PGlite) or a remote one known not to be production's passes. So local tooling pointed at production (`ALLOW_REMOTE_DATABASE=1`, `ENV_FILE`) never signs in as production's users.
 
 On a preview with `signInWithoutMail.preview: "secret"`, it also needs `PREVIEW_SIGN_IN_SECRET`: at least 32 characters (the stack has no rate limiter), compared in constant time, set for Preview and never for Production. With the variable unset or too short, `"secret"` is off. Development needs no secret.
 
