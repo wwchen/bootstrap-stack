@@ -1,7 +1,12 @@
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { betterAuthInstance } from "../src/better-auth/instance.ts";
-import { type CreateAuthOptions, createAuth, type StackAuth } from "../src/index.ts";
+import {
+  type CreateAuthOptions,
+  createAuth,
+  DEFAULT_ASSUME,
+  type StackAuth,
+} from "../src/index.ts";
 import type { AuthProvider } from "../src/types.ts";
 import {
   type AuthHarness,
@@ -45,7 +50,7 @@ const withPasswords = () =>
   });
 
 const authFor = (provider: AuthProvider, opts: Partial<CreateAuthOptions> = {}) =>
-  createAuth({ provider, ...opts });
+  createAuth({ provider, assume: DEFAULT_ASSUME, ...opts });
 
 const asAction = <T>(fn: () => Promise<T>, headers: HeadersInit = {}) =>
   inServerAction({ "x-forwarded-for": freshIp(), ...headersObject(headers) }, fn).then(
@@ -166,7 +171,7 @@ describe("signInWithPassword", () => {
     const provider = withPasswords();
     const email = freshEmail("guessed");
     await addUser(provider, email, PASSWORD);
-    const auth = createAuth({ provider });
+    const auth = createAuth({ provider, assume: DEFAULT_ASSUME });
     const caller = { "x-forwarded-for": freshIp() };
 
     for (let i = 0; i < 12; i++) {
@@ -454,7 +459,7 @@ describe("without emailAndPassword", () => {
     const { cookie } = await addUser(withPasswords(), email, PASSWORD);
     const provider = h.build();
     expect(provider.password).toBeUndefined();
-    const auth = createAuth({ provider });
+    const auth = createAuth({ provider, assume: DEFAULT_ASSUME });
 
     expect(await asAction(() => auth.signInWithPassword({ email, password: PASSWORD }))).toEqual({
       ok: false,

@@ -15,13 +15,25 @@ export type AppUser = {
   createdAt: Date;
 };
 
-/** `createdAt`: when this session signed in, by any method; a password reset without the current one is allowed only shortly after it. */
-export type Session = { user: AppUser; createdAt: Date; expiresAt: Date };
+/**
+ * Who is really behind an acting session, and how they act. `realUser`: the signed-in admin, with their stored role. `view_as_user`: the admin sees the app as a user. `see` or `act`: the admin is `impersonating` someone, and either only reads or also changes; the mode is this environment's setting, read at each request.
+ */
+export type Acting =
+  | { mode: "view_as_user"; realUser: AppUser }
+  | { mode: ImpersonateMode; realUser: AppUser; impersonating: AppUser };
+
+/** A session's user and times. `createdAt`: when this session signed in, by any method; a password reset without the current one is allowed only shortly after it. */
+type SessionTimes = { user: AppUser; createdAt: Date; expiresAt: Date };
+
+/**
+ * The effective session. `user` is the person the app shows and judges: the impersonated user, or the admin with role `user` while viewing as a user. `acting` is set only while acting.
+ */
+export type Session = SessionTimes & { acting?: Acting };
 
 /**
  * The session as the provider reads it: the signed-in (real) user, the session's id, and its acting state as stored. `impersonatingUserId`: whom the real user is impersonating, if anyone. `viewAsUser`: the real user is viewing the app as a user. `createAuth` turns this into the effective session.
  */
-export type ProviderSession = Session & {
+export type ProviderSession = SessionTimes & {
   id: string;
   impersonatingUserId: string | null;
   viewAsUser: boolean;
