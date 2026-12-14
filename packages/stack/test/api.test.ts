@@ -215,6 +215,38 @@ describe("apiHandler", () => {
     spy.mockRestore();
   });
 
+  // The auth package's `ReadOnlySessionError`, told by its name: the core does not import the auth package.
+  it("answers an error named ReadOnlySessionError as 403 read_only, and logs nothing", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    class ReadOnlySessionError extends Error {
+      constructor() {
+        super("This session may only read.");
+        this.name = "ReadOnlySessionError";
+      }
+    }
+    const handler = apiHandler({ gate: signedIn, label: "POST /things" }, async () => {
+      throw new ReadOnlySessionError();
+    });
+    const res = await handler(post(), {});
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({
+      error: { code: "read_only", message: "This session may only read." },
+    });
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  it("answers any other error as a 500 whatever its message", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const handler = apiHandler({ gate: signedIn, label: "POST /things" }, async () => {
+      throw new Error("This session may only read.");
+    });
+    const res = await handler(post(), {});
+    expect(res.status).toBe(500);
+    expect((await res.json()).error.code).toBe("internal_error");
+    spy.mockRestore();
+  });
+
   it("maps an ApiError to its own status, code and message", async () => {
     const handler = apiHandler({ gate: signedIn, label: "g" }, async () => {
       throw new ApiError(409, "conflict", "That name is taken.");

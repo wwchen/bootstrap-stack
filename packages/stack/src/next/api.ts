@@ -7,7 +7,7 @@ import type { Gate } from "../stack/contracts.ts";
  *
  * The gate decides who the caller is, from the request's headers and method: its 401 is answered `unauthenticated`, its 404 `not_found` (so a route the caller may not use does not announce itself), and its principal is handed to the handler. Its 403 is answered `read_only` and only ever means "this session may only read"; nothing else a gate refuses is a 403. A gate that throws is a bug like any other.
  *
- * Every failure answers `{ error: { code, message } }`. An `ApiError` is answered as it says; that is how `readJson` reports the request body (400 `invalid_json`, 422 `invalid_input`). Anything else is a bug, even a SyntaxError or a ZodError from the route's own code, and becomes a 500 with a fixed message: what was thrown is logged for the operator and never sent to the caller.
+ * Every failure answers `{ error: { code, message } }`. An `ApiError` is answered as it says; that is how `readJson` reports the request body (400 `invalid_json`, 422 `invalid_input`). An error named `ReadOnlySessionError`, what sign-in's `getSession` throws to a session that may only read in a request with a body, is answered the gate's 403 `read_only`. Anything else is a bug, even a SyntaxError or a ZodError from the route's own code, and becomes a 500 with a fixed message: what was thrown is logged for the operator and never sent to the caller.
  *
  * `CRON_SECRET` and `HEALTH_TOKEN` are never read here. This wrapper admits only what its gate admits, so neither secret opens an API route.
  */
@@ -103,6 +103,11 @@ export async function readJson<T>(req: Request, schema?: BodySchema<T>): Promise
   }
 }
 
+/** Sign-in's `ReadOnlySessionError`, told by its name: the core does not import the auth package. */
+function isReadOnlySessionError(error: unknown): boolean {
+  return error instanceof Error && error.name === "ReadOnlySessionError";
+}
+
 export type ApiHandlerOptions<P> = {
   /** What a failure logs as: `"PUT /api/v1/things/:id"`. */
   label: string;
@@ -139,6 +144,9 @@ export function apiHandler<P, C = unknown>(
     } catch (error) {
       if (error instanceof ApiError) {
         return apiError(error.status, error.code, error.message, error.details);
+      }
+      if (isReadOnlySessionError(error)) {
+        return apiError(403, "read_only", "This session may only read.");
       }
       console.error(`[api] ${opts.label} failed`, error);
       return apiError(500, "internal_error", "Something went wrong.");

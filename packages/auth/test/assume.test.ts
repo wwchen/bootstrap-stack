@@ -344,6 +344,13 @@ describe("the real user decides", () => {
 describe("seeing only", () => {
   const seeing = () => authOf({ assume: impersonating("see") });
 
+  // `apiHandler` tells it by its name, since the core does not import this package.
+  it("names ReadOnlySessionError for apiHandler", () => {
+    const error = new ReadOnlySessionError();
+    expect(error).toBeInstanceOf(Error);
+    expect(error.name).toBe("ReadOnlySessionError");
+  });
+
   it("throws ReadOnlySessionError in a see-only server action", async () => {
     const auth = seeing();
     const { target, cookie } = await adminAndTarget();

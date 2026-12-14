@@ -110,6 +110,8 @@ While acting in `"see"`:
 - `getSession` and `requireSession` throw `ReadOnlySessionError` in a request that may write, so a write that reads its session stops before it is made: in `"see"` an app's server actions are off, reads included. A request may write when it carries Next's `next-action` header (a server action), or a body: a non-empty `content-type` (a form post, which Next runs as an action with no header when it is posted before the page's JavaScript loads, or a route handler's JSON post), a `content-length` other than 0, or a `transfer-encoding`. A page render, an RSC fetch and a GET carry none of these, so pages, GET routes and links are the way to look around;
 - `gate()` answers `403 { error: { code: "read_only", message: "This session may only read." } }` to any method but GET and HEAD, which `apiHandler` passes through.
 
+A route handler in `apiHandler` that reads the session in such a request answers `ReadOnlySessionError` as the same 403 `read_only` (`apiHandler` tells it by its `name`); a route handler outside `apiHandler` catches it itself, or it is a 500.
+
 Headers carry no method, so a body-less request (a plain `DELETE`) to a route handler that skips `gate()` reads the session without a throw, and so does a route handler that writes on a GET: check `session.acting` there.
 
 In every acting mode:

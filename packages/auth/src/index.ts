@@ -41,7 +41,7 @@ export type AssumeResult =
   | { ok: false; code: "not_allowed" | "unknown_user" | "self" };
 
 /**
- * What `getSession` and `requireSession` throw in a request that may write while the session impersonates in `see`: a server action (Next's `next-action` header, or a form post, which Next runs as an action with no header when it is posted before the page's JavaScript loads) or any request with a body (a non-empty `content-type`, a `content-length` other than 0, or a `transfer-encoding`), such as a route handler's JSON post. The write stops before it is made in the other person's name. Headers carry no method, so a body-less `DELETE` to a route handler is not caught. Sign-in's own actions (`assume.*`, `signOut`) read the real session and never throw it.
+ * What `getSession` and `requireSession` throw in a request that may write while the session impersonates in `see`: a server action (Next's `next-action` header, or a form post, which Next runs as an action with no header when it is posted before the page's JavaScript loads) or any request with a body (a non-empty `content-type`, a `content-length` other than 0, or a `transfer-encoding`), such as a route handler's JSON post. The write stops before it is made in the other person's name. Headers carry no method, so a body-less `DELETE` to a route handler is not caught. Its `name` is `"ReadOnlySessionError"`, which `apiHandler` answers 403 `read_only`. Sign-in's own actions (`assume.*`, `signOut`) read the real session and never throw it.
  */
 export class ReadOnlySessionError extends Error {
   constructor() {
