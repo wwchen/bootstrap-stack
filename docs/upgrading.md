@@ -276,7 +276,7 @@ A file it rewrote is formatted with the app's Biome. On an app already moved it 
 
 ### The database
 
-The release adds the `assume_event` table and two columns on `session` (`impersonating_user_id`, nullable, `on delete set null`, and `view_as_user`, not null, default false), all additive. `stack db:upgrade`, Copier's task after the upgrade, generates the migration into `drizzle/` as `stack_0.14.0`; review it in the PR, and see [A change to the stack's tables](#a-change-to-the-stacks-tables).
+The release adds the `assume_event` table and two columns on `session` (`impersonating_user_id`, nullable, `on delete set null`, and `view_as_user`, not null, default false), all additive. `stack db:upgrade`, Copier's task after the upgrade, generates the migration into `drizzle/` as `stack_0_14_0`; review it in the PR, and see [A change to the stack's tables](#a-change-to-the-stacks-tables).
 
 ### The lines it leaves to change by hand
 
