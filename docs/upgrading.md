@@ -260,3 +260,86 @@ The package's `stack` entry refuses every command, Copier's tasks among them, in
 ### Order
 
 Run the upgrade, then `stack sync`, as `copier update` does: the upgrade lists `@wwchen/stack-connections` in `package.json`, and `stack sync` writes the blocks and files of the packages `package.json` lists. Run `stack sync` before the upgrade and the connected-accounts section of the blocks is not written yet. Then `stack check` and `stack doctor`, which warns when Preview shares Production's `TOKEN_ENCRYPTION_KEY` or Production has none.
+
+## 0.14: assume roles
+
+0.14 adds to `@wwchen/stack-auth` what an admin needs to see the app as other people do, and what a developer or test needs to get into a lower environment without mail: viewing as a user, impersonating a person, and signing in without mail, each set per environment in `stack.config.ts`'s `authSettings({ assume })` and recorded in a new `assume_event` table. It is described in [`@wwchen/stack-auth`'s README](../packages/auth/README.md#assume-roles-view-as-a-user-impersonate-sign-in-without-mail). The codemod runs in each app's upgrade PR: Copier's task runs `@wwchen/stack-upgrade@0.14.0`, which makes the edits below and leaves a list of what it could not. An app with no sign-in has nothing to do.
+
+What an app gets without choosing it: the defaults (`viewAsUser` on in every environment; `impersonate` `"see"` in production and `"act"` in preview and development; `signInWithoutMail` `"secret"` on preview and on in development, never in production), applied by `stack sync`, which writes `src/lib/assume.ts`, the mail-free route `src/app/api/auth/without-mail/route.ts`, the new actions in `src/app/(auth)/actions.ts` and the three components `assume-banner.tsx`, `assume-picker.tsx` and `sign-in-without-mail.tsx`. Until the picker is placed, no one can start acting, because its actions are the only door; until the form is placed, signing in without mail is reached only through its route, which on a preview needs `PREVIEW_SIGN_IN_SECRET`.
+
+### What the upgrade rewrites
+
+- **`src/db/schema.ts`:** `export const { appUser, session, account, verification } = authTables()` gains `assumeEvent`, so `stack db:upgrade` generates the table. The session's two acting columns need nothing: the session table is already exported.
+- **`src/lib/auth.ts`:** `createAuth({ provider })` gains `assume`, imported from `./assume.ts` (relative to the file, with its `.ts` extension, since the CLI loads the auth object with Node's type stripping), and `betterAuthProvider`'s `tables` gains `assumeEvent` beside the four it lists. Both are required, so an app that still lacks either fails typecheck.
+
+A file it rewrote is formatted with the app's Biome. On an app already moved it says `nothing to change`.
+
+### The database
+
+The release adds the `assume_event` table and two columns on `session` (`impersonating_user_id`, nullable, `on delete set null`, and `view_as_user`, not null, default false), all additive. `stack db:upgrade`, Copier's task after the upgrade, generates the migration into `drizzle/` as `stack_0.14.0`; review it in the PR, and see [A change to the stack's tables](#a-change-to-the-stacks-tables).
+
+### The lines it leaves to change by hand
+
+Each line reads `<file>:<line>: <what to change by hand>`, listed in the PR's description. Typecheck fails until each is done. Among them:
+
+- `createAuth's options are not an object the upgrade can read; pass it assume, …`, and `pass createAuth assume, …`, for a `createAuth` call it cannot add `assume` to: pass `assume`, imported from `src/lib/assume.ts`, which `stack sync` writes from `stack.config.ts`'s settings;
+- `the file already names something assume; …`, when `assume` is taken in `src/lib/auth.ts`: import the settings under another name and pass it as `assume: <name>`;
+- `betterAuthProvider's tables is not an object the upgrade can read; add sign-in's assumeEvent table to it, …`: add `assumeEvent`, which the app's schema exports with the others from `authTables()`, to the tables the provider takes.
+
+### The files it cannot write
+
+The files below are scaffold-once: `copier update` writes them for a new app and never changes an app's own. Compare each with `template/` and make the edit.
+
+- **The `(app)` layout, `src/app/(app)/layout.tsx`:** import `AssumeBanner` from `@/app/(auth)/assume-banner` and `AssumePicker` from `@/app/(auth)/assume-picker`. Put `<AssumeBanner />` first, above the `<header>` (wrap the layout in a fragment if it returns one element), and `<AssumePicker />` in the header, before the sign-out form:
+
+  ```tsx
+  <>
+    <AssumeBanner />
+    <header …>
+      <span>Signed in as {user.email}</span>
+      <div className="flex items-center gap-4">
+        <AssumePicker />
+        <form action={signOut}>…</form>
+      </div>
+    </header>
+    <main>{children}</main>
+  </>
+  ```
+
+  The banner shows whenever `session.acting` is set, so a layout without it leaves an acting admin with no sign of it and no way back. `AssumePicker` shows an admin the controls only where the settings allow them.
+- **The sign-in page, `src/app/(auth)/sign-in/page.tsx`:** import `SignInWithoutMail` from `@/app/(auth)/sign-in-without-mail` and place `<SignInWithoutMail next={next} />` after the page's other forms, where `next` is the page's already-safe `safeNext(…)` value. It renders nothing where signing in without mail is off. Its refusal comes back as `/sign-in?failed=refused`: add a notice for it (the template says "That didn't sign you in. Check the email and the secret.") before the page's catch-all `failed` notice.
+- **The connect routes, with `@wwchen/stack-connections`:** connecting an account while acting would store the admin's own account under the other person, so both routes refuse while `session.acting` is set. In `src/app/api/connections/[provider]/start/route.ts`, after reading the session and `next`, and before `connections.start`:
+
+  ```ts
+  if (session.acting) {
+    const landing = new URL(next, env.APP_URL);
+    landing.searchParams.set("connection", provider);
+    landing.searchParams.set("result", "acting" satisfies ConnectResult);
+    return Response.redirect(landing, 303);
+  }
+  ```
+
+  In `…/callback/route.ts`, read the session first and, before `connections.callback`:
+
+  ```ts
+  const session = await auth.getSession(request.headers);
+  if (session?.acting) {
+    const landing = new URL("/", env.APP_URL);
+    landing.searchParams.set("connection", (await ctx.params).provider);
+    landing.searchParams.set("result", "acting" satisfies ConnectResult);
+    return Response.redirect(landing, 303);
+  }
+  return connections.callback(request, session?.user.id ?? null);
+  ```
+
+  `ConnectResult` is imported from `@wwchen/stack-connections`, which gains the code `acting`; an app that shows a message per code adds one for it.
+
+Any route handler of the app that writes on a GET, or does not use `auth.gate()`, is not covered by see-only impersonation: check `session.acting` there, as sign-in's agent rules say.
+
+### In Vercel
+
+Nothing changes unless the app wants signing in without mail on previews, which the default (`"secret"`) offers: set `PREVIEW_SIGN_IN_SECRET` for Preview (at least 32 characters, never for Production). Without it, signing in without mail is off on previews, and `stack doctor` errors until the variable is set or `assume.signInWithoutMail.preview` is `false`. Set `assume` in `stack.config.ts` to turn a mode off in an environment.
+
+### Order
+
+Run the upgrade, then `stack db:upgrade`, then `stack sync`, as `copier update` does: the upgrade exports `assumeEvent` from the schema, which `stack db:upgrade` needs to generate the table, and `stack sync` writes `src/lib/assume.ts`, which `src/lib/auth.ts` now imports. Then make the edits above, and run `stack check`, `stack doctor` and `pnpm typecheck` before merging.
