@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.0](https://github.com/wwchen/bootstrap-stack/compare/v0.13.0...v0.14.0) (2026-12-14)
+
+
+### Features
+
+* **auth:** view as a user, impersonate, and sign in without mail ([#67](https://github.com/wwchen/bootstrap-stack/issues/67)) ([2bf17b6](https://github.com/wwchen/bootstrap-stack/commit/2bf17b647b8ddf2d132417963efcb4b800055a09))
+
 ## [0.13.0](https://github.com/wwchen/bootstrap-stack/compare/v0.12.0...v0.13.0) (2026-12-10)
 
 
