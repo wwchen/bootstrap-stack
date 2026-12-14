@@ -148,6 +148,41 @@ describe("starting and stopping", () => {
     for (const event of events) expect(event.endedAt).toBeInstanceOf(Date);
   });
 
+  it("leaves the session not acting when the record cannot be written", async () => {
+    const failing: AuthProvider = {
+      ...h.provider,
+      assume: {
+        ...h.provider.assume,
+        record: async () => {
+          throw new Error("the record failed");
+        },
+      },
+    };
+    const auth = authOf();
+    const failingAuth = authOf({ provider: failing });
+    const { target, cookie, sessionId } = await adminAndTarget();
+
+    await expect(
+      asAction(() => failingAuth.assume.impersonate(target.email), { cookie }),
+    ).rejects.toThrow("the record failed");
+    expect(await sessionRow(sessionId)).toMatchObject({
+      impersonatingUserId: null,
+      viewAsUser: false,
+    });
+
+    // From acting already: the earlier mode ends with its record.
+    await asAction(() => auth.assume.viewAsUser(), { cookie });
+    await expect(
+      asAction(() => failingAuth.assume.impersonate(target.email), { cookie }),
+    ).rejects.toThrow("the record failed");
+    expect(await sessionRow(sessionId)).toMatchObject({
+      impersonatingUserId: null,
+      viewAsUser: false,
+    });
+    expect((await auth.getSession(headersWith(cookie)))?.acting).toBeUndefined();
+    for (const event of await eventsOf(sessionId)) expect(event.endedAt).toBeInstanceOf(Date);
+  });
+
   it("refuses a non-admin", async () => {
     const auth = authOf();
     const user = await h.provider.users.add(freshEmail("user"));
@@ -281,6 +316,34 @@ describe("seeing only", () => {
     expect(session?.user).toEqual(target);
   });
 
+  // Next runs a server action from a plain form post too (progressive enhancement), with no `next-action` header.
+  it.each([
+    "multipart/form-data; boundary=----x",
+    "Multipart/Form-Data; boundary=----x",
+    "application/x-www-form-urlencoded",
+  ])("throws ReadOnlySessionError for a form post of %s while seeing only", async (type) => {
+    const auth = seeing();
+    const { target, cookie } = await adminAndTarget();
+    await asAction(() => auth.assume.impersonate(target.email), { cookie });
+
+    await expect(
+      asAction(() => auth.getSession(), { cookie, "content-type": type }),
+    ).rejects.toBeInstanceOf(ReadOnlySessionError);
+    await expect(
+      auth.getSession(new Headers({ cookie, "content-type": type })),
+    ).rejects.toBeInstanceOf(ReadOnlySessionError);
+  });
+
+  it("reads a see-only session in a request that is not an action", async () => {
+    const auth = seeing();
+    const { target, cookie } = await adminAndTarget();
+    await asAction(() => auth.assume.impersonate(target.email), { cookie });
+
+    for (const headers of [{ cookie }, { cookie, "content-type": "application/json" }]) {
+      expect((await asAction(() => auth.getSession(), headers))?.user).toEqual(target);
+    }
+  });
+
   it("lets an acting session's actions run in act", async () => {
     const auth = authOf();
     const { target, cookie } = await adminAndTarget();
@@ -324,6 +387,22 @@ describe("while acting", () => {
       new Request(`${BASE_URL}/api/auth/get-session`, { headers: { cookie } }),
     );
     expect(read.status).toBe(200);
+  });
+
+  it("serves sign-out while acting", async () => {
+    const auth = authOf();
+    const { target, cookie } = await adminAndTarget();
+    await asAction(() => auth.assume.impersonate(target.email), { cookie });
+
+    const signOut = await auth.handler(
+      new Request(`${BASE_URL}/api/auth/sign-out`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: BASE_URL, cookie },
+        body: "{}",
+      }),
+    );
+    expect(signOut.status).toBe(200);
+    expect(await auth.getSession(headersWith(cookie))).toBeNull();
   });
 
   it("serves Better Auth routes to a session that is not acting", async () => {

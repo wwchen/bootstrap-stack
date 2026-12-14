@@ -41,7 +41,7 @@ export type AssumeResult =
   | { ok: false; code: "not_allowed" | "unknown_user" | "self" };
 
 /**
- * What `getSession` and `requireSession` throw in a server action (a request with Next's `next-action` header) while the session impersonates in `see`: the action stops before it writes in the other person's name. Sign-in's own actions (`assume.*`, `signOut`) read the real session and never throw it.
+ * What `getSession` and `requireSession` throw in a server action while the session impersonates in `see`: the action stops before it writes in the other person's name. A server action is a request with Next's `next-action` header, or a form post (`multipart/form-data` or `application/x-www-form-urlencoded`), which Next runs as an action with no header when a form is posted before the page's JavaScript loads. Sign-in's own actions (`assume.*`, `signOut`) read the real session and never throw it.
  */
 export class ReadOnlySessionError extends Error {
   constructor() {
@@ -149,6 +149,19 @@ const notFoundResponse = () =>
 
 const NOT_ALLOWED = { ok: false, code: "not_allowed" } as const;
 
+/** The media types of a form post, which Next may run as a server action with no `next-action` header. */
+const FORM_POST_TYPES: ReadonlySet<string> = new Set([
+  "multipart/form-data",
+  "application/x-www-form-urlencoded",
+]);
+
+/** Whether the request may be a server action: it carries Next's `next-action` header or is a form post. */
+function mayBeAction(headers: Headers): boolean {
+  if (headers.has("next-action")) return true;
+  const type = (headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  return FORM_POST_TYPES.has(type);
+}
+
 export function createAuth(opts: CreateAuthOptions): StackAuth {
   const { provider, assume } = opts;
   const env = opts.env ?? processEnv();
@@ -190,21 +203,25 @@ export function createAuth(opts: CreateAuthOptions): StackAuth {
   async function getSession(headers?: Headers): Promise<Session | null> {
     const given = headers ?? (await requestHeaders());
     const session = (await resolve(given))?.session ?? null;
-    if (session?.acting?.mode === "see" && given.has("next-action")) {
+    if (session?.acting?.mode === "see" && mayBeAction(given)) {
       throw new ReadOnlySessionError();
     }
     return session;
   }
 
-  /** Ends the session's open records, sets its acting state, and records the start. */
+  /**
+   * Ends any acting and its records, records the start, then sets the new acting state. The record is written before the state, so a failed write leaves the session not acting rather than acting with no record.
+   */
   async function start(
     raw: ProviderSession,
     headers: Headers,
     state: { impersonatingUserId: string | null; viewAsUser: boolean },
     event: Pick<AssumeEventInput, "target" | "kind" | "mode">,
   ): Promise<void> {
+    if (raw.impersonatingUserId !== null || raw.viewAsUser) {
+      await provider.assume.setState(raw.id, { impersonatingUserId: null, viewAsUser: false });
+    }
     await provider.assume.endRecords(raw.id);
-    await provider.assume.setState(raw.id, state);
     await provider.assume.record({
       sessionId: raw.id,
       actor: raw.user,
@@ -212,6 +229,7 @@ export function createAuth(opts: CreateAuthOptions): StackAuth {
       environment: environmentOf(env),
       clientAddress: clientIp(headers, proxyHops(env)),
     });
+    await provider.assume.setState(raw.id, state);
   }
 
   async function requireSession(nextPath = "/"): Promise<Session> {

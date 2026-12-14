@@ -107,7 +107,7 @@ Acting state is two columns on the session row (`impersonating_user_id`, which `
 
 While acting in `"see"`:
 
-- `getSession` and `requireSession` throw `ReadOnlySessionError` in a server action, so an action that reads its session stops before it writes: in `"see"` an app's server actions are off, reads included. Pages, GET routes and links are the way to look around;
+- `getSession` and `requireSession` throw `ReadOnlySessionError` in a server action, so an action that reads its session stops before it writes: in `"see"` an app's server actions are off, reads included. A server action is a request with Next's `next-action` header or a form post (`multipart/form-data` or `application/x-www-form-urlencoded`), which Next runs as an action with no header when a form is posted before the page's JavaScript loads. Pages, GET routes and links are the way to look around;
 - `gate()` answers `403 { error: { code: "read_only", message: "This session may only read." } }` to any method but GET and HEAD, which `apiHandler` passes through.
 
 An app's own route handler that writes on a GET, or skips `gate()`, is not covered: check `session.acting` there.
