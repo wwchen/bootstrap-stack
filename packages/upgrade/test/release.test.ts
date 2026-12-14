@@ -54,17 +54,6 @@ const imports = (text: string) =>
 
 /** The files where the app places sign-in's assume components by hand (`docs/upgrading.md`): the banner and picker in its layout, the mail-free form on its sign-in page. */
 const ASSUME_BY_HAND = ["src/app/(app)/layout.tsx", "src/app/(auth)/sign-in/page.tsx"];
-/** A file's import declarations, one per line, without those of the components placed by hand. */
-const importsBut = (text: string) =>
-  imports(text)
-    .split("\n")
-    .filter(
-      (decl) =>
-        !/ from "@\/app\/\(auth\)\/(assume-banner|assume-picker|sign-in-without-mail)";$/.test(
-          decl,
-        ),
-    )
-    .join("\n");
 
 /** A file's code without its comment lines. */
 const code = (text: string) =>
@@ -77,10 +66,39 @@ const code = (text: string) =>
 const schemaCode = (text: string) =>
   code(text)
     .split("\n")
-    .filter((line) => !/connection/i.test(line))
+    .filter((line) => !/@wwchen\/stack-connections|connectionTable\(/.test(line))
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+
+/** A component the app places by hand. */
+const PLACED =
+  /<(AssumeBanner|AssumePicker|SignInWithoutMail)\b|^import \{ (AssumeBanner|AssumePicker|SignInWithoutMail) \}/;
+
+/**
+ * A file's code without what placing the assume components adds: the lines that import or render them, the `<div>` that holds the picker beside sign-out (its contents a level out), and the sign-in page's notice for a refused mail-free sign-in.
+ */
+function codeButAssume(text: string): string {
+  const lines = code(text).split("\n");
+  const kept: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] as string;
+    if (PLACED.test(line.trim())) continue;
+    if (line.trim() === 'if (failed === "refused") {') {
+      const indent = line.slice(0, line.length - line.trimStart().length);
+      while (i < lines.length && lines[i] !== `${indent}}`) i++;
+      continue;
+    }
+    if (line.trim().startsWith("<div") && lines[i + 1]?.trim() === "<AssumePicker />") {
+      const indent = line.slice(0, line.length - line.trimStart().length);
+      for (i += 2; i < lines.length && lines[i] !== `${indent}</div>`; i++)
+        kept.push((lines[i] as string).slice(2));
+      continue;
+    }
+    kept.push(line);
+  }
+  return kept.join("\n");
+}
 
 describe("this release's edits", () => {
   for (const fixture of ["template-shaped", "custom-shaped"]) {
@@ -103,9 +121,9 @@ describe("this release's edits", () => {
     const expected = join(fixtures, "expected", "template-shaped");
     expect(read(expected, "stack.config.ts")).toBe(read(join(repo, "template"), "stack.config.ts"));
     for (const path of filesIn(expected).filter((path) => /\.tsx?$/.test(path))) {
-      // The upgrade moves a test's imports; what a template test checks arrives with `copier update`. The greeting and its story are the app's own once written (Copier skips them on update), so the upgrade owns only their imports; the fixture's greeting is 0.9's, which takes `email` and `admin`. Where the app places the assume components by hand, the upgrade owns the file's other imports.
+      // The upgrade moves a test's imports; what a template test checks arrives with `copier update`. The greeting and its story are the app's own once written (Copier skips them on update), so the upgrade owns only their imports; the fixture's greeting is 0.9's, which takes `email` and `admin`. Where the app places the assume components by hand, the upgrade owns the file but for them.
       const own = ASSUME_BY_HAND.includes(path)
-        ? importsBut
+        ? codeButAssume
         : path === "src/db/schema.ts"
           ? schemaCode
           : path.startsWith("tests/") || GREETING.includes(path)
