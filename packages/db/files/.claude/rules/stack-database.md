@@ -21,7 +21,7 @@ paths:
 - Never name a generated migration file in code, docs or a test; verify a migration by its effect.
 - Migrations run in the Vercel build (`stack vercel-build`) or as an explicit command, never on app boot. Every migration is expand-then-contract: the old deployment keeps serving while the build migrates.
 - Dev and preview branches are cut from `seed`, never from production. `db/seed.ts` holds fake people and fixture data only.
-- Local tooling refuses the production database (`assertDevDatabase`) unless a command opts in deliberately (`ENV_FILE=…`, `ALLOW_REMOTE_DATABASE=1`).
+- Local tooling refuses the production database (`assertDevDatabase`) unless a command opts in deliberately (`ENV_FILE=…`, `ALLOW_REMOTE_DATABASE=1`). It also refuses a `DATABASE_URL` it cannot judge: one whose query names the host (`?host=`), one with no host (pg then reads `PGHOST`), or one whose host does not decode. Put the host in the URL itself.
 - Tests start their own database (`startTestDatabase`: PGlite, or a throwaway database on `TEST_DATABASE_URL`). PGlite serves one connection: never open a second pool on its URL.
 - `src/lib/**`, `src/db/**` and `db/seed.ts` are also imported by the `stack` CLI as plain Node (type stripping): relative imports that carry `.ts`, never `@/`.
 - Money, if any, is integer minor units with a `_cents` suffix.
