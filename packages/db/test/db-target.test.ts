@@ -3,7 +3,13 @@ import {
   isLoopbackUrl as isLoopbackUrlSubpath,
 } from "@wwchen/stack-db/target";
 import { describe, expect, it } from "vitest";
-import { assertDevDatabase, endpointOf, isLoopbackUrl } from "../src/target.ts";
+import {
+  assertDevDatabase,
+  endpointOf,
+  isLoopbackUrl,
+  namesHostInQuery,
+  productionHostOf,
+} from "../src/target.ts";
 
 describe("isLoopbackUrl", () => {
   it.each([
@@ -23,11 +29,61 @@ describe("isLoopbackUrl", () => {
     "postgres://u:p@localhost.evil.com/db",
     "postgres://a@evil.com/x@localhost",
     "postgres://ep-x-pooler.neon.tech/db",
+    "postgresql://u:p@localhost/app?host=ep-prod-1.us-east-2.aws.neon.tech",
+    "postgresql://u:p@127.0.0.1/app?sslmode=disable&HostAddr=10.0.0.5",
     "not a url",
     "",
     undefined,
   ])("treats %s as not local", (url) => {
     expect(isLoopbackUrl(url)).toBe(false);
+  });
+});
+
+describe("namesHostInQuery", () => {
+  it.each([
+    "postgres://u:p@localhost/app?host=ep-prod-1.neon.tech",
+    "postgres://u:p@localhost/app?HOST=ep-prod-1.neon.tech",
+    "postgres://u:p@localhost/app?sslmode=require&hostaddr=10.0.0.5",
+    "postgres://u:p@localhost/app?host=",
+  ])("is true for %s", (url) => {
+    expect(namesHostInQuery(url)).toBe(true);
+  });
+
+  it.each([
+    "postgres://u:p@localhost/app",
+    "postgres://u:p@localhost/app?sslmode=require&hosts=x",
+    "not a url",
+  ])("is false for %s", (url) => {
+    expect(namesHostInQuery(url)).toBe(false);
+  });
+});
+
+describe("productionHostOf", () => {
+  it.each([
+    ["ep-prod-1.us-east-2.aws.neon.tech", "ep-prod-1.us-east-2.aws.neon.tech"],
+    ["  EP-Prod-1.us-east-2.aws.neon.tech  ", "ep-prod-1.us-east-2.aws.neon.tech"],
+    ["ep-prod-1.us-east-2.aws.neon.tech:5432", "ep-prod-1.us-east-2.aws.neon.tech"],
+    ["ep-prod-1.us-east-2.aws.neon.tech.", "ep-prod-1.us-east-2.aws.neon.tech"],
+    ["ep-prod-1.us-east-2.aws.neon.tech.:5432", "ep-prod-1.us-east-2.aws.neon.tech"],
+    [
+      "postgres://u:p@ep-prod-1.us-east-2.aws.neon.tech:5432/db",
+      "ep-prod-1.us-east-2.aws.neon.tech",
+    ],
+  ])("reads %j as %s", (value, host) => {
+    expect(productionHostOf(value)).toBe(host);
+  });
+
+  it.each([
+    undefined,
+    "",
+    " ",
+    "x",
+    "postgres://",
+    "ep-prod-1.neon.tech:port",
+    "a b.neon.tech",
+    "ep-prod-1.neon.tech/db",
+  ])("reads %j as nothing", (value) => {
+    expect(productionHostOf(value)).toBeUndefined();
   });
 });
 
@@ -86,6 +142,30 @@ describe("assertDevDatabase", () => {
   });
   it("throws when no URL is set", () => {
     expect(() => assertDevDatabase(undefined, dev)).toThrow(/Refusing/);
+  });
+  it.each([
+    "ep-prod-1.us-east-2.aws.neon.tech:5432",
+    "ep-prod-1.us-east-2.aws.neon.tech.",
+    "postgres://u:p@ep-prod-1.us-east-2.aws.neon.tech:5432/db",
+  ])("refuses production when PRODUCTION_DATABASE_HOST is %s", (productionHost) => {
+    expect(() => assertDevDatabase(production, { ...dev, productionHost })).toThrow(
+      /production database/,
+    );
+  });
+  it("refuses a PRODUCTION_DATABASE_HOST that is not a host", () => {
+    expect(() => assertDevDatabase(devBranch, { ...dev, productionHost: "postgres://" })).toThrow(
+      /PRODUCTION_DATABASE_HOST/,
+    );
+    expect(() => assertDevDatabase(devBranch, { ...dev, productionHost: "x" })).toThrow(
+      /PRODUCTION_DATABASE_HOST/,
+    );
+  });
+  it("refuses a URL whose query names the host", () => {
+    const hidden = "postgresql://u:p@localhost/app?host=ep-prod-1.us-east-2.aws.neon.tech";
+    expect(() => assertDevDatabase(hidden, dev)).toThrow(/query names the host/);
+    expect(() =>
+      assertDevDatabase("postgresql://u:p@127.0.0.1/app?hostaddr=10.0.0.5", dev),
+    ).toThrow(/query names the host/);
   });
   it("allows production when ENV_FILE is set", () => {
     expect(() =>

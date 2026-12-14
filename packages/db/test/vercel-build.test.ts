@@ -149,6 +149,39 @@ describe("the migrate build step", () => {
     }
   });
 
+  it.each([`${PROD_DIRECT}:5432`, `${PROD_DIRECT}.`, url(PROD_POOLED)])(
+    "refuses a preview on production when PRODUCTION_DATABASE_HOST is %s",
+    async (productionHost) => {
+      const t = build({
+        VERCEL_ENV: "preview",
+        DATABASE_URL: url(PROD_POOLED),
+        PRODUCTION_DATABASE_HOST: productionHost,
+      });
+      expect(await refusal(t)).toMatch(/^This preview's DATABASE_URL .* is production/);
+      expect(t.calls).toEqual([]);
+    },
+  );
+
+  it("refuses a preview whose PRODUCTION_DATABASE_HOST is not a host", async () => {
+    const t = build({
+      VERCEL_ENV: "preview",
+      DATABASE_URL: url(DEV),
+      PRODUCTION_DATABASE_HOST: "postgres://",
+    });
+    expect(await refusal(t)).toMatch(/^PRODUCTION_DATABASE_HOST on Preview is not a host/);
+    expect(t.calls).toEqual([]);
+  });
+
+  it("refuses a preview database URL whose query names the host", async () => {
+    const t = build({
+      VERCEL_ENV: "preview",
+      DATABASE_URL: `${url(DEV)}?host=${PROD_DIRECT}`,
+      PRODUCTION_DATABASE_HOST: PROD_DIRECT,
+    });
+    expect(await refusal(t)).toMatch(/^This preview's DATABASE_URL names its host in the query/);
+    expect(t.calls).toEqual([]);
+  });
+
   it("does not suggest the Neon integration when a deployment has no DATABASE_URL", async () => {
     const t = build({ VERCEL_ENV: "preview" });
     const message = await refusal(t);

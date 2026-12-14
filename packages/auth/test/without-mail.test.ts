@@ -109,11 +109,43 @@ describe("withoutMailFor", () => {
       "postgres://",
     ],
     ["a malformed loopback lookalike", "localhost dbname=app", PRODUCTION_HOST],
+    [
+      "a loopback url whose query names production's host",
+      `postgresql://u:p@localhost/app?host=${PRODUCTION_HOST}`,
+      PRODUCTION_HOST,
+    ],
+    [
+      "a dev branch url whose query names another address",
+      "postgresql://u:p@ep-dev-9.us-east-2.aws.neon.tech/app?HostAddr=10.0.0.5",
+      PRODUCTION_HOST,
+    ],
+    [
+      "production through a production host with a port",
+      `postgres://u:p@${PRODUCTION_HOST}/app`,
+      `${PRODUCTION_HOST}:5432`,
+    ],
+    [
+      "production through a production host with a trailing dot",
+      `postgres://u:p@${PRODUCTION_HOST}/app`,
+      `${PRODUCTION_HOST}.`,
+    ],
   ])("refuses %s", (_name, url, host) => {
     expect(
       withoutMailFor(DEFAULT_ASSUME, { DATABASE_URL: url, PRODUCTION_DATABASE_HOST: host }),
     ).toBe(false);
   });
+
+  it.each([`${PRODUCTION_HOST}:5432`, `${PRODUCTION_HOST}.`, `${PRODUCTION_HOST.toUpperCase()}`])(
+    "accepts a production host given as %s",
+    (host) => {
+      expect(
+        withoutMailFor(DEFAULT_ASSUME, {
+          DATABASE_URL: "postgres://u:p@ep-dev-9.us-east-2.aws.neon.tech/app",
+          PRODUCTION_DATABASE_HOST: host,
+        }),
+      ).toBe("open");
+    },
+  );
 
   it("accepts a production host given as a url", () => {
     expect(
