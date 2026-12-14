@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// `stack-upgrade`: moves the app in the working directory onto this release of `@wwchen/stack`. Run as `pnpm dlx @wwchen/stack-upgrade@<version>` (Copier's task on `copier update`, or by hand), never installed in the app. It refuses unless the app has that version of the stack installed, then runs the suite move, 0.10's step, 0.11's, 0.12's and 0.13's, so an app on 0.9, 0.10, 0.11 or 0.12 arrives in one run. Every edit is worked out, and every file it rewrites formatted, before any file is written; each edit is a no-op on an app already moved, and whatever it cannot rewrite is printed as `<file>:<line>: <what to do>`, with exit 0.
+// `stack-upgrade`: moves the app in the working directory onto this release of `@wwchen/stack`. Run as `pnpm dlx @wwchen/stack-upgrade@<version>` (Copier's task on `copier update`, or by hand), never installed in the app. It refuses unless the app has that version of the stack installed, then runs the suite move, 0.10's step, 0.11's, 0.12's, 0.13's and 0.14's, so an app on 0.9, 0.10, 0.11, 0.12 or 0.13 arrives in one run. Every edit is worked out, and every file it rewrites formatted, before any file is written; each edit is a no-op on an app already moved, and whatever it cannot rewrite is printed as `<file>:<line>: <what to do>`, with exit 0.
 import { spawn } from "node:child_process";
 import { appendFileSync, realpathSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -54,6 +54,7 @@ import {
   connectionsEnvEdit,
   connectionsImportsEdit,
 } from "./release-0-13/index.ts";
+import { authAssumeEdit, schemaAssumeEdit } from "./release-0-14/index.ts";
 import { relocate } from "./relocate.ts";
 import {
   addPackages,
@@ -207,6 +208,8 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
         ...fileEdits0_10(facts, envByHand),
         ...fileEdits0_11(lists, path),
         connectionsEnvEdit(lists),
+        schemaAssumeEdit,
+        authAssumeEdit,
       ],
     );
     files.write(path, file.text);

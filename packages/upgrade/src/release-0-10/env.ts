@@ -44,7 +44,12 @@ export const FRAGMENTS = {
   auth: {
     name: "authEnv",
     from: AUTH_ENV,
-    vars: ["BETTER_AUTH_SECRET", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"],
+    vars: [
+      "BETTER_AUTH_SECRET",
+      "GOOGLE_CLIENT_ID",
+      "GOOGLE_CLIENT_SECRET",
+      "PREVIEW_SIGN_IN_SECRET",
+    ],
   },
   notify: {
     name: "notifyEnv",

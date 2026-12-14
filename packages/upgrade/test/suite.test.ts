@@ -220,22 +220,30 @@ describe("the suite move: an app with the template's shape", () => {
 });
 
 describe("the suite move: an app with its own shape", () => {
-  it("moves only the imports of the schema and auth, and prints nothing to add by hand", async () => {
+  it("moves the imports of the schema and auth, adds 0.14's table and settings under the app's names, and prints nothing to add by hand", async () => {
     const root = app("custom-shaped");
     const before = snapshot(root);
     const { code, out } = await upgrade(root);
     expect(code).toBe(0);
 
     expect(read(root, "src/db/schema.ts")).toBe(
-      (before["src/db/schema.ts"] as string).replace(
-        '"@wwchen/stack/auth/better-auth"',
-        '"@wwchen/stack-auth/better-auth"',
-      ),
+      (before["src/db/schema.ts"] as string)
+        .replace('"@wwchen/stack/auth/better-auth"', '"@wwchen/stack-auth/better-auth"')
+        .replace("account, verification }", "account, verification, assumeEvent }"),
     );
     expect(read(root, "src/lib/auth.ts")).toBe(
       (before["src/lib/auth.ts"] as string)
         .replace('"@wwchen/stack/auth"', '"@wwchen/stack-auth"')
-        .replace('"@wwchen/stack/auth/better-auth"', '"@wwchen/stack-auth/better-auth"'),
+        .replace('"@wwchen/stack/auth/better-auth"', '"@wwchen/stack-auth/better-auth"')
+        .replace(
+          'import { account, session, user, verification } from "../db/schema.ts";',
+          'import { account, assumeEvent, session, user, verification } from "../db/schema.ts";\nimport { assume } from "./assume.ts";',
+        )
+        .replace("account, verification },", "account, verification, assumeEvent },")
+        .replace(
+          "  }),\n});",
+          "  }),\n  // Who may view the app as a user, impersonate someone and sign in without mail: `stack.config.ts`'s settings, which `stack sync` writes to `./assume.ts`.\n  assume,\n});",
+        ),
     );
     expect(out).not.toContain("by hand");
   });

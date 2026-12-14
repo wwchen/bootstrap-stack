@@ -52,12 +52,35 @@ const GREETING = ["src/components/welcome.tsx", "src/components/welcome.stories.
 const imports = (text: string) =>
   [...text.matchAll(/^import [\s\S]*?;$/gm)].map(([decl]) => decl.replace(/\s+/g, " ")).join("\n");
 
+/** The files where the app places sign-in's assume components by hand (`docs/upgrading.md`): the banner and picker in its layout, the mail-free form on its sign-in page. */
+const ASSUME_BY_HAND = ["src/app/(app)/layout.tsx", "src/app/(auth)/sign-in/page.tsx"];
+/** A file's import declarations, one per line, without those of the components placed by hand. */
+const importsBut = (text: string) =>
+  imports(text)
+    .split("\n")
+    .filter(
+      (decl) =>
+        !/ from "@\/app\/\(auth\)\/(assume-banner|assume-picker|sign-in-without-mail)";$/.test(
+          decl,
+        ),
+    )
+    .join("\n");
+
 /** A file's code without its comment lines. */
 const code = (text: string) =>
   text
     .split("\n")
     .filter((line) => !/^\s*(\/\/|\/\*|\*|#)/.test(line))
     .join("\n");
+
+/** The schema's code without connected accounts' table, which the example renders and the fixture's app does not have. */
+const schemaCode = (text: string) =>
+  code(text)
+    .split("\n")
+    .filter((line) => !/connection/i.test(line))
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 
 describe("this release's edits", () => {
   for (const fixture of ["template-shaped", "custom-shaped"]) {
@@ -80,8 +103,14 @@ describe("this release's edits", () => {
     const expected = join(fixtures, "expected", "template-shaped");
     expect(read(expected, "stack.config.ts")).toBe(read(join(repo, "template"), "stack.config.ts"));
     for (const path of filesIn(expected).filter((path) => /\.tsx?$/.test(path))) {
-      // The upgrade moves a test's imports; what a template test checks arrives with `copier update`. The greeting and its story are the app's own once written (Copier skips them on update), so the upgrade owns only their imports; the fixture's greeting is 0.9's, which takes `email` and `admin`.
-      const own = path.startsWith("tests/") || GREETING.includes(path) ? imports : code;
+      // The upgrade moves a test's imports; what a template test checks arrives with `copier update`. The greeting and its story are the app's own once written (Copier skips them on update), so the upgrade owns only their imports; the fixture's greeting is 0.9's, which takes `email` and `admin`. Where the app places the assume components by hand, the upgrade owns the file's other imports.
+      const own = ASSUME_BY_HAND.includes(path)
+        ? importsBut
+        : path === "src/db/schema.ts"
+          ? schemaCode
+          : path.startsWith("tests/") || GREETING.includes(path)
+            ? imports
+            : code;
       expect(own(read(expected, path)), path).toBe(own(read(example, path)));
     }
     for (const { file } of BLOCK_FILE_COMMENTS) {
@@ -118,8 +147,10 @@ describe("this release's edits", () => {
         "  tests/integration/user-create.test.ts",
         "  tests/unit/icons.test.ts",
         "stack-upgrade: stack.config.ts: written, with @wwchen/stack-auth's settings",
-        `stack-upgrade: rewritten for @wwchen/stack ${stackVersion} in 3 files:`,
+        `stack-upgrade: rewritten for @wwchen/stack ${stackVersion} in 5 files:`,
         "  src/app/(auth)/sign-in/page.tsx",
+        "  src/db/schema.ts",
+        "  src/lib/auth.ts",
         "  src/lib/env.ts",
         "  vitest.config.ts",
         "stack-upgrade: the template's comment on the stack's blocks reworded in 4 files:",
@@ -646,7 +677,7 @@ export const env = ci ? stackEnv() : stackEnv();
     });
     expect(exit).toBe(0);
     const paths =
-      "src/app/api/admin/users/route.ts, src/app/api/status/route.ts, src/app/api/things/[id]/route.ts, src/lib/db.ts, src/lib/env.ts, src/server/limits.ts, src/server/tokens.ts, stack.config.ts, vitest.config.ts";
+      "src/app/api/admin/users/route.ts, src/app/api/status/route.ts, src/app/api/things/[id]/route.ts, src/lib/auth.ts, src/lib/db.ts, src/lib/env.ts, src/server/limits.ts, src/server/tokens.ts, stack.config.ts, vitest.config.ts";
     expect(out).toContain(
       [
         `stack-upgrade: Biome could not format ${paths}; run \`pnpm lint:fix\`.`,
