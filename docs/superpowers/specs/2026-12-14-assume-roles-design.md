@@ -139,7 +139,7 @@ Connecting an account is refused in every acting mode, `"act"` too: the token wo
 - On a preview with `"secret"`, the request must carry `PREVIEW_SIGN_IN_SECRET`, a new optional variable in sign-in's env fragment, compared in constant time. Development needs none.
 - It signs in as an existing user by email. It never creates one; an unknown email is refused.
 - It is the magic-link flow with the link handed back instead of mailed: the provider asks Better Auth for a magic link for the email, keeps the link its mailer would have sent, and the request is redirected to it. No new way to make a session, and everything a magic link refuses, this refuses. (Call: making a session directly needs Better Auth internals the stack does not reach.)
-- Every attempt is rate-limited by sign-in's own limiter (Better Auth's is off), per client address, so the preview secret cannot be guessed.
+- `PREVIEW_SIGN_IN_SECRET` is at least 32 characters, so it cannot be guessed: the stack has no rate limiter (Better Auth's is off, and sign-in keeps none of its own). (Call.)
 - Reached two ways: a form on the sign-in page, shown only where it is allowed (an email, and on a preview the secret); and one route for tests and scripts, `POST` with the email and the secret in a header, which answers 404 wherever it is not allowed, so it does not announce itself.
 
 ### The banner and the picker
