@@ -33,6 +33,13 @@ describe("resolveAssume", () => {
     expect(() => resolveAssume({ impersonate: { staging: "see" } } as never)).toThrow(/staging/);
   });
 
+  it("refuses a key that only an object's prototype has", () => {
+    expect(() => resolveAssume({ toString: {} } as never)).toThrow(
+      /assume\.toString is not a setting/,
+    );
+    expect(() => resolveAssume({ constructor: {} } as never)).toThrow(/assume\.constructor/);
+  });
+
   it("refuses a wrong value, naming the key", () => {
     expect(() => resolveAssume({ impersonate: { preview: "write" } } as never)).toThrow(
       /impersonate\.preview/,

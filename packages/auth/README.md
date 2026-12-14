@@ -90,7 +90,7 @@ authSettings({
 })
 ```
 
-- `viewAsUser[env]`: `true` or `false`.
+- `viewAsUser[env]`: `true` or `false`. Viewing as a user changes the role the app sees, not what may be written: the admin still writes as themselves. Only `"see"` is read-only.
 - `impersonate[env]`: `false` (off), `"see"` (looks only) or `"act"` (does what the person can do).
 - `signInWithoutMail`: `preview` is `false`, `"secret"` or `true`; `development` is `true` or `false`. It has no `production` key: the type does not accept one, and a `production` key stops every `stack` command with a message saying so.
 - An unknown key or an unsupported value stops every `stack` command and names the key.

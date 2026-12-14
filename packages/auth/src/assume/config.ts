@@ -10,7 +10,7 @@ export type ImpersonateMode = "see" | "act";
  * The `assume` settings in `stack.config.ts`, each key optional and each environment inside a key optional. `signInWithoutMail` has no `production` key: signing in without mail is never available there.
  */
 export type AssumeSettings = {
-  /** Whether an admin may view the app as a user: the user's pages with the admin's own rights, read-only. */
+  /** Whether an admin may view the app as a user: the admin's own account with role `user`, so pages show what a user who is not an admin sees. Nothing is blocked: the admin still reads and writes as themselves. */
   viewAsUser?: Partial<Record<Environment, boolean>>;
   /** Whether an admin may impersonate a user, and whether the impersonation only reads (`see`) or also changes (`act`). */
   impersonate?: Partial<Record<Environment, false | ImpersonateMode>>;
@@ -76,7 +76,7 @@ function pick<T>(
 export function resolveAssume(settings: AssumeSettings = {}): AssumeConfig {
   if (!isRecord(settings)) throw new Error("assume must be an object");
   for (const key of Object.keys(settings)) {
-    if (!(key in DEFAULT_ASSUME)) throw new Error(`assume.${key} is not a setting`);
+    if (!Object.hasOwn(DEFAULT_ASSUME, key)) throw new Error(`assume.${key} is not a setting`);
   }
   const viewAsUser = section("viewAsUser", settings.viewAsUser, ENVIRONMENTS);
   const impersonate = section("impersonate", settings.impersonate, ENVIRONMENTS);
