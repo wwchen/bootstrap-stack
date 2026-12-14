@@ -167,6 +167,50 @@ describe("contractStatements", () => {
     expect(contractStatements(sql)).toEqual([]);
   });
 
+  it("passes a foreign key on a nullable column the same migration adds", () => {
+    const sql = migration(
+      'ALTER TABLE "session" ADD COLUMN "acting_user_id" uuid;',
+      'ALTER TABLE "session" ADD CONSTRAINT "session_acting_user_id_app_user_id_fk" FOREIGN KEY ("acting_user_id") REFERENCES "public"."app_user"("id") ON DELETE set null ON UPDATE no action;',
+    );
+    expect(contractStatements(sql)).toEqual([]);
+  });
+
+  it("flags a foreign key on an added column the old code's inserts fill", () => {
+    const notNull =
+      'ALTER TABLE "session" ADD COLUMN "owner_id" uuid DEFAULT \'00000000-0000-0000-0000-000000000000\' NOT NULL;';
+    const fk =
+      'ALTER TABLE "session" ADD CONSTRAINT "session_owner_id_app_user_id_fk" FOREIGN KEY ("owner_id") REFERENCES "public"."app_user"("id") ON DELETE cascade ON UPDATE no action;';
+    expect(contractStatements(migration(notNull, fk))).toEqual([fk]);
+  });
+
+  it("flags a foreign key on an added nullable column with a default", () => {
+    const defaulted =
+      'ALTER TABLE "session" ADD COLUMN "owner_id" uuid DEFAULT \'00000000-0000-0000-0000-000000000000\';';
+    const fk =
+      'ALTER TABLE "session" ADD CONSTRAINT "session_owner_id_app_user_id_fk" FOREIGN KEY ("owner_id") REFERENCES "public"."app_user"("id") ON DELETE cascade ON UPDATE no action;';
+    expect(contractStatements(migration(defaulted, fk))).toEqual([fk]);
+  });
+
+  it("flags a foreign key on a column added to another table", () => {
+    const column = 'ALTER TABLE "account" ADD COLUMN "acting_user_id" uuid;';
+    const fk =
+      'ALTER TABLE "session" ADD CONSTRAINT "session_acting_user_id_app_user_id_fk" FOREIGN KEY ("acting_user_id") REFERENCES "public"."app_user"("id") ON DELETE set null ON UPDATE no action;';
+    expect(contractStatements(migration(column, fk))).toEqual([fk]);
+  });
+
+  it("flags a composite foreign key with only one column added", () => {
+    const column = 'ALTER TABLE "session" ADD COLUMN "acting_user_id" uuid;';
+    const fk =
+      'ALTER TABLE "session" ADD CONSTRAINT "session_pair_fk" FOREIGN KEY ("acting_user_id","user_id") REFERENCES "public"."pair"("a","b") ON DELETE set null ON UPDATE no action;';
+    expect(contractStatements(migration(column, fk))).toEqual([fk]);
+  });
+
+  it("flags any other constraint on a column the same migration adds", () => {
+    const column = 'ALTER TABLE "session" ADD COLUMN "label" text;';
+    const unique = 'ALTER TABLE "session" ADD CONSTRAINT "session_label_unique" UNIQUE("label");';
+    expect(contractStatements(migration(column, unique))).toEqual([unique]);
+  });
+
   it("passes every migration drizzle-kit generated for the fixture schema", () => {
     const files = readdirSync(fixtureMigrations).filter((file) => file.endsWith(".sql"));
     expect(files.length).toBeGreaterThan(0);

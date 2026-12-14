@@ -1,28 +1,62 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import type { Gate } from "@wwchen/stack";
-import { safeNext } from "@wwchen/stack/http";
+import type { EnvSource } from "@wwchen/stack/env";
+import { clientIp, safeNext } from "@wwchen/stack/http";
 import { waitForLink } from "@wwchen/stack-notify";
 import { headers as requestHeaders } from "next/headers.js";
+import { type AssumeConfig, environmentOf, type ImpersonateMode } from "./assume/config.ts";
+import { type WithoutMail, withoutMailFor } from "./assume/without-mail.ts";
 import { sessionGate } from "./gate.ts";
 import { PASSWORD_ROUTES } from "./password-routes.ts";
-import type { AuthProvider, AuthResult, PasswordSetResult, Session } from "./types.ts";
+import { processEnv } from "./process-env.ts";
+import type {
+  Acting,
+  AssumeEventInput,
+  AuthProvider,
+  AuthResult,
+  PasswordSetResult,
+  ProviderSession,
+  Session,
+} from "./types.ts";
 
 /**
- * The app's one auth object: `export const auth = createAuth({ provider })` in `src/lib/auth.ts`, and every session read, sign-in and sign-out goes through it. Which provider runs sign-in is invisible past this point.
+ * The app's one auth object: `export const auth = createAuth({ provider, assume })` in `src/lib/auth.ts`, and every session read, sign-in and sign-out goes through it. Which provider runs sign-in is invisible past this point.
  *
  * The sign-in functions are plain async functions that read the request through `next/headers`; the app's thin `actions.ts` marks them `"use server"` (the package ships no server-action module). They must run as server actions: that is where Next lets a cookie be set, and the provider sets its cookies there — Better Auth's `nextCookies()` writes each `Set-Cookie` of an in-process call (Google's signed state cookie, sign-out's cleared session) into `cookies()`.
  */
 
 export type CreateAuthOptions = {
   provider: AuthProvider;
+  /** The resolved `assume` settings: who may view as a user, impersonate, and sign in without mail, per environment. Required, so an app whose auth object does not pass the settings `stack.config.ts` holds fails typecheck instead of running the defaults. */
+  assume: AssumeConfig;
+  /** Where the environment, the database and `PREVIEW_SIGN_IN_SECRET` are read from (default `process.env`), at each call. */
+  env?: EnvSource;
   /** How long after a sign-in, by any method, `password.set` needs no current password (default 900). */
   passwordResetWindowSeconds?: number;
 };
 
+/** What starting to act answered. `not_allowed`: the real user is not an admin, or this environment's settings turn the mode off. `unknown_user`: no user has the email. `self`: the email is the admin's own. */
+export type AssumeResult =
+  | { ok: true }
+  | { ok: false; code: "not_allowed" | "unknown_user" | "self" };
+
+/**
+ * What `getSession` and `requireSession` throw in a request that may write while the session impersonates in `see`: a server action (Next's `next-action` header, or a form post, which Next runs as an action with no header when it is posted before the page's JavaScript loads) or any request with a body (a non-empty `content-type`, a `content-length` other than 0, or a `transfer-encoding`), such as a route handler's JSON post. The write stops before it is made in the other person's name. Headers carry no method, so a body-less `DELETE` to a route handler is not caught. Its `name` is `"ReadOnlySessionError"`, which `apiHandler` answers 403 `read_only`. Sign-in's own actions (`assume.*`, `signOut`) read the real session and never throw it.
+ */
+export class ReadOnlySessionError extends Error {
+  constructor() {
+    super("This session may only read.");
+    this.name = "ReadOnlySessionError";
+  }
+}
+
 export type StackAuth = {
-  /** The session, or null. Reads `headers` when given (route handlers), else the request's. */
+  /**
+   * The effective session, or null: while acting, `user` is the impersonated user, or the admin with role `user`, and `acting` says who is behind it. Reads `headers` when given (route handlers), else the request's. Throws `ReadOnlySessionError` in a server action, or a request with a body, while impersonating in `see`.
+   */
   getSession(headers?: Headers): Promise<Session | null>;
   /**
-   * The session, or a redirect to `/sign-in?next=<nextPath>`. A server layout cannot see the request path in Next 16, so the caller supplies it; the proxy redirects with the real one.
+   * The session, or a redirect to `/sign-in?next=<nextPath>`. A server layout cannot see the request path in Next 16, so the caller supplies it; the proxy redirects with the real one. Throws `ReadOnlySessionError` as `getSession` does.
    */
   requireSession(nextPath?: string): Promise<Session>;
   /**
@@ -30,7 +64,7 @@ export type StackAuth = {
    */
   requireAdmin(): Promise<Session>;
   /**
-   * The gate for `apiHandler({ gate: auth.gate(), label }, fn)`: no session is a 401; with `admin`, a user who is not an admin is a 404; otherwise the session is the handler's principal. Reads the session from the headers it is handed.
+   * The gate for `apiHandler({ gate: auth.gate(), label }, fn)`: no session is a 401; with `admin`, a user who is not an admin is a 404; a session impersonating in `see` is a 403 for any method but GET and HEAD; otherwise the effective session is the handler's principal. Reads the session from the headers it is handed.
    */
   gate(opts?: { admin?: boolean }): Gate<Session>;
   /**
@@ -43,18 +77,46 @@ export type StackAuth = {
    * Signs in with a password and sets the session cookie. `refused` alike for a wrong password, an unknown email or a user with no password; `unavailable` when the provider keeps no passwords.
    */
   signInWithPassword(input: { email: string; password: string }): Promise<AuthResult>;
-  /** The session user's password. */
+  /**
+   * Viewing the app as a user and impersonating, for an admin, from sign-in's own server actions; nothing over HTTP reaches them. Each reads the real session, never throwing `ReadOnlySessionError`, and judges the real user's stored role.
+   */
+  assume: {
+    /** What the request's real user may start here, and how they act now: all off for anyone who is not an admin. */
+    options(): Promise<{
+      impersonate: false | ImpersonateMode;
+      viewAsUser: boolean;
+      acting: Acting | null;
+    }>;
+    /** Starts impersonating the user with `email`, in this environment's mode, ending any acting before it, and records it. */
+    impersonate(email: string): Promise<AssumeResult>;
+    /** Starts viewing the app as a user, ending any acting before it, and records it. */
+    viewAsUser(): Promise<AssumeResult>;
+    /** Goes back to the real user and ends the records; works for any signed-in user, whatever the settings. */
+    stop(): Promise<void>;
+  };
+  /** How signing in without mail is available here: `false`, `"open"`, or `"secret"` (only with `PREVIEW_SIGN_IN_SECRET`). */
+  withoutMail(): WithoutMail;
+  /**
+   * Signs in as an existing user without mail, where `withoutMail()` allows it: `redirect` is the sign-in link, landing on a safe `next`. `unavailable` where it is not allowed; `refused` for a missing or wrong secret where one is needed, or an email no user has. Each sign-in is recorded with `clientAddress`.
+   */
+  signInWithoutMail(input: {
+    email: string;
+    next?: string;
+    secret?: string;
+    clientAddress?: string | null;
+  }): Promise<AuthResult>;
+  /** The session user's password; while acting, the actor's own account is out of reach (`has` is false, `set` is `unavailable`). */
   password: {
-    /** Whether the session's user has a password; false with no session, or no passwords. */
+    /** Whether the session's user has a password; false with no session, no passwords, or while acting. */
     has(): Promise<boolean>;
     /**
      * Sets the session user's password: `set` when they have none; with `currentPassword`, `changed` or `wrong_password`; without, `reset` inside the reset window after a sign-in, else `current_password_required`. A change or reset signs out every other session of the user.
      */
     set(input: { currentPassword?: string; newPassword: string }): Promise<PasswordSetResult>;
   };
-  /** Ends the session and clears its cookie. A failure is logged and swallowed. */
+  /** Ends the session's records of acting, then the session, and clears its cookie. A failure is logged and swallowed. */
   signOut(): Promise<void>;
-  /** For `app/api/auth/[...all]/route.ts`: `export const GET = auth.handler, POST = auth.handler`. */
+  /** For `app/api/auth/[...all]/route.ts`: `export const GET = auth.handler, POST = auth.handler`. While the session is acting, only reading the session and signing out are served. */
   handler(req: Request): Promise<Response>;
   /** Invite-only user management. */
   users: AuthProvider["users"];
@@ -74,12 +136,97 @@ const NOT_SERVED: ReadonlySet<string> = new Set(
   PASSWORD_ROUTES.map((route) => `/api/auth${route.replace(/\/:.*$/, "")}`),
 );
 
+/**
+ * The Better Auth routes served while a session is acting. The rest act on Better Auth's session, which is the real admin's: an "update my name" while impersonating would change the admin, not the person on screen.
+ */
+const SERVED_WHILE_ACTING: ReadonlySet<string> = new Set([
+  "/api/auth/get-session",
+  "/api/auth/sign-out",
+]);
+
+const notFoundResponse = () =>
+  Response.json({ error: { code: "not_found", message: "Not found." } }, { status: 404 });
+
+const NOT_ALLOWED = { ok: false, code: "not_allowed" } as const;
+
+/**
+ * Whether the request may write: it carries Next's `next-action` header (a server action) or a body (a non-empty `content-type`, a `content-length` other than 0, or a `transfer-encoding`). A form post is a server action with no `next-action` header when it is posted before the page's JavaScript loads; a JSON post is a route handler's write. A page render, an RSC fetch and a GET carry none of these. Headers carry no method, so a body-less `DELETE` is not caught here.
+ */
+function mayWrite(headers: Headers): boolean {
+  if (headers.has("next-action") || headers.has("transfer-encoding")) return true;
+  if ((headers.get("content-type") ?? "").trim() !== "") return true;
+  const length = (headers.get("content-length") ?? "").trim();
+  return length !== "" && Number(length) !== 0;
+}
+
 export function createAuth(opts: CreateAuthOptions): StackAuth {
-  const { provider } = opts;
+  const { provider, assume } = opts;
+  const env = opts.env ?? processEnv();
   const resetWindowMs = (opts.passwordResetWindowSeconds ?? 15 * 60) * 1000;
 
+  /**
+   * The session the provider stored, made effective. Acting counts only while the real user is still an admin, this environment's settings still allow the stored mode, and an impersonated user still exists; otherwise the session is the real user's own, and the stored state is left as it is.
+   */
+  async function effectiveOf(raw: ProviderSession): Promise<Session> {
+    const own: Session = { user: raw.user, createdAt: raw.createdAt, expiresAt: raw.expiresAt };
+    const realUser = raw.user;
+    if (realUser.role !== "admin") return own;
+    const environment = environmentOf(env);
+    if (raw.impersonatingUserId !== null) {
+      const mode = assume.impersonate[environment];
+      if (mode === false) return own;
+      const impersonating = await provider.assume.userById(raw.impersonatingUserId);
+      if (!impersonating) return own;
+      return { ...own, user: impersonating, acting: { mode, realUser, impersonating } };
+    }
+    if (raw.viewAsUser && assume.viewAsUser[environment]) {
+      return {
+        ...own,
+        user: { ...realUser, role: "user" },
+        acting: { mode: "view_as_user", realUser },
+      };
+    }
+    return own;
+  }
+
+  /** The stored session and the effective one, or null. Never throws `ReadOnlySessionError`: sign-in's own paths read through here. */
+  async function resolve(
+    headers: Headers,
+  ): Promise<{ raw: ProviderSession; session: Session } | null> {
+    const raw = await provider.getSession(headers);
+    return raw ? { raw, session: await effectiveOf(raw) } : null;
+  }
+
   async function getSession(headers?: Headers): Promise<Session | null> {
-    return provider.getSession(headers ?? (await requestHeaders()));
+    const given = headers ?? (await requestHeaders());
+    const session = (await resolve(given))?.session ?? null;
+    if (session?.acting?.mode === "see" && mayWrite(given)) {
+      throw new ReadOnlySessionError();
+    }
+    return session;
+  }
+
+  /**
+   * Ends any acting and its records, records the start, then sets the new acting state. The record is written before the state, so a failed write leaves the session not acting rather than acting with no record.
+   */
+  async function start(
+    raw: ProviderSession,
+    headers: Headers,
+    state: { impersonatingUserId: string | null; viewAsUser: boolean },
+    event: Pick<AssumeEventInput, "target" | "kind" | "mode">,
+  ): Promise<void> {
+    if (raw.impersonatingUserId !== null || raw.viewAsUser) {
+      await provider.assume.setState(raw.id, { impersonatingUserId: null, viewAsUser: false });
+    }
+    await provider.assume.endRecords(raw.id);
+    await provider.assume.record({
+      sessionId: raw.id,
+      actor: raw.user,
+      ...event,
+      environment: environmentOf(env),
+      clientAddress: clientIp(headers, proxyHops(env)),
+    });
+    await provider.assume.setState(raw.id, state);
   }
 
   async function requireSession(nextPath = "/"): Promise<Session> {
@@ -102,7 +249,89 @@ export function createAuth(opts: CreateAuthOptions): StackAuth {
     },
 
     gate(opts) {
-      return sessionGate(getSession, opts);
+      return sessionGate(async (headers) => (await resolve(headers))?.session ?? null, opts);
+    },
+
+    assume: {
+      async options() {
+        const current = await resolve(await requestHeaders());
+        if (current?.raw.user.role !== "admin") {
+          return { impersonate: false, viewAsUser: false, acting: null };
+        }
+        const environment = environmentOf(env);
+        return {
+          impersonate: assume.impersonate[environment],
+          viewAsUser: assume.viewAsUser[environment],
+          acting: current.session.acting ?? null,
+        };
+      },
+
+      async impersonate(email) {
+        const headers = await requestHeaders();
+        const raw = await provider.getSession(headers);
+        const mode = assume.impersonate[environmentOf(env)];
+        if (raw?.user.role !== "admin" || mode === false) return NOT_ALLOWED;
+        const target = await provider.assume.userByEmail(email);
+        if (!target) return { ok: false, code: "unknown_user" };
+        if (target.id === raw.user.id) return { ok: false, code: "self" };
+        await start(
+          raw,
+          headers,
+          { impersonatingUserId: target.id, viewAsUser: false },
+          { target, kind: "impersonate", mode },
+        );
+        return { ok: true };
+      },
+
+      async viewAsUser() {
+        const headers = await requestHeaders();
+        const raw = await provider.getSession(headers);
+        if (raw?.user.role !== "admin" || !assume.viewAsUser[environmentOf(env)]) {
+          return NOT_ALLOWED;
+        }
+        await start(
+          raw,
+          headers,
+          { impersonatingUserId: null, viewAsUser: true },
+          { target: null, kind: "view_as_user", mode: "view_as_user" },
+        );
+        return { ok: true };
+      },
+
+      async stop() {
+        const raw = await provider.getSession(await requestHeaders());
+        if (!raw) return;
+        // Acting stops first, as in `start`: a failure after it leaves at worst an open record, never a session still acting.
+        await provider.assume.setState(raw.id, { impersonatingUserId: null, viewAsUser: false });
+        await provider.assume.endRecords(raw.id);
+      },
+    },
+
+    withoutMail() {
+      return withoutMailFor(assume, env);
+    },
+
+    async signInWithoutMail(input) {
+      const mode = withoutMailFor(assume, env);
+      if (mode === false) return { ok: false, code: "unavailable" };
+      if (mode === "secret" && !secretMatches(input.secret, env.PREVIEW_SIGN_IN_SECRET)) {
+        return { ok: false, code: "refused" };
+      }
+      const target = await provider.assume.userByEmail(input.email);
+      if (!target) return { ok: false, code: "refused" };
+      // Reached only here, after the checks above: the provider hands the link out unguarded.
+      const link = await provider.signIn.linkWithoutMail(input.email, safeNext(input.next));
+      if (!link) return { ok: false, code: "refused" };
+      await provider.assume.record({
+        sessionId: null,
+        actor: null,
+        target,
+        kind: "sign_in_without_mail",
+        mode: null,
+        environment: environmentOf(env),
+        clientAddress: input.clientAddress ?? null,
+      });
+      return { ok: true, redirect: link };
     },
 
     // The provider passes `next` through as given, so it is made safe here, before any provider sees it.
@@ -130,14 +359,16 @@ export function createAuth(opts: CreateAuthOptions): StackAuth {
     password: {
       async has() {
         if (!provider.password) return false;
-        const current = await getSession();
-        return current ? provider.password.has(current.user.id) : false;
+        const current = await resolve(await requestHeaders());
+        if (!current || current.session.acting) return false;
+        return provider.password.has(current.session.user.id);
       },
 
       async set({ currentPassword, newPassword }) {
         if (!provider.password) return { ok: false, code: "unavailable" };
         const headers = await requestHeaders();
         try {
+          if ((await resolve(headers))?.session.acting) return { ok: false, code: "unavailable" };
           return await provider.password.set({
             headers,
             ...(currentPassword !== undefined ? { currentPassword } : {}),
@@ -154,6 +385,15 @@ export function createAuth(opts: CreateAuthOptions): StackAuth {
     async signOut() {
       const headers = await requestHeaders();
       try {
+        const raw = await provider.getSession(headers);
+        if (raw) await provider.assume.endRecords(raw.id);
+      } catch (error) {
+        // The session still ends; a record left open means it ended without one.
+        console.error("[auth] ending the session's records failed", {
+          message: errorMessage(error),
+        });
+      }
+      try {
         await provider.signOut(headers);
       } catch (error) {
         // The caller is sent to sign-in either way, and a session that survived still expires.
@@ -165,16 +405,32 @@ export function createAuth(opts: CreateAuthOptions): StackAuth {
     async handler(req) {
       const path = routePath(req);
       if (NOT_SERVED.has(path) || [...NOT_SERVED].some((route) => path.startsWith(`${route}/`))) {
-        return Response.json(
-          { error: { code: "not_found", message: "Not found." } },
-          { status: 404 },
-        );
+        return notFoundResponse();
+      }
+      if (!SERVED_WHILE_ACTING.has(path) && (await resolve(req.headers))?.session.acting) {
+        return notFoundResponse();
       }
       return provider.handler(req);
     },
 
     users: provider.users,
   };
+}
+
+/**
+ * Whether `given` is the preview's sign-in secret, compared in constant time over SHA-256 digests (equal lengths whatever was given). Both are trimmed, as `withoutMailFor` trims the secret it measures; an unset secret matches nothing.
+ */
+function secretMatches(given: string | undefined, expected: string | undefined): boolean {
+  const secret = (expected ?? "").trim();
+  if (secret.length === 0) return false;
+  const digest = (value: string) => createHash("sha256").update(value).digest();
+  return timingSafeEqual(digest((given ?? "").trim()), digest(secret));
+}
+
+/** `TRUSTED_PROXY_HOPS` for `clientIp`, as the core's env fragment reads it: a whole number, 0 when unset or not one. */
+function proxyHops(env: EnvSource): number {
+  const hops = Number.parseInt(env.TRUSTED_PROXY_HOPS ?? "", 10);
+  return hops > 0 ? hops : 0;
 }
 
 /** An error's message and its cause's: a failed query's driver error is the cause. */
@@ -201,6 +457,7 @@ function routePath(req: Request): string {
 }
 
 export type {
+  Acting,
   AppUser,
   AuthErrorCode,
   AuthProvider,
@@ -212,4 +469,14 @@ export type {
 
 /** The sign-in link the mail sink received after line `afterLine` (a count from `countSinkLines`), polling until `timeoutMs`. */
 export const waitForMagicLink: typeof waitForLink = waitForLink;
+export {
+  type AssumeConfig,
+  type AssumeSettings,
+  DEFAULT_ASSUME,
+  type Environment,
+  environmentOf,
+  type ImpersonateMode,
+  resolveAssume,
+} from "./assume/config.ts";
+export { type WithoutMail, withoutMailFor } from "./assume/without-mail.ts";
 export { PASSWORD_ROUTES } from "./password-routes.ts";

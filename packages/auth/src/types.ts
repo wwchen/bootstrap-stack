@@ -1,3 +1,5 @@
+import type { Environment, ImpersonateMode } from "./assume/config.ts";
+
 /**
  * The provider-agnostic auth types. An app only ever sees these: whichever provider runs sign-in, a session's user is an `app_user` row, and a sign-in answers with a short, normalised code.
  */
@@ -13,8 +15,42 @@ export type AppUser = {
   createdAt: Date;
 };
 
-/** `createdAt`: when this session signed in, by any method; a password reset without the current one is allowed only shortly after it. */
-export type Session = { user: AppUser; createdAt: Date; expiresAt: Date };
+/**
+ * Who is really behind an acting session, and how they act. `realUser`: the signed-in admin, with their stored role. `view_as_user`: the admin sees the app as a user. `see` or `act`: the admin is `impersonating` someone, and either only reads or also changes; the mode is this environment's setting, read at each request.
+ */
+export type Acting =
+  | { mode: "view_as_user"; realUser: AppUser }
+  | { mode: ImpersonateMode; realUser: AppUser; impersonating: AppUser };
+
+/** A session's user and times. `createdAt`: when this session signed in, by any method; a password reset without the current one is allowed only shortly after it. */
+type SessionTimes = { user: AppUser; createdAt: Date; expiresAt: Date };
+
+/**
+ * The effective session. `user` is the person the app shows and judges: the impersonated user, or the admin with role `user` while viewing as a user. `acting` is set only while acting.
+ */
+export type Session = SessionTimes & { acting?: Acting };
+
+/**
+ * The session as the provider reads it: the signed-in (real) user, the session's id, and its acting state as stored. `impersonatingUserId`: whom the real user is impersonating, if anyone. `viewAsUser`: the real user is viewing the app as a user. `createAuth` turns this into the effective session.
+ */
+export type ProviderSession = SessionTimes & {
+  id: string;
+  impersonatingUserId: string | null;
+  viewAsUser: boolean;
+};
+
+/**
+ * One record of assuming a role. `actor`: the real user, or null for a sign-in without mail, which has none. `target`: who is impersonated or signed in as, null for viewing as a user. `mode`: the impersonation's mode, `view_as_user`, or null for a sign-in without mail.
+ */
+export type AssumeEventInput = {
+  sessionId: string | null;
+  actor: AppUser | null;
+  target: AppUser | null;
+  kind: "impersonate" | "view_as_user" | "sign_in_without_mail";
+  mode: ImpersonateMode | "view_as_user" | null;
+  environment: Environment;
+  clientAddress: string | null;
+};
 
 /** `refused`: a password sign-in that did not match, whether the email is unknown, has no password, or the password is wrong. */
 export type AuthErrorCode = "invalid_email" | "refused" | "unavailable";
@@ -39,13 +75,15 @@ export type PasswordSetResult =
 export interface AuthProvider {
   /** Serves the provider's routes: `app/api/auth/[...all]/route.ts`. */
   handler(req: Request): Promise<Response>;
-  /** The session the request's cookies carry, or null. `Session.user` is an `app_user` row. */
-  getSession(headers: Headers): Promise<Session | null>;
+  /** The session the request's cookies carry, or null. `Session.user` is the real user's `app_user` row; the acting state is returned as stored. */
+  getSession(headers: Headers): Promise<ProviderSession | null>;
   signIn: {
     /** Sends a sign-in link to an added user; answers the same for an address nobody added. */
     magicLink(email: string, next: string): Promise<AuthResult>;
     /** Starts an OAuth sign-in; `redirect` is the provider's URL. Never creates a user. */
     oauth(providerId: string, next: string): Promise<AuthResult>;
+    /** The sign-in link `magicLink` would mail to an added user, handed back and never mailed; null for an invalid or unknown email. Whether it may be used is the caller's decision. */
+    linkWithoutMail(email: string, next: string): Promise<string | null>;
   };
   signOut(headers: Headers): Promise<void>;
   /** Passwords, when the provider keeps them; absent, `StackAuth` answers `unavailable`. In-process only, through `StackAuth`. */
@@ -63,6 +101,20 @@ export interface AuthProvider {
   };
   /** For adapters that need a verifier step in the proxy. */
   proxy?(req: Request): Promise<Response | null>;
+  /** The acting state, the lookups it needs, and the record of assuming a role. In-process only: nothing over HTTP sets the acting state. */
+  assume: {
+    /** Writes the acting state of session `sessionId`. */
+    setState(
+      sessionId: string,
+      state: { impersonatingUserId: string | null; viewAsUser: boolean },
+    ): Promise<void>;
+    userById(id: string): Promise<AppUser | null>;
+    /** By the normalised email. */
+    userByEmail(email: string): Promise<AppUser | null>;
+    record(event: AssumeEventInput): Promise<void>;
+    /** Ends the records of session `sessionId` still open; one already ended keeps its end. */
+    endRecords(sessionId: string): Promise<void>;
+  };
   /** Invite-only user management: sign-in never creates a user, an admin adds them here. */
   users: {
     add(email: string, role?: Role): Promise<AppUser>;

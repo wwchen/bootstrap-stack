@@ -18,7 +18,7 @@ import {
 } from "@wwchen/stack";
 import { migrate } from "./cli/neon.ts";
 import type { dbEnv } from "./env.ts";
-import { endpointOf } from "./target.ts";
+import { connectionHostOf, endpointOf, namesHostInQuery, productionHostOf } from "./target.ts";
 
 type DbVariable = VariableOf<typeof dbEnv>;
 const DATABASE_URL = "DATABASE_URL" satisfies DbVariable;
@@ -68,7 +68,7 @@ export const migrateStep: BuildStep = {
     requireDatabaseUrl(ctx, environment === VERCEL_TARGET.preview ? "Preview" : "Production");
 
     if (environment === VERCEL_TARGET.preview) {
-      // A backstop for a mis-scoped variable: a preview must never migrate or serve production. Every database URL is checked, not just the one migrate uses: the running preview reads DATABASE_URL, and Vercel previews run with NODE_ENV=production, so assertDevDatabase does not catch it at runtime. Pooled and direct hosts of one endpoint compare equal (endpointOf), whichever form each variable holds. Not optional: without production's host there is nothing to check against, and the host is not a secret, so it is set for every environment.
+      // A backstop for a mis-scoped variable: a preview must never migrate or serve production. Every database URL is checked, not just the one migrate uses: the running preview reads DATABASE_URL, and Vercel previews run with NODE_ENV=production, so assertDevDatabase does not catch it at runtime. Pooled and direct hosts of one endpoint compare equal (endpointOf), whichever form each variable holds, each host read as pg connects to it (connectionHostOf), and `PRODUCTION_DATABASE_HOST` is read as the local guards read it (productionHostOf). Not optional: without production's host there is nothing to check against, and the host is not a secret, so it is set for every environment.
       const productionHost = ctx.env[PRODUCTION_DATABASE_HOST] ?? "";
       if (productionHost.trim() === "") {
         throw new Error(
@@ -77,9 +77,29 @@ export const migrateStep: BuildStep = {
             "(production's direct host, not a secret); see the runbook.",
         );
       }
+      const production = productionHostOf(productionHost);
+      if (production === undefined) {
+        throw new Error(
+          `${PRODUCTION_DATABASE_HOST} on Preview is not a host, so this build cannot tell the ` +
+            "preview database from production. Set it to production's direct host; see the runbook.",
+        );
+      }
       for (const name of DATABASE_URL_VARIABLES) {
         const value = ctx.env[name];
-        if (value && endpointOf(value) === endpointOf(productionHost)) {
+        if (value && namesHostInQuery(value)) {
+          throw new Error(
+            `This preview's ${name} names its host in the query (host= or hostaddr=), which ` +
+              "overrides the host it shows. Refusing to migrate or build; put the host in the URL itself.",
+          );
+        }
+        if (value && connectionHostOf(value) === undefined) {
+          throw new Error(
+            `This preview's ${name} has a host this build cannot read as pg reads it ` +
+              `(${hostOf(value)}): it does not parse, does not decode, or is still percent-encoded ` +
+              "once decoded. Refusing to migrate or build; write the host without percent-encoding.",
+          );
+        }
+        if (value && endpointOf(value) === endpointOf(production)) {
           throw new Error(
             `This preview's ${name} (${hostOf(value)}) is production (${productionHost.trim()}). ` +
               "Refusing to migrate or build; scope it to the `preview` branch (see the runbook).",

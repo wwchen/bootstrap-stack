@@ -3,7 +3,7 @@ import { count } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { betterAuthProvider } from "../src/better-auth/index.ts";
 import { betterAuthInstance } from "../src/better-auth/instance.ts";
-import { createAuth } from "../src/index.ts";
+import { createAuth, DEFAULT_ASSUME } from "../src/index.ts";
 import {
   type AuthHarness,
   BASE_URL,
@@ -105,7 +105,7 @@ describe("emailAndPassword (opt-in)", () => {
 
   it("keeps the HTTP sign-in route unserved", async () => {
     await userWithPassword("route-pw@example.com");
-    const auth = createAuth({ provider: withPasswords() });
+    const auth = createAuth({ provider: withPasswords(), assume: DEFAULT_ASSUME });
     const response = await auth.handler(
       new Request(`${BASE_URL}/api/auth/sign-in/email`, {
         method: "POST",
@@ -124,7 +124,7 @@ describe("emailAndPassword (opt-in)", () => {
     const email = `served-${path.split("/").at(-1)}@example.com`;
     const provider = await userWithPassword(email);
     const cookie = await signInByMagicLink(provider, h.sink, email);
-    const auth = createAuth({ provider });
+    const auth = createAuth({ provider, assume: DEFAULT_ASSUME });
     const response = await auth.handler(
       new Request(`${BASE_URL}${path}`, {
         method: "POST",

@@ -2,7 +2,7 @@ import { createMailer } from "@wwchen/stack-notify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { betterAuthProvider } from "../src/better-auth/index.ts";
 import { betterAuthInstance } from "../src/better-auth/instance.ts";
-import { createAuth } from "../src/index.ts";
+import { createAuth, DEFAULT_ASSUME } from "../src/index.ts";
 import { PASSWORD_ROUTES } from "../src/password-routes.ts";
 import {
   type AuthHarness,
@@ -64,7 +64,7 @@ describe.each([
   );
 
   it("answers 404 through createAuth's handler too", async () => {
-    const auth = createAuth({ provider: build() });
+    const auth = createAuth({ provider: build(), assume: DEFAULT_ASSUME });
     for (const route of PASSWORD_ROUTES.map(concrete)) {
       const response = await auth.handler(
         new Request(`${BASE_URL}/api/auth${route}`, { method: "POST", body: "{}" }),
@@ -98,7 +98,7 @@ describe("in-process calls", () => {
       body: { newPassword: "correct horse battery staple" },
       headers: new Headers({ cookie }),
     });
-    const auth = createAuth({ provider });
+    const auth = createAuth({ provider, assume: DEFAULT_ASSUME });
     const { result } = await inServerAction(new Headers(), () =>
       auth.signInWithPassword({
         email: "routes@example.com",

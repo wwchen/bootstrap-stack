@@ -55,6 +55,25 @@ pnpm exec stack user:create you@example.com --admin --preview
 - `stack neon reset-preview` re-cuts `preview` from `seed` and drops the row: add it again after each reset.
 - Then ask for a link on the preview. Previews run with `NODE_ENV=production`, so it is mailed through Preview's own `RESEND_API_KEY` and `EMAIL_FROM` (§3), and it points at the deployment's own URL as long as Preview leaves `APP_URL` unset (the stack derives it from `VERCEL_BRANCH_URL`, else `VERCEL_URL`).
 
+**Without mail.** A preview can also sign you in with no mail, as a user that already exists on `preview` (it never creates one). With `assume.signInWithoutMail.preview` at its default, `"secret"`:
+
+1. Set `PREVIEW_SIGN_IN_SECRET` for Preview (§3) and redeploy. Without it, or with fewer than 32 characters, signing in without mail is off on previews.
+2. On the preview's sign-in page, the form "Email (without mail)" takes the email and the secret and signs you in.
+3. For a test or a script, `POST /api/auth/without-mail` with the secret in a header. The `303` it answers points at a single-use sign-in link, so follow the redirect and keep the cookies:
+
+```sh
+# Behind Deployment Protection, also send -H "x-vercel-protection-bypass: <Protection Bypass for Automation secret>".
+curl -sS -L -c cookies.txt \
+  -H 'content-type: application/json' \
+  -H "x-preview-sign-in-secret: $PREVIEW_SIGN_IN_SECRET" \
+  -d '{"email":"you@example.com","next":"/"}' \
+  https://<the-preview-url>/api/auth/without-mail
+```
+
+To a JSON caller the route answers `404` for every refusal (an unknown email, a wrong secret, a body that is not `application/json`) and wherever signing in without mail is off, so it does not announce itself; the sign-in page's form gets a `303` back to `/sign-in?failed=<code>` instead, and a `404` where signing in without mail is off. A preview behind Deployment Protection also needs Vercel's Protection Bypass for Automation: send its secret in the `x-vercel-protection-bypass` header. It is refused in production by type and at runtime, and on any database that is production's endpoint or cannot be told apart from it (a remote database with `PRODUCTION_DATABASE_HOST` unset or not a host, or a `DATABASE_URL` whose query names its host). In development it needs no secret. A production build run on your machine (`next start`) with no `VERCEL_ENV` counts as production, so signing in without mail is off there and impersonation is production's `"see"` by default, even against a local database; run it with `VERCEL_ENV=development` for development's settings. Every use is recorded in `assume_event`.
+
+**Acting.** An admin on a preview, or in any environment the settings allow, can view the app as a user or impersonate a user from the picker in the header; the banner says so and `Back to me` ends it. See [`@wwchen/stack-auth`](../packages/auth/README.md#assume-roles-view-as-a-user-impersonate-sign-in-without-mail).
+
 ## 3. Vercel: environments and secrets
 
 Create the project with `vercel link` in the app's folder. It connects the GitHub repository only if Vercel's GitHub app can see it: a new private repository is often outside the repositories the app was granted, and `vercel link` then says "Failed to connect". Grant the app access to the repository (GitHub, Settings, Applications, Vercel, Repository access) and run `vercel git connect`. Until then `vercel deploy` (a preview) and `vercel deploy --prod` deploy from your machine.
@@ -69,7 +88,8 @@ Production variables are the names in `.env.example` (the blocks of the packages
 
 - its own `BETTER_AUTH_SECRET`, and with `@wwchen/stack-connections` its own `TOKEN_ENCRYPTION_KEY` (the key the app uses to encrypt third-party tokens at rest; never production's);
 - **no production third-party keys**: no production service credentials, no provider OAuth secrets. Vercel previews run with `NODE_ENV=production`, so the mailer needs Resend there too: give Preview its own Resend API key (it may send from the same verified domain), not production's;
-- Preview `DATABASE_URL` pointing at the `preview` branch only.
+- Preview `DATABASE_URL` pointing at the `preview` branch only;
+- with sign-in, `PREVIEW_SIGN_IN_SECRET` for Preview only, when the app lets people sign in without mail on a preview (`assume.signInWithoutMail.preview` is `"secret"`, the default): at least 32 characters, e.g. `openssl rand -base64 32`. Never set it for Production: it signs in as anyone, which production never allows, and `stack doctor` errors when it targets Production.
 
 **Deployment Protection**: keep it on for Preview deployments (Project settings, Deployment Protection), so previews are not publicly reachable.
 
@@ -86,6 +106,9 @@ Production variables are the names in `.env.example` (the blocks of the packages
 | warning | one variable serves both Production and Preview for `BETTER_AUTH_SECRET`, `CRON_SECRET`, `RESEND_API_KEY` or `GOOGLE_CLIENT_SECRET`, or, with `@wwchen/stack-connections`, `TOKEN_ENCRYPTION_KEY` |
 | warning | with `@wwchen/stack-connections`, no `TOKEN_ENCRYPTION_KEY` targets Production, so the first connect there fails (silent when Vercel's list of variables was truncated) |
 | warning | Production has no `DATABASE_URL_UNPOOLED`, so migrations run through the pooler |
+| error | with sign-in, `PREVIEW_SIGN_IN_SECRET` targets Production |
+| warning | with sign-in, `assume.signInWithoutMail.preview` is `"secret"` and no `PREVIEW_SIGN_IN_SECRET` targets Preview: signing in without mail is off on previews (silent when Vercel's list of variables was truncated) |
+| warning | with sign-in, `assume.signInWithoutMail.preview` is `true`: anyone who reaches a preview signs in as anyone, behind only Deployment Protection |
 
 Whether Preview's `DATABASE_URL` is production's database can only be told from its value, so the doctor leaves that to `stack vercel-build`, which refuses it at build time. Run it after any change to the project's settings or variables, and before an app's first deploy.
 

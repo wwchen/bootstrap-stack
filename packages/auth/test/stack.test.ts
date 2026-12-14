@@ -50,11 +50,16 @@ describe("the auth factory", () => {
     expect(loaded).toBe(false);
   });
 
-  it("owns the proxy, the auth route and the sign-in actions, shipped under files/", () => {
+  it("owns the proxy, the auth routes, the resolved assume settings, the sign-in actions and components, shipped under files/", () => {
     const paths = [
       "src/proxy.ts",
       "src/app/api/auth/[...all]/route.ts",
+      "src/app/api/auth/without-mail/route.ts",
+      "src/lib/assume.ts",
       "src/app/(auth)/actions.ts",
+      "src/app/(auth)/assume-banner.tsx",
+      "src/app/(auth)/assume-picker.tsx",
+      "src/app/(auth)/sign-in-without-mail.tsx",
     ];
     expect(composed.files.map((f) => f.path)).toEqual(paths);
     for (const { path, source } of composed.files) {
@@ -133,6 +138,62 @@ describe("the auth factory", () => {
     });
   });
 
+  describe("the assume settings", () => {
+    const loader = async () => ({}) as never;
+    const shipped = readFileSync(new URL("../files/src/lib/assume.ts", import.meta.url), "utf8");
+    /** `src/lib/assume.ts` as `stack sync` writes it for these settings' factory. */
+    const assumeText = (built: ReturnType<typeof auth>) => {
+      const file = built.files.find((f) => f.path === "src/lib/assume.ts");
+      if (file?.render === undefined) throw new Error("no rendered src/lib/assume.ts");
+      return file.render(readFileSync(file.source, "utf8"));
+    };
+
+    it("writes the resolved settings", () => {
+      expect(assumeText(auth({ auth: loader }))).toBe(shipped);
+      expect(shipped).toContain(
+        'export const assume: AssumeConfig = {\n  viewAsUser: { production: true, preview: true, development: true },\n  impersonate: { production: "see", preview: "act", development: "act" },\n  signInWithoutMail: { preview: "secret", development: true },\n};\n',
+      );
+      const text = assumeText(
+        auth({
+          auth: loader,
+          assume: { impersonate: { production: false }, signInWithoutMail: { preview: true } },
+        }),
+      );
+      expect(text).toContain(
+        'export const assume: AssumeConfig = {\n  viewAsUser: { production: true, preview: true, development: true },\n  impersonate: { production: false, preview: "act", development: "act" },\n  signInWithoutMail: { preview: true, development: true },\n};\n',
+      );
+      expect(text.split("export const assume")[0]).toBe(shipped.split("export const assume")[0]);
+      // As Biome lays it out, so the app's lint passes on what sync wrote.
+      const res = spawnSync(
+        join(repoRoot, "node_modules/.bin/biome"),
+        [
+          "format",
+          `--config-path=${join(repoRoot, "packages/stack/configs/biome.json")}`,
+          "--stdin-file-path=src/lib/assume.ts",
+        ],
+        { cwd: repoRoot, encoding: "utf8", input: text },
+      );
+      expect(res.status, res.stderr).toBe(0);
+      expect(res.stdout).toBe(text);
+    });
+
+    it("refuses signInWithoutMail.production in stack.config.ts", () => {
+      expect(() =>
+        auth({ auth: loader, assume: { signInWithoutMail: { production: true } } as never }),
+      ).toThrow(
+        "stack.config.ts: authSettings assume.signInWithoutMail.production is not a setting: signing in without mail is never available in production",
+      );
+    });
+
+    it("refuses an unsupported value, naming it", () => {
+      expect(() =>
+        auth({ auth: loader, assume: { impersonate: { preview: "edit" } } as never }),
+      ).toThrow(
+        'stack.config.ts: authSettings assume.impersonate.preview has an unsupported value: "edit"',
+      );
+    });
+  });
+
   // Its owned route and sign-in actions import `auth` from `@/lib/auth`, and `stack.config.ts`'s loader imports it for the user commands: the app writes it.
   describe("stack check's check of the app's auth object", () => {
     const dirs: string[] = [];
@@ -205,17 +266,31 @@ describe("the auth factory", () => {
       framework: "nextjs",
       envs: envs.map((v, i) => ({ id: `env_${i}`, type: "encrypted", ...v })),
     });
+    // The defaults need `PREVIEW_SIGN_IN_SECRET` on Preview; `assume-doctor.test.ts` covers those checks.
     const check = async (h: DoctorFacts) =>
       (await Promise.all(composed.doctorChecks.map((c) => c(h)))).flat();
+    const withSignInSecret = (h: DoctorFacts): DoctorFacts => ({
+      ...h,
+      envs: [
+        ...h.envs,
+        { id: "env_s", type: "encrypted", key: "PREVIEW_SIGN_IN_SECRET", target: ["preview"] },
+      ],
+    });
 
     it("is named, so `stack doctor` names it when it fails", () => {
-      expect(composed.doctorChecks.map((c) => c.name)).toEqual(["previewOwnSecrets"]);
+      expect(composed.doctorChecks.map((c) => c.name)).toEqual([
+        "previewOwnSecrets",
+        "previewSignInSecretNotInProduction",
+        "previewSignInSecretForPreview",
+      ]);
     });
 
     it.each(["BETTER_AUTH_SECRET", "GOOGLE_CLIENT_SECRET"])(
       "warns when one %s variable targets Production and Preview",
       async (key) => {
-        expect(await check(facts({ key, target: ["production", "preview"] }))).toEqual([
+        expect(
+          await check(withSignInSecret(facts({ key, target: ["production", "preview"] }))),
+        ).toEqual([
           {
             severity: "warning",
             message: `${key} is one variable for Production and Preview: give Preview its own value, so a preview can never use production's.`,
@@ -231,7 +306,7 @@ describe("the auth factory", () => {
         { key: "GOOGLE_CLIENT_ID", target: ["production", "preview"] },
         { key: "CRON_SECRET", target: ["production", "preview"] },
       );
-      expect(await check(h)).toEqual([]);
+      expect(await check(withSignInSecret(h))).toEqual([]);
     });
   });
 

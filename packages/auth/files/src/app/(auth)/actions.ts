@@ -1,7 +1,9 @@
 "use server";
 // Owned by @wwchen/stack-auth: `stack sync` writes this file.
 //
-// The sign-in page's server actions: thin wrappers around the stack's sign-in functions, which must run as server actions because that is where Next lets them set cookies (Google's signed state, sign-out's cleared session). Each answers with a redirect that carries a short code, never free text; the sign-in page turns the code into a message.
+// The sign-in page's server actions, and those of the banner and picker for acting: thin wrappers around the stack's sign-in functions, which must run as server actions because that is where Next lets them set cookies (Google's signed state, sign-out's cleared session). Each answers with a redirect that carries a short code, never free text; the sign-in page turns the code into a message.
+//
+// Starting and stopping acting end in `redirect()`, never in a render of the same request (`revalidatePath`, `refresh`): Next keeps the action's `next-action` header visible to that render, so an impersonation that may only see would make the `(app)` layout's `requireSession` throw `ReadOnlySessionError`. The redirect makes the next page a request of its own.
 import { safeNext } from "@wwchen/stack/http";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
@@ -36,4 +38,25 @@ export async function startGoogleSignIn(form: FormData): Promise<void> {
 export async function signOut(): Promise<void> {
   await auth.signOut();
   redirect("/sign-in");
+}
+
+/** Where starting to act lands: `/`, or `/?assume=<code>` for a refusal (`not_allowed`, `unknown_user`, `self`). */
+function actingPath(result: { ok: true } | { ok: false; code: string }): string {
+  return result.ok ? "/" : `/?assume=${result.code}`;
+}
+
+/** `<form action={impersonate}>` with `email`: an admin starts impersonating that user, in this environment's mode, and lands on `/`. */
+export async function impersonate(form: FormData): Promise<void> {
+  redirect(actingPath(await auth.assume.impersonate(field(form, "email"))));
+}
+
+/** `<form action={viewAsUser}>`: an admin starts viewing the app as a user, and lands on `/`. */
+export async function viewAsUser(): Promise<void> {
+  redirect(actingPath(await auth.assume.viewAsUser()));
+}
+
+/** `<form action={stopActing}>`: back to the signed-in user's own session, on `/`. */
+export async function stopActing(): Promise<void> {
+  await auth.assume.stop();
+  redirect("/");
 }

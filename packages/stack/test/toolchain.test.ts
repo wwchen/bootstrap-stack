@@ -217,7 +217,12 @@ describe("toolchain", () => {
       expect(by("db")).toEqual([".claude/rules/stack-database.md"]);
       expect(by("auth")).toEqual([
         "src/app/(auth)/actions.ts",
+        "src/app/(auth)/assume-banner.tsx",
+        "src/app/(auth)/assume-picker.tsx",
+        "src/app/(auth)/sign-in-without-mail.tsx",
         "src/app/api/auth/[...all]/route.ts",
+        "src/app/api/auth/without-mail/route.ts",
+        "src/lib/assume.ts",
         "src/proxy.ts",
       ]);
     });
@@ -306,13 +311,14 @@ describe("toolchain", () => {
     );
   });
 
-  // Standing rules from the spec: the package reads the environment only in src/env/ (and the CLI entry, which passes it in; the database's test helpers read theirs in one module of their own), and ships no server-action module.
+  // Standing rules from the spec: the package reads the environment only in src/env/ (and the CLI entry, which passes it in; the database's test helpers and sign-in's `createAuth` default read theirs in one module of their own each), and ships no server-action module.
   it("package source touches process.env only in src/env/ and the CLI entries", () => {
     for (const [file, code] of sourceFiles()) {
       if (
         file.startsWith("env/") ||
         file === "cli/index.ts" ||
         file === "@db/testing/env.ts" ||
+        file === "@auth/process-env.ts" ||
         file === "@upgrade/index.ts"
       )
         continue;

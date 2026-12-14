@@ -34,6 +34,10 @@
       "types": "./dist/branches.d.ts",
       "default": "./dist/branches.js"
     },
+    "./target": {
+      "types": "./dist/target.d.ts",
+      "default": "./dist/target.js"
+    },
     "./testing": {
       "types": "./dist/testing/index.d.ts",
       "default": "./dist/testing/index.js"

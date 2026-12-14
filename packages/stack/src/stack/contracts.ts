@@ -178,9 +178,9 @@ export function defineStack(config: { settings: PackageSettings[] }): StackConfi
   return config;
 }
 
-export type GateResult<P> = { ok: true; principal: P } | { ok: false; status: 401 | 404 };
-/** Decides who a request is; `apiHandler` answers 401 and 404 with its own envelopes. */
-export type Gate<P> = (headers: Headers) => Promise<GateResult<P>>;
+export type GateResult<P> = { ok: true; principal: P } | { ok: false; status: 401 | 403 | 404 };
+/** Decides who a request is, given its headers and method; `apiHandler` answers 401, 403 and 404 with its own envelopes. A gate that needs only the headers may declare only them. */
+export type Gate<P> = (headers: Headers, request: { method: string }) => Promise<GateResult<P>>;
 /** A health probe; its fields join the health response. */
 export type HealthCheck = { name: string; check(): Promise<Record<string, string>> };
 /** A fragment's variable names: a name checked against them (`"SOME_NAME" satisfies VariableOf<typeof someEnv>`) fails the typecheck when the fragment drops it. */

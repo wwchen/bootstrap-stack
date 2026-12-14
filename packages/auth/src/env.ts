@@ -12,6 +12,8 @@ export const authEnv = {
     // Sign in with Google. Both or neither (group `google`).
     GOOGLE_CLIENT_ID: z.string().optional(),
     GOOGLE_CLIENT_SECRET: z.string().optional(),
+    // Signs in without mail on Preview deployments, when `assume.signInWithoutMail.preview` is `"secret"`. Never set it for Production.
+    PREVIEW_SIGN_IN_SECRET: z.string().min(32).optional(),
   },
   productionRequired: ["BETTER_AUTH_SECRET"],
   groups: { google: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"] },

@@ -24,10 +24,15 @@ const fakeProvider: ConnectionProvider = {
 
 let database: TestDatabase<typeof schema>;
 let userId: string | null = null;
+/** Whether the fake session is an admin acting as its user. */
+let acting = false;
 
 vi.mock("@/lib/db", () => ({ db: database.db }));
 vi.mock("@/lib/auth", () => ({
-  auth: { getSession: async () => (userId ? { user: { id: userId } } : null) },
+  auth: {
+    getSession: async () =>
+      userId ? { user: { id: userId }, ...(acting ? { acting: { mode: "act" } } : {}) } : null,
+  },
 }));
 vi.mock("@/lib/connections", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/connections")>();
@@ -58,6 +63,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await database.db.delete(schema.appUser);
   userId = null;
+  acting = false;
 });
 
 const params = (provider: string) => ({ params: Promise.resolve({ provider }) });
@@ -108,6 +114,7 @@ describe("start, then the callback", () => {
         `http://localhost:3000/api/connections/fake/callback?${new URLSearchParams({ code: "account-1", state })}`,
         { headers: { cookie } },
       ),
+      params("fake"),
     );
 
     expect(landed.status).toBe(302);
@@ -119,5 +126,49 @@ describe("start, then the callback", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]?.token.startsWith("v1:")).toBe(true);
     expect(rows[0]?.token).not.toContain("token-for-account-1");
+  });
+});
+
+describe("while an admin acts as someone else", () => {
+  it("start connects nothing and lands on next with result=acting", async () => {
+    acting = true;
+    const { GET } = await import("@/app/api/connections/[provider]/start/route");
+
+    const response = await GET(
+      new Request("http://localhost:3000/api/connections/fake/start?next=/settings"),
+      params("fake"),
+    );
+
+    expect(response.status).toBe(303);
+    const location = new URL(response.headers.get("location") ?? "");
+    expect(`${location.pathname}${location.search}`).toBe(
+      "/settings?connection=fake&result=acting",
+    );
+    expect(response.headers.get("set-cookie")).toBeNull();
+  });
+
+  it("the callback stores nothing and lands on / with result=acting", async () => {
+    const start = await import("@/app/api/connections/[provider]/start/route");
+    const callback = await import("@/app/api/connections/[provider]/callback/route");
+    const started = await start.GET(
+      new Request("http://localhost:3000/api/connections/fake/start?next=/settings"),
+      params("fake"),
+    );
+    const state = new URL(started.headers.get("location") ?? "").searchParams.get("state") ?? "";
+    const cookie = (started.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+
+    acting = true;
+    const landed = await callback.GET(
+      new Request(
+        `http://localhost:3000/api/connections/fake/callback?${new URLSearchParams({ code: "account-2", state })}`,
+        { headers: { cookie } },
+      ),
+      params("fake"),
+    );
+
+    expect(landed.status).toBe(303);
+    const location = new URL(landed.headers.get("location") ?? "");
+    expect(`${location.pathname}${location.search}`).toBe("/?connection=fake&result=acting");
+    expect(await database.db.select().from(schema.connection)).toEqual([]);
   });
 });
