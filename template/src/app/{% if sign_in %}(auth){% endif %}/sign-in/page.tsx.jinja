@@ -2,6 +2,7 @@ import { safeNext } from "@wwchen/stack/http";
 import { Banner, Button, TextField } from "@wwchen/stack-fe";
 import { redirect } from "next/navigation";
 import { requestMagicLink{% if google_sign_in %}, startGoogleSignIn{% endif %} } from "@/app/(auth)/actions";
+import { SignInWithoutMail } from "@/app/(auth)/sign-in-without-mail";
 import { auth } from "@/lib/auth";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
@@ -20,6 +21,10 @@ function noticeFor(params: Record<string, string | string[] | undefined>): Notic
   const error = first(params.error);
   if (failed === "invalid_email") {
     return { status: "error", text: "Enter a valid email address." };
+  }
+  // Signing in without mail: an email nobody added, or a missing or wrong secret.
+  if (failed === "refused") {
+    return { status: "error", text: "That didn't sign you in. Check the email and the secret." };
   }
   if (failed !== undefined) {
     return { status: "error", text: "Sign-in is unavailable right now. Try again shortly." };
@@ -75,6 +80,7 @@ export default async function SignInPage({ searchParams }: { searchParams: Searc
         </Button>
       </form>
 {%- endif %}
+      <SignInWithoutMail next={next} />
     </main>
   );
 }

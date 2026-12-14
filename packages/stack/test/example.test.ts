@@ -42,4 +42,27 @@ describe("the example apps", () => {
       "@wwchen/stack-infra",
     ]);
   });
+
+  // Sign-in's `stack sync` writes the resolved `assume` settings, which the template's `src/lib/auth.ts` imports; the template's layout places sign-in's banner and picker.
+  it("basic has its resolved assume settings, and its layout places the banner above the header and the picker in it", () => {
+    expect(existsSync(`${examples}basic/src/lib/assume.ts`), "run `pnpm example`").toBe(true);
+    expect(readFileSync(`${examples}basic/src/lib/auth.ts`, "utf8")).toContain(
+      'import { assume } from "./assume.ts";',
+    );
+    const layout = readFileSync(`${examples}basic/src/app/(app)/layout.tsx`, "utf8");
+    const banner = layout.indexOf("<AssumeBanner />");
+    const header = layout.indexOf("<header");
+    const picker = layout.indexOf("<AssumePicker />");
+    expect(banner).toBeGreaterThan(-1);
+    expect(banner).toBeLessThan(header);
+    expect(picker).toBeGreaterThan(header);
+    expect(picker).toBeLessThan(layout.indexOf("</header>"));
+    expect(readFileSync(`${examples}basic/src/app/(auth)/sign-in/page.tsx`, "utf8")).toContain(
+      "<SignInWithoutMail next={next} />",
+    );
+  });
+
+  it("minimal, without sign-in, has none of sign-in's files", () => {
+    expect(existsSync(`${examples}minimal/src/lib/assume.ts`)).toBe(false);
+  });
 });

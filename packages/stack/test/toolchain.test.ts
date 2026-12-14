@@ -217,7 +217,12 @@ describe("toolchain", () => {
       expect(by("db")).toEqual([".claude/rules/stack-database.md"]);
       expect(by("auth")).toEqual([
         "src/app/(auth)/actions.ts",
+        "src/app/(auth)/assume-banner.tsx",
+        "src/app/(auth)/assume-picker.tsx",
+        "src/app/(auth)/sign-in-without-mail.tsx",
         "src/app/api/auth/[...all]/route.ts",
+        "src/app/api/auth/without-mail/route.ts",
+        "src/lib/assume.ts",
         "src/proxy.ts",
       ]);
     });

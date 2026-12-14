@@ -25,7 +25,8 @@ export type ConnectResult =
   | "wrong_user" // signed out, or signed in as someone else, since starting
   | "denied" // the person declined at the provider
   | "exchange" // the provider would not hand over a token
-  | "taken"; // that account is already connected to someone else here
+  | "taken" // that account is already connected to someone else here
+  | "acting"; // the app refused: an admin acting as someone else would connect their own account under that person
 
 export type Connection = {
   provider: string;

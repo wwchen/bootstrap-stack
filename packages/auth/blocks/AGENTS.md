@@ -9,6 +9,7 @@ Better Auth, self-hosted, through `@wwchen/stack-auth`: email magic link, option
 | Add a user | `stack user:create <email> [--admin]` (on your dev branch; production: the runbook's "First admin") |
 | Sign in on a preview | `stack user:create <your email> --admin --preview` (your own email only; `stack neon reset-preview` drops it) |
 | Change a user's role | `stack user:role <email> <admin\|user>` |
+| Sign in without mail (lower environments) | `POST /api/auth/without-mail` with `{ "email": "…", "next": "/" }`, on a preview with header `x-preview-sign-in-secret: $PREVIEW_SIGN_IN_SECRET`; or the sign-in page's form |
 
 1. Everyone signs in by email; sign-in never creates a user.
 2. Every user has an email: required, unique, lower-cased and trimmed.
@@ -16,3 +17,6 @@ Better Auth, self-hosted, through `@wwchen/stack-auth`: email magic link, option
 4. Sessions are HttpOnly, Secure (when https), SameSite=Lax.
 5. Magic links are anti-enumeration, with hashed tokens.
 6. Better Auth never stores third-party API tokens.
+7. Acting: admins view the app as a user and impersonate someone, per environment, as `assume` in `stack.config.ts`'s `authSettings` says (`stack sync` writes it to `src/lib/assume.ts`). `session.user` is who the app shows and judges; `session.acting` says who is really behind it and how (`view_as_user`, `see`, `act`). Start and stop only through sign-in's banner and picker.
+8. While `session.acting.mode` is `see`, nothing may write: `getSession`/`requireSession` in any server action throw `ReadOnlySessionError`, so a see-only server action that reads the session throws, reads included, and `gate()` answers 403 to anything but GET and HEAD. An app's route handler that writes on a GET, or skips `gate()`, is not covered: check `session.acting` there.
+9. Signing in without mail is never available in production, whatever the settings; `PREVIEW_SIGN_IN_SECRET` targets Preview only.
