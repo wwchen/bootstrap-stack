@@ -12,7 +12,7 @@ export async function GET(
   ctx: { params: Promise<{ provider: string }> },
 ): Promise<Response> {
   const url = new URL(request.url);
-  const session = await auth.getSession(request.headers);
+  const session = await auth.getSession(request);
   if (!session) {
     const signIn = new URL("/sign-in", env.APP_URL);
     signIn.searchParams.set("next", `${url.pathname}${url.search}`);

@@ -421,6 +421,40 @@ describe("seeing only", () => {
     expect((await asAction(() => auth.getSession(), { cookie, ...request }))?.user).toEqual(target);
   });
 
+  // A route handler given the `Request` is judged by its method too, so a body-less write is caught.
+  it.each(["DELETE", "POST", "PUT", "PATCH"])(
+    "throws ReadOnlySessionError for a body-less %s Request while seeing only",
+    async (method) => {
+      const auth = seeing();
+      const { target, cookie } = await adminAndTarget();
+      await asAction(() => auth.assume.impersonate(target.email), { cookie });
+
+      const request = new Request("http://localhost/api/things/1", { method, headers: { cookie } });
+      await expect(auth.getSession(request)).rejects.toBeInstanceOf(ReadOnlySessionError);
+    },
+  );
+
+  it.each(["GET", "HEAD"])("reads a see-only session in a %s Request", async (method) => {
+    const auth = seeing();
+    const { target, cookie } = await adminAndTarget();
+    await asAction(() => auth.assume.impersonate(target.email), { cookie });
+
+    const request = new Request("http://localhost/api/things", { method, headers: { cookie } });
+    expect((await auth.getSession(request))?.user).toEqual(target);
+  });
+
+  it("reads a body-less DELETE Request in act", async () => {
+    const act = authOf();
+    const { target, cookie } = await adminAndTarget();
+    await asAction(() => act.assume.impersonate(target.email), { cookie });
+
+    const request = new Request("http://localhost/api/things/1", {
+      method: "DELETE",
+      headers: { cookie },
+    });
+    expect((await act.getSession(request))?.user).toEqual(target);
+  });
+
   it("reads a session with a body in act, and an admin's own", async () => {
     const act = authOf();
     const { admin, target, cookie } = await adminAndTarget();
