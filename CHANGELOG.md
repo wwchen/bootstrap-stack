@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.0](https://github.com/wwchen/bootstrap-stack/compare/v0.14.1...v0.15.0) (2026-12-15)
+
+
+### Features
+
+* **auth:** getSession takes the Request; the upgrade keeps header comments against imports ([#71](https://github.com/wwchen/bootstrap-stack/issues/71)) ([f2ea50c](https://github.com/wwchen/bootstrap-stack/commit/f2ea50c383cf9f79fbf1ef9b3d6cecfc3db0687b))
+
 ## [0.14.1](https://github.com/wwchen/bootstrap-stack/compare/v0.14.0...v0.14.1) (2026-12-14)
 
 
