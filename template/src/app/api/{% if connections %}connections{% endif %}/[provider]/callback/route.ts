@@ -10,7 +10,7 @@ export async function GET(
   request: Request,
   ctx: { params: Promise<{ provider: string }> },
 ): Promise<Response> {
-  const session = await auth.getSession(request.headers);
+  const session = await auth.getSession(request);
   if (session?.acting) {
     const landing = new URL("/", env.APP_URL);
     landing.searchParams.set("connection", (await ctx.params).provider);

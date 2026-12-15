@@ -73,7 +73,9 @@ export async function format(
     ["exec", "biome", "check", "--write", "--linter-enabled=false", `--stdin-file-path=${path}`],
     { input: text },
   );
-  if (code === 0 && (stdout !== "" || text === "")) return { text: stdout };
+  if (code === 0 && (stdout !== "" || text === "")) {
+    return { text: keepHeaderAgainstImports(text, stdout) };
+  }
   const said = stderr
     // biome-ignore lint/suspicious/noControlCharactersInRegex: the escape that starts a terminal colour code.
     .replace(/\u001b\[[0-9;]*m/g, "")
@@ -82,4 +84,19 @@ export async function format(
     .filter(Boolean);
   if (said.length > 0) return { reason: said.slice(0, REASON_LINES) };
   return { reason: [code === 0 ? "it printed nothing" : `it exited with code ${code}`] };
+}
+
+/** The comments a file opens with, each on its own lines, through the newline after the last. */
+const HEADER = /^(?:(?:\/\/[^\n]*|\/\*[\s\S]*?\*\/)\n)+/;
+
+/**
+ * `formatted`, with a file's opening comments kept directly above its first import as they were in `text`. Biome's import organizer puts a blank line under them whenever it moves the import that was first, which a moved specifier can do (`@wwchen/stack-connections` sorts after `@wwchen/stack-auth`), and the app's lint accepts either.
+ */
+export function keepHeaderAgainstImports(text: string, formatted: string): string {
+  const header = HEADER.exec(text)?.[0];
+  if (header === undefined || !text.startsWith("import ", header.length)) return formatted;
+  if (!formatted.startsWith(header) || !formatted.startsWith("\nimport ", header.length)) {
+    return formatted;
+  }
+  return header + formatted.slice(header.length + 1);
 }

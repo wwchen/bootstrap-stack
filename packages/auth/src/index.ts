@@ -41,7 +41,7 @@ export type AssumeResult =
   | { ok: false; code: "not_allowed" | "unknown_user" | "self" };
 
 /**
- * What `getSession` and `requireSession` throw in a request that may write while the session impersonates in `see`: a server action (Next's `next-action` header, or a form post, which Next runs as an action with no header when it is posted before the page's JavaScript loads) or any request with a body (a non-empty `content-type`, a `content-length` other than 0, or a `transfer-encoding`), such as a route handler's JSON post. The write stops before it is made in the other person's name. Headers carry no method, so a body-less `DELETE` to a route handler is not caught. Its `name` is `"ReadOnlySessionError"`, which `apiHandler` answers 403 `read_only`. Sign-in's own actions (`assume.*`, `signOut`) read the real session and never throw it.
+ * What `getSession` and `requireSession` throw in a request that may write while the session impersonates in `see`: a server action (Next's `next-action` header, or a form post, which Next runs as an action with no header when it is posted before the page's JavaScript loads) or any request with a body (a non-empty `content-type`, a `content-length` other than 0, or a `transfer-encoding`), such as a route handler's JSON post, or, when `getSession` is given the `Request`, any method but GET and HEAD. The write stops before it is made in the other person's name. Given only headers, which carry no method, a body-less `DELETE` to a route handler is not caught. Its `name` is `"ReadOnlySessionError"`, which `apiHandler` answers 403 `read_only`. Sign-in's own actions (`assume.*`, `signOut`) read the real session and never throw it.
  */
 export class ReadOnlySessionError extends Error {
   constructor() {
@@ -52,9 +52,9 @@ export class ReadOnlySessionError extends Error {
 
 export type StackAuth = {
   /**
-   * The effective session, or null: while acting, `user` is the impersonated user, or the admin with role `user`, and `acting` says who is behind it. Reads `headers` when given (route handlers), else the request's. Throws `ReadOnlySessionError` in a server action, or a request with a body, while impersonating in `see`.
+   * The effective session, or null: while acting, `user` is the impersonated user, or the admin with role `user`, and `acting` says who is behind it. Reads the `Request` or the headers when given (route handlers: pass the `Request`), else the request's. Throws `ReadOnlySessionError` while impersonating in `see` in a server action, a request with a body, or a given `Request` whose method is not GET or HEAD.
    */
-  getSession(headers?: Headers): Promise<Session | null>;
+  getSession(from?: Request | Headers): Promise<Session | null>;
   /**
    * The session, or a redirect to `/sign-in?next=<nextPath>`. A server layout cannot see the request path in Next 16, so the caller supplies it; the proxy redirects with the real one. Throws `ReadOnlySessionError` as `getSession` does.
    */
@@ -149,8 +149,11 @@ const notFoundResponse = () =>
 
 const NOT_ALLOWED = { ok: false, code: "not_allowed" } as const;
 
+/** The methods a see-only session may use when `getSession` is given the `Request`. */
+const READS: ReadonlySet<string> = new Set(["GET", "HEAD"]);
+
 /**
- * Whether the request may write: it carries Next's `next-action` header (a server action) or a body (a non-empty `content-type`, a `content-length` other than 0, or a `transfer-encoding`). A form post is a server action with no `next-action` header when it is posted before the page's JavaScript loads; a JSON post is a route handler's write. A page render, an RSC fetch and a GET carry none of these. Headers carry no method, so a body-less `DELETE` is not caught here.
+ * Whether the request may write: it carries Next's `next-action` header (a server action) or a body (a non-empty `content-type`, a `content-length` other than 0, or a `transfer-encoding`). A form post is a server action with no `next-action` header when it is posted before the page's JavaScript loads; a JSON post is a route handler's write. A page render, an RSC fetch and a GET carry none of these. Headers carry no method: a body-less `DELETE` is caught only by `READS`, when `getSession` is given the `Request`.
  */
 function mayWrite(headers: Headers): boolean {
   if (headers.has("next-action") || headers.has("transfer-encoding")) return true;
@@ -197,10 +200,11 @@ export function createAuth(opts: CreateAuthOptions): StackAuth {
     return raw ? { raw, session: await effectiveOf(raw) } : null;
   }
 
-  async function getSession(headers?: Headers): Promise<Session | null> {
-    const given = headers ?? (await requestHeaders());
+  async function getSession(from?: Request | Headers): Promise<Session | null> {
+    const given = from instanceof Request ? from.headers : (from ?? (await requestHeaders()));
     const session = (await resolve(given))?.session ?? null;
-    if (session?.acting?.mode === "see" && mayWrite(given)) {
+    const writes = mayWrite(given) || (from instanceof Request && !READS.has(from.method));
+    if (session?.acting?.mode === "see" && writes) {
       throw new ReadOnlySessionError();
     }
     return session;

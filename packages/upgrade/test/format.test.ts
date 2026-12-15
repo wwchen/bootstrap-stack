@@ -1,5 +1,6 @@
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { keepHeaderAgainstImports } from "../src/app.ts";
 import { exec, sayTodos } from "../src/index.ts";
 import { relocate } from "../src/relocate.ts";
 import { lineOf, parse } from "../src/syntax.ts";
@@ -119,5 +120,37 @@ describe("running a program with input", () => {
     });
     expect(result.code).toBe(1);
     expect(result.stderr).toMatch(/did not read its input: .*(EPIPE|ECONNRESET)/);
+  });
+});
+
+describe("a file's opening comments, once Biome has sorted its imports", () => {
+  const sorted =
+    'import { a } from "@wwchen/stack-auth";\nimport { b } from "@wwchen/stack-connections";\n';
+  const moved =
+    'import { b } from "@wwchen/stack-connections";\nimport { a } from "@wwchen/stack-auth";\n';
+
+  it("stay directly above the first import when Biome puts a blank line under them", () => {
+    for (const header of [
+      "// The app's schema.\n",
+      "// One.\n// Two.\n",
+      "/**\n * A block.\n */\n",
+    ]) {
+      expect(keepHeaderAgainstImports(header + moved, `${header}\n${sorted}`)).toBe(
+        header + sorted,
+      );
+    }
+  });
+
+  it("keep a blank line that was there before", () => {
+    const header = "// The app's schema.\n\n";
+    expect(keepHeaderAgainstImports(header + moved, header + sorted)).toBe(header + sorted);
+  });
+
+  it("leave a file that opens with no comment, or with no import under it, as Biome wrote it", () => {
+    expect(keepHeaderAgainstImports(moved, sorted)).toBe(sorted);
+    const code = "// A note.\nexport const x = 1;\n";
+    expect(keepHeaderAgainstImports(code, `// A note.\n\nexport const x = 1;\n`)).toBe(
+      "// A note.\n\nexport const x = 1;\n",
+    );
   });
 });

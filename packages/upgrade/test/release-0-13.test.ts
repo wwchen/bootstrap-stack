@@ -132,6 +132,31 @@ describe("0.13's step", () => {
     }
   });
 
+  it("says to reword the app's own comment on the call when it names connectionsEnv", async () => {
+    const env = (comment: string) =>
+      [
+        'import { connectionsEnv } from "@wwchen/stack/connections/env";',
+        'import { defineEnv } from "@wwchen/stack/env";',
+        'import { fragments } from "../stack/env.ts";',
+        "",
+        comment,
+        "export const env = defineEnv({ fragments: [...fragments, connectionsEnv] });",
+        "",
+      ].join("\n");
+    const named =
+      "/**\n * Each package's variables, the token key (`connectionsEnv`) and this app's.\n */";
+    const root = bare({ "package.json": on0_12(), [ENV]: env(named) });
+    const { code, out } = await upgrade(root);
+    expect(code).toBe(0);
+    expect(read(root, ENV)).toContain(named);
+    expect(out.split("\n").filter((line) => line.includes(`${ENV}:`))).toEqual([
+      `stack-upgrade: ${ENV}:4: reword this comment: it names \`connectionsEnv\`, which the generated \`fragments\` carries once the app lists @wwchen/stack-connections, so the env lists it nowhere else`,
+    ]);
+
+    const other = bare({ "package.json": on0_12(), [ENV]: env("// The app's env.") });
+    expect((await upgrade(other)).out).not.toContain("reword this comment");
+  });
+
   it("says what to do with a list it cannot read", async () => {
     const env = [
       'import { connectionsEnv } from "@wwchen/stack/connections/env";',

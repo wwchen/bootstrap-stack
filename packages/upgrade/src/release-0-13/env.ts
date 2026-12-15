@@ -1,6 +1,7 @@
 // The app's env stops listing `connectionsEnv` after the generated `fragments`, which carries it once the app lists `@wwchen/stack-connections`: `defineEnv({ fragments: [...fragments, connectionsEnv] })` becomes `defineEnv({ fragments })`, and a fragment of the app's own stays after `fragments`. Listed twice, `defineEnv` throws "TOKEN_ENCRYPTION_KEY is defined twice" when the app starts.
 import type * as TS from "typescript";
 import { CONNECTIONS, CONNECTIONS_PKG, ENV } from "../modules.ts";
+import { type TemplateComment, templateCommentEdits } from "../release-0-10/comments.ts";
 import { generatedFrom, isGenerated, unusedImportEdits } from "../release-0-11/env.ts";
 import {
   bindingsOf,
@@ -19,6 +20,14 @@ const GENERATED = "fragments";
 const NAME = "connectionsEnv";
 /** The modules an app imports connections' fragment from: 0.12's path, or the package's. */
 const FROM = [`${CONNECTIONS}/env`, `${CONNECTIONS_PKG}/env`];
+
+/** The app's own comment on a `defineEnv` call it rewrites, when it names `connectionsEnv`: no template wrote one, so it is a line to do by hand. */
+const COMMENT: TemplateComment = {
+  earlier: [],
+  template: "",
+  stale: /\bconnectionsEnv\b/,
+  why: "it names `connectionsEnv`, which the generated `fragments` carries once the app lists @wwchen/stack-connections, so the env lists it nowhere else",
+};
 
 /** The rewrite of each `defineEnv` call whose `fragments` spreads the generated `fragments` and lists `connectionsEnv` again. `lists`: whether the app's package.json lists a package, once the upgrade has added what it needs. */
 export function connectionsEnvEdit(lists: (pkg: string) => boolean) {
@@ -74,6 +83,7 @@ export function connectionsEnvEdit(lists: (pkg: string) => boolean) {
     const edits: Edit[] = [];
     const todos: Todo[] = [];
     const removed: TS.Node[] = [];
+    const rewritten: TS.CallExpression[] = [];
     for (const call of found) {
       const options = call.arguments[0];
       if (!options || !ts.isObjectLiteralExpression(options)) continue;
@@ -89,6 +99,7 @@ export function connectionsEnvEdit(lists: (pkg: string) => boolean) {
           const dropped = elements.filter(isConnectionsEnv);
           if (dropped.length === 0) continue;
           removed.push(...dropped);
+          rewritten.push(call);
           const kept = elements.filter((el) => !isConnectionsEnv(el));
           if (kept.length === 1) {
             const local = generated as string;
@@ -120,6 +131,10 @@ export function connectionsEnvEdit(lists: (pkg: string) => boolean) {
       });
     }
     if (edits.length === 0) return { edits, todos };
-    return { edits: [...edits, ...unusedImportEdits(ts, sf, removed)], todos };
+    const comments = templateCommentEdits(ts, sf, path, rewritten, COMMENT);
+    return {
+      edits: [...edits, ...unusedImportEdits(ts, sf, removed)],
+      todos: [...todos, ...comments.todos],
+    };
   };
 }
