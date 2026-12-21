@@ -28,13 +28,14 @@ Two costs fall on every kind. Going live with a database is about fifteen steps 
 
 Each project gets its own design, written when its turn comes.
 
-1. **Sign-up, as a setting.** An app says in `stack.config.ts` whether anyone may create an account. The default is invite-only, as it is for every app today. Design: `2026-12-21-sign-up-design.md`.
+1. **Sign-up, as an option.** An app says where it configures sign-in, `src/lib/auth.ts`, whether anyone may create an account. The default is invite-only, as it is for every app today. Design: `2026-12-21-sign-up-design.md`.
 2. **Settings that reach the running app.** The origins the Content-Security-Policy allows, the sign-in page's path and the pages anyone may see are settings in `stack.config.ts`, and one mechanism carries a setting to the code that serves requests.
 3. **Going live in one sitting.** The `stack` command walks through the Vercel project, the database, the mail domain, the secrets and the first admin, does each step it can, and names each one it cannot.
 4. **Upgrades with no hand work.** The files a release changes hold none of the app's own code: a page the stack owns has named places the app fills from its own files, the app's routes join the stack's request handling without editing it, and the upgrade pull request opens without a token the owner creates.
 5. **Schedules more often than daily.** A job's schedule is a setting, whatever its interval, with nothing to set up outside the app.
+6. **A second sign-in provider: an identity-aware proxy.** Cloudflare Access signs people in before a request reaches the app; the app verifies the signed header Access adds and finds the person's role in its own user table. It suits a private app with a few people: no sign-in mail, no sessions to keep, and who may come in is a policy at Cloudflare. It asks the most of `createAuth`'s provider interface, which is shaped by the one provider there is.
 
-The order puts what stops a kind outright first (1, 2), then what every new app pays once (3), then what every app pays each release (4). Project 5 is last because a daily schedule already works.
+The order puts what stops a kind outright first (1, 2), then what every new app pays once (3), then what every app pays each release (4). Project 5 is after them because a daily schedule already works, and project 6 is last because no kind waits on it.
 
 ## Measuring
 
