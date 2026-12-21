@@ -16,7 +16,8 @@ Opening sign-up also changes who can make the app send mail. Invite-only, a stra
 - One form serves both: a person types their email and gets a link; opening it signs them in, and creates their account when they have none. With Google on, "Continue with Google" does the same.
 - An account exists only for an address someone proved they hold: they opened a link mailed to it, or Google reports it verified.
 - A new account is a `user`. An admin is made by `stack user:create --admin` or `stack user:role`, as in every app.
-- Mail sent on a stranger's request is counted and capped, per address and across new addresses. Strangers' requests never hold back a member's sign-in link.
+- Mail sent on a stranger's request is counted and capped: a few links per address within a link's lifetime, and a number of links a day past which an address with no account gets none.
+- Nothing a stranger does leaves a member without a link that works.
 - Every address gets the same answer, whatever its state and whichever cap held a mail back.
 - An invite-only app is untouched: the same behaviour, no new table, no migration, and no edit on upgrade.
 - The owner can remove an account from the command line.
@@ -29,14 +30,16 @@ Opening sign-up also changes who can make the app send mail. Invite-only, a stra
 - CAPTCHAs, bot scoring, or limits per client address.
 - Sign-up with a password. A password belongs to an existing user.
 - A public landing page. An app's public pages are its own, opened with `publicPaths`; the sign-in page is the front door of an app that has none.
-- Limiting requests themselves. A request that sends no mail still costs a function call and a short-lived `verification` row, in either mode.
+- Limiting requests themselves. A request that sends no mail still costs a function call and a `verification` row, in either mode.
+- Clearing `verification` rows sooner. A pending link's row holds the address it was asked for, and Better Auth deletes expired rows when a later link is opened, in either mode.
 - A second sign-in provider (Approaches, 4).
 
 ## Anti-goals
 
 - **A user row for an address nobody proved.** No path creates one: not a request for a link, not Google with an unverified address, not signing in without mail.
 - An answer, page or mail that tells a caller whether an address has an account, or which cap held a mail back.
-- The addresses of people who never joined, kept in the database. A counter's key is a keyed hash of the address.
+- A count a caller can watch that moves differently for an address with an account.
+- An address in the table that counts. A count's key is a keyed hash of the address.
 - A mail sent uncounted. When the count cannot be written, the mail is not sent.
 - A cap keyed on a client address. Forwarded headers are not trusted for this, and no option asks how many proxies to trust.
 - The page and the provider disagreeing about whether sign-up is open. The page asks the auth object.
@@ -72,11 +75,11 @@ export const auth = createAuth({
 ```ts
 export type SignUp =
   | { open: false }
-  | { open: true; linksPerAddressPerHour?: number; newAddressesPerDay?: number };
+  | { open: true; linksPerAddress?: number; linksPerDay?: number };
 ```
 
-- `linksPerAddressPerHour`, default 3: how many links one address is mailed in an hour, whether or not it has an account.
-- `newAddressesPerDay`, default 50: how many links a day go to addresses with no account. An app sets it below its mail plan's daily quota, so members' links always have room.
+- `linksPerAddress`, default 3: how many links one address is mailed within a link's lifetime (`magicLinkTtlSeconds`, 15 minutes by default), whether or not it has an account.
+- `linksPerDay`, default 50: how many sign-in links the app mails in a UTC day before it stops mailing addresses with no account. It counts every link, members' included, so an app sets it below its mail plan's daily quota and raises it with the plan.
 - Both are positive integers. Anything else throws when the provider is built, and the error names the option.
 - With `open: true`, the options' type requires `tables.signUpLimit`: an app cannot open sign-up without the table that counts its mail.
 
@@ -89,17 +92,19 @@ It is an option in `src/lib/auth.ts`, beside `google`, `emailAndPassword` and `m
 | The address | Invite-only | Open |
 |---|---|---|
 | Has an account | mailed a link | mailed a link, within the address's cap |
-| Has none | sent nothing | mailed a link, within both caps |
+| Has none | sent nothing | mailed a link, within the address's cap and the day's |
 | What the page answers | the same for both | the same for both |
 
 The count lives in the provider's mail step (`sendMagicLink`), the one place every request for a link passes: the sign-in page's action calls it in-process, and Better Auth serves `POST /api/auth/sign-in/magic-link` over HTTP. With sign-up open, the step does this in order:
 
-1. Looks the address up. Inside signing in without mail, an address with no account gets nothing, as in an invite-only app, and the steps below do not run.
-2. For an address with no account, adds one to the day's count of new addresses. Over `newAddressesPerDay`, it stops: nothing is sent.
-3. Adds one to the address's count for the hour. Over `linksPerAddressPerHour`, it stops.
+1. Looks the address up. Inside signing in without mail, a member's link is handed back as in every app, an address with no account gets nothing, and nothing is counted.
+2. Adds one to the address's count for the current window. A count over `linksPerAddress` stops here: nothing is sent.
+3. Adds one to the day's count, whoever the address belongs to. For an address with no account, a count over `linksPerDay` stops here.
 4. Mails the link.
 
-A count that cannot be written is an error: no mail goes out, and the request answers `unavailable`, as any failure of the mail step does. The mail is the same for every address, and gains one line: that a person who did not ask for it can ignore it.
+A count that cannot be written is an error: no mail goes out, and the request answers `unavailable`, as any failure of the mail step does. A count stays once it is written, whatever follows: a later count that fails, or a send the mail provider refuses. The counts bound what the app asks of its mail provider, whatever the provider answers, and a retry is another of the address's links.
+
+The mail is the same for every address, and with sign-up open it gains one line: that a person who did not ask for it can ignore it.
 
 With sign-up closed the step is what it is in every app: no account, no mail, and no count is read or written.
 
@@ -119,11 +124,21 @@ Google sends no mail, so nothing is counted.
 
 ### The caps
 
-Each count is one row for one window: an address's count for a clock hour, the new addresses' count for a UTC day. A window is fixed, so around the turn of an hour an address can be mailed up to twice its cap within minutes. Adding to a count is one statement that inserts the row or increments it and returns the new value, so two requests at once cannot both slip under a cap.
+Each count is one row for one window. Windows are fixed: an address's window is as long as a link lives and starts at a multiple of that length, and the day's is a UTC day. Adding to a count is one statement that inserts the row or increments it and returns the new value, so two requests at once cannot both slip under a cap.
 
-The key of an address's row is `address:` and the HMAC-SHA-256, in hex, of the normalised address under the provider's `secret`. The new addresses' row has the key `new`. The first request of a day deletes the rows of windows more than two days old.
+**`linksPerAddress`, within a link's lifetime.** A link mailed in a window outlives the window. So when the cap holds a request back, every link the window counted is unexpired, and the ones a stranger asked for sit unopened in the member's inbox: a stranger who asks for a member's links first cannot leave the member without one. What the cap does hold back is a person's own next request after they have opened `linksPerAddress` links in one window: the page's "ask for a new one" then sends nothing until the window turns. Around the turn of a window an address can be mailed twice the cap within moments, and at the defaults it is mailed at most 288 links a day.
 
-What the caps leave open, by choice: someone can use up the day's new-address mail with made-up addresses, and no new person can then join by email until the next day. Members still get their links, the cap being on new addresses only, and Google still creates accounts. An app that needs more puts its platform's firewall in front.
+**`linksPerDay`, for addresses with no account.** The day's count rises by one for every request that reaches it, with an account or without. Past the cap, an address with no account is mailed nothing and a member is mailed as before. Because the count rises the same for every address, watching it tells a caller nothing about one: not through the pause notice below, and not through whether an address of their own still gets mail.
+
+The request that brings the day's count to the cap writes one warning to the server's log, so the owner can see a pause.
+
+What the caps leave open, by choice:
+
+- Someone can use up the day's count, with made-up addresses or with the addresses of people who have accounts, and no new person can then join by email until the next UTC day. Members still get their links, and Google still creates accounts.
+- The day's cap never holds back a member's link, so members' links can take the app's mail past `linksPerDay`. One address is mailed at most `linksPerAddress` links a window, which over a day is more than a small mail plan's daily quota, from one account. The owner removes an account that does it.
+- While sign-up is paused, a request for an address with no account answers sooner than a member's, which waits on the mail provider. Every request to an invite-only app differs the same way.
+- While the mail provider is failing, an address uses up its window's links on sends that never arrive, and waits for the next window after the provider is back.
+- An app that needs more puts its platform's firewall in front of the sign-in page and `/api/auth`.
 
 ### When new accounts are paused
 
@@ -131,16 +146,16 @@ The auth object says whether sign-up is open and whether it is paused:
 
 ```ts
 auth.signUp.open; // boolean
-await auth.signUp.paused(); // true once today's count of new addresses has reached the cap
+await auth.signUp.paused(); // true once today's count has reached linksPerDay
 ```
 
 `AuthProvider` gains an optional `signUp: { paused(): Promise<boolean> }`, present when the provider's sign-up is open; `createAuth` turns it into `auth.signUp`, with `open: false` and `paused()` false for a provider without it.
 
-The sign-in page shows a notice above the form while sign-up is paused, to everyone, before they type anything: it depends on no address, so it tells a caller nothing about one.
+The sign-in page shows a notice above the form while sign-up is paused, to everyone, before they type anything.
 
 ### The sign-in page
 
-The page is the template's, and reads `auth.signUp`: no template condition decides its wording, so an app that opens sign-up later gets the open page without rendering the template again. With sign-up closed, every sentence is what it is in every app.
+The page is the template's, written once for a new app, and it reads `auth.signUp`: no template condition decides its wording, so an app created with this page opens sign-up later without touching it. With sign-up closed, every sentence is what it is in every app.
 
 With sign-up open:
 
@@ -174,11 +189,13 @@ Signing in without mail reaches existing users only, in both modes. Passwords ne
 
 | Column | Type | |
 |---|---|---|
-| `key` | text | `address:<hmac>` or `new` |
-| `window_start` | timestamp with time zone | the start of the hour or the UTC day |
+| `key` | text | `address:<hmac>` or `day` |
+| `window_start` | timestamp with time zone | the start of the address's window, or of the UTC day |
 | `count` | integer | requests in the window |
 
-The primary key is `(key, window_start)`, and the table's name is `sign_up_limit`. The type of the tables the provider takes (`AuthTables`) holds it as optional. An app's schema names the tables it takes from `authTables()`, and drizzle-kit generates only what the schema exports, so an invite-only app, which does not name it, has no such table.
+The primary key is `(key, window_start)`, and the table's name is `sign_up_limit`. `<hmac>` is the HMAC-SHA-256, in hex, of the normalised address under the provider's `secret`. The first request of a day deletes the rows of windows that began more than two days before.
+
+The type of the tables the provider takes (`AuthTables`) holds `signUpLimit` as optional. An app's schema names the tables it takes from `authTables()`, and drizzle-kit generates only what the schema exports, so an invite-only app, which does not name it, has no such table.
 
 ## The template
 
@@ -197,15 +214,14 @@ To open sign-up later:
 1. `src/db/schema.ts`: add `signUpLimit` to the tables taken from `authTables()`.
 2. `src/lib/auth.ts`: pass `signUpLimit` in `tables`, and `signUp: { open: true }`.
 3. `pnpm db:generate add_sign_up_limit`, and commit the migration. It adds one table, and the build applies it before the new code serves.
-
-An app that replaced the template's sign-in page reads `auth.signUp` in its own.
+4. An app created before this release only: its sign-in page is its own file, which no upgrade rewrites, and it says "ask an admin to add you". `docs/upgrading.md` gives the page's four changes by hand, as it does for every change to that page: the sentence under the heading, the pause notice, the answer after a request, and the sentence for a Google address that is not verified.
 
 ## Documentation
 
 - The sign-in rules `stack sync` writes into `AGENTS.md` and `CLAUDE.md`: rule 1 says sign-in creates a user only where `src/lib/auth.ts` opens sign-up, and only for a proven address; the command table gains `stack user:remove`.
 - `README.md`, `packages/auth/README.md` and the provider's module comment say "invite-only unless the app opens sign-up" where they say invite-only.
-- `docs/runbook.md`: a section on open sign-up (the option, the two caps against the mail plan's quota, what a pause looks like, removing an account), and the first admin of an app with sign-up open, who can also sign up and be given the role with `stack user:role`.
-- `docs/upgrading.md`: the release's section says there is nothing to do, and gives the three steps above.
+- `docs/runbook.md`: a section on open sign-up (the option, `linksPerDay` against the mail plan's quota, what a pause looks like and its line in the log, removing an account, and that a test suite signing one address in by mailed link more often than `linksPerAddress` in a window signs in without mail or raises the option), and the first admin of an app with sign-up open, who can also sign up and be given the role with `stack user:role`.
+- `docs/upgrading.md`: the release's section says there is nothing to do, and gives the four steps above.
 
 ## Constraints
 
@@ -220,11 +236,13 @@ An app that replaced the template's sign-in page reads `auth.signUp` in its own.
 Each of these is shown by a test against PGlite, in the provider's own suite unless it names another:
 
 - Closed: the provider's existing tests pass unchanged, and no statement touches `sign_up_limit`.
-- Open: a request for an address with no account mails one link and creates no user; opening it creates a `user` with the email verified and a name, and signs them in; a second request signs the same user in.
-- Open: the fourth request for one address in an hour mails nothing and answers as the first did; the request after `newAddressesPerDay` new addresses mails nothing, a member is still mailed, and `paused()` is true.
-- Open: the table holds no address in the clear; a count that fails to write sends no mail.
+- Open: a request for an address with no account mails one link and creates no user; opening it creates a `user` with the email verified and a name, and signs them in; a later request signs the same user in.
+- Open: the request after `linksPerAddress` for one address in a window mails nothing and answers as the first did, a link mailed earlier in the window still signs the person in, and a request in the next window is mailed.
+- Open: with the day's count at `linksPerDay`, an address with no account is mailed nothing, a member is still mailed, `paused()` is true, and the request that reached the cap logged one warning.
+- Open: the day's count rises by one for a member's request as for a stranger's.
+- Open: the table holds no address in the clear; a count that fails to write sends no mail; a send that fails keeps its counts.
 - Open: a request through `POST /api/auth/sign-in/magic-link` is counted as the page's action is.
-- Open: Google creates a user for a verified address, refuses an unverified one, and links as it does closed. Signing in without mail creates nobody.
+- Open: Google creates a user for a verified address, refuses an unverified one, and links as it does closed. Signing in without mail creates nobody and counts nothing.
 - The types: `signUp: { open: true }` without `tables.signUpLimit` does not compile.
 - `stack user:remove`: removes, refuses the last admin, and fails for an unknown email.
 - The template: a render with `sign_up` yes holds the three edits and its own test; `examples/basic` passes the gate.
@@ -232,6 +250,6 @@ Each of these is shown by a test against PGlite, in the provider's own suite unl
 ## Left to the builder
 
 - Where the counting lives in the package, and the statement that adds to a count.
-- The codes and wording of errors and command output, beyond the page's sentences above.
+- The codes and wording of errors, log lines and command output, beyond the page's sentences above.
 - How the pause notice looks, with the components `@wwchen/stack-fe` has.
 - Where each documentation change sits in its file.
