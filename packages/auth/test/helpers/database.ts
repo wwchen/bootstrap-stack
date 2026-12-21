@@ -91,6 +91,8 @@ export async function startTestDatabase(opts: { migrationsFolder: string }): Pro
       await pool.end();
     } finally {
       await server.stop();
+      // pglite-socket handles a closed connection one tick later, and that cleanup reads the PGlite it was given: a PGlite already closed throws there, where nothing catches it. A tick queued once the server has stopped runs after any such cleanup.
+      await new Promise((resolve) => setImmediate(resolve));
       await pglite.close();
     }
   };
