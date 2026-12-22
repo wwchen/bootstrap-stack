@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 {%- if sign_in %}
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { {% if not sign_up %}existsSync, {% endif %}mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 {%- endif %}
 import { join } from "node:path";
@@ -116,6 +116,9 @@ describe("the sign-in action", () => {
 
   afterEach(async () => {
     await database.db.delete(schema.appUser);
+{%- if sign_up %}
+    await database.db.delete(schema.signUpLimit);
+{%- endif %}
   });
 
   /** The app's actions and auth over the throwaway database, with a fresh mail sink. */
@@ -139,6 +142,18 @@ describe("the sign-in action", () => {
     const { result } = await inServerAction({}, () => thrownBy(action));
     return result;
   }
+{%- if sign_up %}
+
+  it("mails an address with no account one link, and creates no user until it is opened", async () => {
+    const { sink, actions } = await load();
+
+    expect(await submit(() => actions.requestMagicLink(form("nobody@example.com")))).toBe(
+      "redirect:/sign-in?sent=1&next=%2F",
+    );
+    expect(readFileSync(sink, "utf8").trim().split("\n")).toHaveLength(1);
+    expect(await database.db.select().from(schema.appUser)).toEqual([]);
+  });
+{%- else %}
 
   it("answers an unknown address with ok, sends nothing and creates no user", async () => {
     const { sink, actions } = await load();
@@ -149,6 +164,7 @@ describe("the sign-in action", () => {
     expect(existsSync(sink)).toBe(false);
     expect(await database.db.select().from(schema.appUser)).toEqual([]);
   });
+{%- endif %}
 
   it("answers an added address the same way, and mails it one link", async () => {
     const { sink, actions, auth } = await load();

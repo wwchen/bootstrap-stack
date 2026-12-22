@@ -100,6 +100,46 @@ function codeButAssume(text: string): string {
   return kept.join("\n");
 }
 
+/**
+ * The example's text as the template renders it with sign-up closed, the answer an existing app's update gets: the example opens sign-up, which the fixture's app does not. Takes out the table that counts sign-in links, the `signUp` option, and the sign-in page's reading of `auth.signUp` with the sentences only an open page shows; the template's test imports `existsSync` for the test a closed app has.
+ */
+function signUpClosed(text: string): string {
+  const lines = text
+    .replace(/, signUpLimit\b|\bsignUpLimit, /g, "")
+    .replace(
+      /^function noticeFor\(\n\s+(params: .*),\n\s+open: boolean,\n\): /m,
+      "function noticeFor($1): ",
+    )
+    .replace("noticeFor(params, open)", "noticeFor(params)")
+    .replace(
+      'import { mkdtempSync, readFileSync, rmSync } from "node:fs";',
+      'import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";',
+    )
+    .split("\n");
+  const kept: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] as string;
+    const trimmed = line.trim();
+    const indent = line.slice(0, line.length - line.trimStart().length);
+    if (
+      /^(signUp: \{ open: true \},|const \{ open \} = auth\.signUp;|const paused = |\{open \? )/.test(
+        trimmed,
+      )
+    )
+      continue;
+    if (/^if \(.*\bopen\b.*\) \{$/.test(trimmed)) {
+      while (i < lines.length && lines[i] !== `${indent}}`) i++;
+      continue;
+    }
+    if (trimmed === "{paused ? (") {
+      while (i < lines.length && lines[i] !== `${indent}) : null}`) i++;
+      continue;
+    }
+    kept.push(line);
+  }
+  return kept.join("\n");
+}
+
 describe("this release's edits", () => {
   for (const fixture of ["template-shaped", "custom-shaped"]) {
     it(`brings a 0.9-shaped app to this release's shape: ${fixture}`, async () => {
@@ -129,7 +169,7 @@ describe("this release's edits", () => {
           : path.startsWith("tests/") || GREETING.includes(path)
             ? imports
             : code;
-      expect(own(read(expected, path)), path).toBe(own(read(example, path)));
+      expect(own(read(expected, path)), path).toBe(own(signUpClosed(read(example, path))));
     }
     for (const { file } of BLOCK_FILE_COMMENTS) {
       expect(outsideBlocks(read(expected, file)), file).toBe(outsideBlocks(read(example, file)));

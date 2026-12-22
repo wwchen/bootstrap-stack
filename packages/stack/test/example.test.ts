@@ -62,6 +62,13 @@ describe("the example apps", () => {
     );
   });
 
+  // `examples/basic` opens sign-up, so CI typechecks, builds and tests a sign-in page and an auth object with sign-up open.
+  it("basic opens sign-up", () => {
+    expect(readFileSync(`${examples}basic/src/lib/auth.ts`, "utf8")).toContain(
+      "signUp: { open: true }",
+    );
+  });
+
   it("minimal, without sign-in, has none of sign-in's files", () => {
     expect(existsSync(`${examples}minimal/src/lib/assume.ts`)).toBe(false);
   });

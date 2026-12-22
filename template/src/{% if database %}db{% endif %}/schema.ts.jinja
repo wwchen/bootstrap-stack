@@ -5,8 +5,8 @@ import { authTables } from "@wwchen/stack-auth/better-auth";
 import { connectionTable } from "@wwchen/stack-connections";
 {%- endif %}
 
-/** Sign-in's tables (users, sessions, linked accounts, link tokens, the record of admins acting as users). App tables reference `appUser.id`. */
-export const { appUser, session, account, verification, assumeEvent } = authTables();
+/** Sign-in's tables (users, sessions, linked accounts, link tokens, the record of admins acting as users{% if sign_up %}, the count of sign-in links that caps the mail sign-up sends{% endif %}). App tables reference `appUser.id`. */
+export const { appUser, session, account, verification, assumeEvent{% if sign_up %}, signUpLimit{% endif %} } = authTables();
 {%- if connections %}
 
 /** Connected accounts: each signed-in person's token at another service, encrypted. */

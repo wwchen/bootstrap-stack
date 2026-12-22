@@ -117,7 +117,7 @@ app_slug:
     {% if not (app_slug | regex_search('^[a-z0-9]+(-[a-z0-9]+)*$')) %}Use lower-case letters,
     digits and single hyphens.{% endif %}
 
-# The packages the app starts with. Each answer decides package.json's dependencies and scripts and the scaffold-once files; from then on the app's package.json is its list of packages, where it adds or drops one. The defaults are every package: an app whose answers lack these questions has all of them, and `copier update --defaults` must render it whole. Connected accounts are the exception, defaulting to no: no app made before that question had them from the template, and an existing app's `copier update` must not gain their files.
+# The packages the app starts with. Each answer decides package.json's dependencies and scripts and the scaffold-once files; from then on the app's package.json is its list of packages, where it adds or drops one. The defaults are every package: an app whose answers lack these questions has all of them, and `copier update --defaults` must render it whole. Connected accounts and sign-up are the exceptions, defaulting to no: no app made before those questions had them from the template, and an existing app's `copier update` must not gain their files or open its sign-up.
 database:
   type: bool
   help: A Postgres database (@wwchen/stack-db, Drizzle; src/lib/db.ts, src/db/schema.ts, drizzle.config.ts, drizzle/, db/seed.ts)
@@ -126,7 +126,7 @@ database:
 # Sign-in keeps its users in the database and mails their links: asked only with a database, and it brings mail. The validators refuse `--data` that says otherwise.
 sign_in:
   type: bool
-  help: Sign-in by emailed link for users an admin adds (@wwchen/stack-auth; src/lib/auth.ts, the sign-in page, stack.config.ts, its tables' migrations in drizzle/; brings mail)
+  help: Sign-in by emailed link (@wwchen/stack-auth; src/lib/auth.ts, the sign-in page, stack.config.ts, its tables' migrations in drizzle/; brings mail)
   when: "{{ database }}"
   default: "{{ database }}"
   validator: >-
@@ -142,9 +142,18 @@ mail:
     {% if sign_in and not mail %}Sign-in mails its links: answer mail yes, or sign_in
     no.{% endif %}
 
+sign_up:
+  type: bool
+  help: "Let anyone create an account (no: an admin adds each user)"
+  when: "{{ sign_in }}"
+  default: false
+  validator: >-
+    {% if sign_up and not sign_in %}Sign-up creates sign-in's users: answer sign_in yes, or
+    sign_up no.{% endif %}
+
 google_sign_in:
   type: bool
-  help: Offer "Continue with Google" for users already added (needs GOOGLE_CLIENT_ID/SECRET)
+  help: Offer "Continue with Google"{% if not sign_up %} for users already added{% endif %} (needs GOOGLE_CLIENT_ID/SECRET)
   when: "{{ sign_in }}"
   default: false
 

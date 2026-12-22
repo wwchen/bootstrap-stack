@@ -231,46 +231,67 @@ describe("copier update and the app's own drizzle/ and stack.config.ts", () => {
   });
 });
 
-// The question's default is no: an app made before it was asked has no `connections` answer, and the copier-update workflow's `copier update --defaults` must not give it connected accounts' files.
-describe("copier update of an app made before the connections question", () => {
+// Each of these questions defaults to no: an app made before it was asked has no answer for it, and the copier-update workflow's `copier update --defaults` must not give it what a yes brings.
+describe("copier update of an app made before a question that defaults to no", () => {
   const dirs: string[] = [];
   afterEach(() => {
     for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
   });
 
+  /** An app with a database, sign-in and mail, rendered from the template without `question` and committed, then updated to the template with it. Returns the app and the text its package.json, schema and auth object held before the update. */
+  const updateAcross = (question: string) => {
+    // The template without the question: its answers file holds no key for it.
+    const before = copierYml.replace(new RegExp(`\\n${question}:\\n[\\s\\S]*?\\n(?=\\S)`), "\n");
+    expect(before).not.toBe(copierYml);
+    const template = templateRepo(before, "v0.0.1");
+    const apps = mkdtempSync(join(tmpdir(), "copier-apps-"));
+    dirs.push(template, apps);
+
+    const app = join(apps, "app");
+    const data = {
+      app_name: "Test",
+      stack_version: "workspace:*",
+      database: true,
+      sign_in: true,
+      mail: true,
+    };
+    const answers = Object.entries(data).flatMap(([key, value]) => ["--data", `${key}=${value}`]);
+    runCopier(apps, ["copy", "--vcs-ref", "v0.0.1", ...answers, template, app]);
+    expect(readFileSync(join(app, ".copier-answers.yml"), "utf8")).not.toContain(question);
+    sh(app, "git", ["init", "-q", "-b", "main"]);
+    commit(app);
+    const text = (path: string) => readFileSync(join(app, path), "utf8");
+    const was = {
+      pkg: text("package.json"),
+      schema: text("src/db/schema.ts"),
+      auth: text("src/lib/auth.ts"),
+    };
+
+    writeFileSync(join(template, "copier.yml"), copierYml);
+    commit(template, "v0.0.2");
+    runCopier(app, ["update", "--vcs-ref", "v0.0.2"]);
+    return { app, text, was };
+  };
+
   it.skipIf(!copier)(
     "default to no connections, so an update of an app made before the question gains nothing",
     () => {
-      // The template without the question: its answers file holds no `connections` key.
-      const before = copierYml.replace(/\nconnections:\n[\s\S]*?\n(?=\S)/, "\n");
-      expect(before).not.toBe(copierYml);
-      const template = templateRepo(before, "v0.0.1");
-      const apps = mkdtempSync(join(tmpdir(), "copier-apps-"));
-      dirs.push(template, apps);
-
-      const app = join(apps, "app");
-      const data = {
-        app_name: "Test",
-        stack_version: "workspace:*",
-        database: true,
-        sign_in: true,
-        mail: true,
-      };
-      const answers = Object.entries(data).flatMap(([key, value]) => ["--data", `${key}=${value}`]);
-      runCopier(apps, ["copy", "--vcs-ref", "v0.0.1", ...answers, template, app]);
-      expect(readFileSync(join(app, ".copier-answers.yml"), "utf8")).not.toContain("connections");
-      sh(app, "git", ["init", "-q", "-b", "main"]);
-      commit(app);
-      const pkg = readFileSync(join(app, "package.json"), "utf8");
-      const schema = readFileSync(join(app, "src/db/schema.ts"), "utf8");
-
-      writeFileSync(join(template, "copier.yml"), copierYml);
-      commit(template, "v0.0.2");
-      runCopier(app, ["update", "--vcs-ref", "v0.0.2"]);
-
+      const { app, text, was } = updateAcross("connections");
       for (const path of CONNECTIONS_FILES) expect(existsSync(join(app, path)), path).toBe(false);
-      expect(readFileSync(join(app, "package.json"), "utf8")).toBe(pkg);
-      expect(readFileSync(join(app, "src/db/schema.ts"), "utf8")).toBe(schema);
+      expect(text("package.json")).toBe(was.pkg);
+      expect(text("src/db/schema.ts")).toBe(was.schema);
+    },
+  );
+
+  it.skipIf(!copier)(
+    "default to no sign-up, so an update of an app made before the question gains nothing and stays invite-only",
+    () => {
+      const { text, was } = updateAcross("sign_up");
+      expect(text("package.json")).toBe(was.pkg);
+      expect(text("src/db/schema.ts")).toBe(was.schema);
+      expect(text("src/lib/auth.ts")).toBe(was.auth);
+      expect(text("src/lib/auth.ts")).not.toContain("signUp");
+      expect(text(".copier-answers.yml")).toContain("\nsign_up: false\n");
     },
   );
 });
@@ -433,6 +454,38 @@ describe.skipIf(!copier)("the template's answers", () => {
     expect(existsSync(app)).toBe(false);
   });
 
+  // Sign-up defaults to no, for the reason connected accounts do: the app is invite-only, and its schema has no table that counts sign-in links.
+  it("default to no sign-up", () => {
+    const app = render({ app_name: "Test", stack_version: "workspace:*" });
+    expect(readFileSync(join(app, "src/db/schema.ts"), "utf8")).not.toContain("signUpLimit");
+    expect(readFileSync(join(app, "src/lib/auth.ts"), "utf8")).not.toContain("signUp");
+    expect(readFileSync(join(app, ".copier-answers.yml"), "utf8")).toContain("\nsign_up: false\n");
+  });
+
+  it("render sign-up open", () => {
+    const app = render({ app_name: "Test", stack_version: "workspace:*", sign_up: true });
+    const text = (path: string) => readFileSync(join(app, path), "utf8");
+    expect(text("src/db/schema.ts")).toMatch(
+      /export const \{[^}]*\bsignUpLimit\b[^}]*\} = authTables\(\);/,
+    );
+    const auth = text("src/lib/auth.ts");
+    expect(auth).toMatch(/tables: \{[^}]*\bsignUpLimit\b[^}]*\}/);
+    expect(auth).toContain("signUp: { open: true }");
+    expect(text("tests/integration/routes.test.ts")).toContain(
+      "mails an address with no account one link",
+    );
+  });
+
+  // Sign-up is asked only with sign-in, so only `--data` can ask for it without it.
+  it("refuse sign-up without sign-in", () => {
+    const { app, result } = copy({ sign_up: true, sign_in: false });
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain(
+      "Sign-up creates sign-in's users: answer sign_in yes, or sign_up no.",
+    );
+    expect(existsSync(app)).toBe(false);
+  });
+
   const sets: Packages[] = [
     { database: true, sign_in: true, mail: true, connections: true },
     { database: true, sign_in: true, mail: true, connections: false },
@@ -449,31 +502,41 @@ describe.skipIf(!copier)("the template's answers", () => {
     });
   }
 
-  // The `connection` table's migration is not in the template's `drizzle/`, which every app with sign-in shares: Copier's `stack db:upgrade` task generates it on copy, into the new app's own history. A rendered app cannot install `workspace:*` outside this workspace, so it runs that task on `examples/basic`'s installed packages.
+  // A stack table's migration is not in the template's `drizzle/`, which every app with sign-in shares: Copier's `stack db:upgrade` task generates it on copy, into the new app's own history. A rendered app cannot install `workspace:*` outside this workspace, so it runs that task on `examples/basic`'s installed packages.
   const installed = join(repo, "examples/basic/node_modules");
+  /** Renders an app with `data`, runs Copier's `stack db:upgrade` task in it, and returns the text of the one migration the task added. */
+  const upgradedMigration = (data: Record<string, string | boolean>) => {
+    const app = render({ app_name: "Test", stack_version: "workspace:*", ...data });
+    symlinkSync(installed, join(app, "node_modules"), "dir");
+    const task = tasks.find((t) => typeof t === "object" && t.command.includes("db:upgrade"));
+    expect(task).toEqual({ command: "pnpm exec stack db:upgrade", when: "{{ database }}" });
+    const result = spawnSync("sh", ["-c", (task as { command: string }).command], {
+      cwd: app,
+      encoding: "utf8",
+      env: { ...process.env, NODE_ENV: "test" },
+    });
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+
+    const generated = readdirSync(join(app, "drizzle")).filter((f) =>
+      /^\d+_stack_.*\.sql$/.test(f),
+    );
+    const history = readdirSync(join(repo, "template/drizzle")).filter((f) => f.endsWith(".sql"));
+    const added = generated.filter((f) => !history.includes(f));
+    expect(added).toHaveLength(1);
+    return readFileSync(join(app, "drizzle", added[0] as string), "utf8");
+  };
+
   it.skipIf(!existsSync(installed))(
     "run db:upgrade on copy, generating the connection migration",
     () => {
-      const app = render({ app_name: "Test", stack_version: "workspace:*", connections: true });
-      symlinkSync(installed, join(app, "node_modules"), "dir");
-      const task = tasks.find((t) => typeof t === "object" && t.command.includes("db:upgrade"));
-      expect(task).toEqual({ command: "pnpm exec stack db:upgrade", when: "{{ database }}" });
-      const result = spawnSync("sh", ["-c", (task as { command: string }).command], {
-        cwd: app,
-        encoding: "utf8",
-        env: { ...process.env, NODE_ENV: "test" },
-      });
-      expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+      expect(upgradedMigration({ connections: true })).toContain('CREATE TABLE "connection"');
+    },
+  );
 
-      const generated = readdirSync(join(app, "drizzle")).filter((f) =>
-        /^\d+_stack_.*\.sql$/.test(f),
-      );
-      const history = readdirSync(join(repo, "template/drizzle")).filter((f) => f.endsWith(".sql"));
-      const added = generated.filter((f) => !history.includes(f));
-      expect(added).toHaveLength(1);
-      expect(readFileSync(join(app, "drizzle", added[0] as string), "utf8")).toContain(
-        'CREATE TABLE "connection"',
-      );
+  it.skipIf(!existsSync(installed))(
+    "run db:upgrade on copy, generating the sign_up_limit migration",
+    () => {
+      expect(upgradedMigration({ sign_up: true })).toContain('CREATE TABLE "sign_up_limit"');
     },
   );
 });
