@@ -68,7 +68,7 @@ All three work on your Neon dev branch, as `stack with-neon` does, unless `DATAB
 
 ## Open sign-up
 
-An invite-only app has a user only because `stack user:create` added them, and an address with no account is mailed nothing. An app opens sign-up with one option in `src/lib/auth.ts`, `signUp`; then anyone gets an account by opening a link mailed to their address, or with "Continue with Google" for an address Google reports verified. A new account's role is `user`; an admin is made with `stack user:create --admin` or `stack user:role`, as in every app. A new app gets all of this by answering Copier's `sign_up` question yes; an existing app follows [`docs/upgrading.md`](../../docs/upgrading.md), "0.16".
+An invite-only app has a user only because `stack user:create` added them, and an address with no account is mailed nothing. An app opens sign-up with one option in `src/lib/auth.ts`, `signUp`; then anyone gets an account by opening a link mailed to their address, or with "Continue with Google" for an address Google reports verified. A new account's role is `user`; an admin is made with `stack user:create --admin` or `stack user:role`, as in every app. A session then says who someone is and nothing about whether they were invited: what a `user` may see and change is the app's to decide, page by page (`auth.requireAdmin()`, `auth.gate({ admin: true })`, or the owner in the query). A new app gets all of this by answering Copier's `sign_up` question yes; an existing app follows [`docs/upgrading.md`](../../docs/upgrading.md), "0.16".
 
 ```ts
 export const auth = createAuth({
