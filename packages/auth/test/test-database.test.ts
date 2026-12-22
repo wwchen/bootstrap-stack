@@ -17,6 +17,7 @@ const migrationsFolder = fileURLToPath(new URL("./fixtures/drizzle", import.meta
 describe("startTestDatabase stop()", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   it("closes PGlite after the socket server has cleaned up a closed connection", async () => {
@@ -54,4 +55,11 @@ describe("startTestDatabase stop()", () => {
 
     expect(await cleanup).toBe("cleaned up");
   });
+
+  // Fake timers replace the global `setImmediate`, among the rest: a stop that waited on it would never end.
+  it("stops while the test's timers are faked", async () => {
+    const database = await startTestDatabase({ migrationsFolder });
+    vi.useFakeTimers();
+    await database.stop();
+  }, 10_000);
 });

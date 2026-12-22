@@ -1,4 +1,6 @@
 import { createRequire } from "node:module";
+// The real `setImmediate`, bound as this module loads: a test's fake timers replace the global one, and a wait on that never ends.
+import { setImmediate } from "node:timers";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
