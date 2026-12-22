@@ -6,6 +6,7 @@ import { type AuthHarness, fixtureSignUpLimit, SECRET, startAuth } from "./helpe
 import { startTestDatabase, type TestDatabase } from "./helpers/database.ts";
 
 const WINDOW_SECONDS = 900;
+const DAY_MS = 86_400_000;
 const START = new Date("2026-03-10T12:00:00.000Z");
 
 let harness: AuthHarness;
@@ -121,9 +122,9 @@ describe("createLinkLimiter", () => {
     await l.admit("third@example.com", false);
     await l.admit("member@example.com", true);
     expect(warn).toHaveBeenCalledTimes(1);
-    const message = String(warn.mock.calls[0]?.join(" "));
-    expect(message).toContain("2");
-    expect(message).not.toMatch(/example\.com|first|second/);
+    expect(warn.mock.calls[0]).toEqual([
+      "Sign-up: the day's cap of 2 sign-in links is reached; addresses with no account get no link until the next UTC day.",
+    ]);
   });
 
   it("keeps no address in the table", async () => {
@@ -162,6 +163,29 @@ describe("createLinkLimiter", () => {
     expect(keys).not.toContain("address:old");
     expect(keys).toContain("address:kept");
     expect((await rows()).filter((row) => row.key === "day").length).toBe(1);
+  });
+
+  it("keeps a window still running when the window is longer than two days", async () => {
+    const windowMs = 4 * DAY_MS;
+    // The start of a window, at a UTC midnight; the window runs four days.
+    time = Math.ceil(START.getTime() / windowMs) * windowMs;
+    const l = createLinkLimiter({
+      db: harness.database.db,
+      table: fixtureSignUpLimit,
+      secret: SECRET,
+      caps: { linksPerAddress: 2, linksPerDay: 50 },
+      windowSeconds: windowMs / 1000,
+      now,
+    });
+    expect(await l.admit("a@example.com", false)).toBe(true);
+    expect(await l.admit("a@example.com", false)).toBe(true);
+
+    for (const day of [1, 2, 3]) {
+      time += DAY_MS;
+      // The day's first request, which prunes.
+      expect(await l.admit(`day-${day}@example.com`, false)).toBe(true);
+      expect(await l.admit("a@example.com", false)).toBe(false);
+    }
   });
 
   it("logs a failed prune and still answers", async () => {

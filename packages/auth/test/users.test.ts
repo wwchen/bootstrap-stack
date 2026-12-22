@@ -92,43 +92,6 @@ describe("users.setRole", () => {
     expect(roles).toEqual({ [admin.id]: "user", [pat.id]: "admin" });
   });
 
-  it("removes nothing when an app table still references the user", async () => {
-    await h.provider.users.add("a@example.com", "admin");
-    const pat = await h.provider.users.add("pat@example.com");
-    await h.database.db.insert(session).values({
-      id: randomUUID(),
-      token: randomUUID(),
-      expiresAt: new Date(Date.now() + 60_000),
-      userId: pat.id,
-    });
-    await h.database.db.insert(account).values({
-      id: randomUUID(),
-      accountId: `g-${pat.id}`,
-      providerId: "google",
-      userId: pat.id,
-    });
-    await h.database.db.execute(
-      sql`create table app_note (id serial primary key, user_id uuid references app_user(id))`,
-    );
-    try {
-      await h.database.db.execute(sql`insert into app_note (user_id) values (${pat.id})`);
-
-      await expect(h.provider.users.remove(pat.id)).rejects.toThrow();
-
-      expect(await h.database.db.select().from(appUser).where(eq(appUser.id, pat.id))).toHaveLength(
-        1,
-      );
-      expect(
-        await h.database.db.select().from(session).where(eq(session.userId, pat.id)),
-      ).toHaveLength(1);
-      expect(
-        await h.database.db.select().from(account).where(eq(account.userId, pat.id)),
-      ).toHaveLength(1);
-    } finally {
-      await h.database.db.execute(sql`drop table if exists app_note`);
-    }
-  });
-
   it("answers UserNotFoundError for an unknown or malformed id", async () => {
     await expect(h.provider.users.setRole(randomUUID(), "admin")).rejects.toBeInstanceOf(
       UserNotFoundError,
@@ -179,6 +142,43 @@ describe("users.remove", () => {
     await h.provider.users.remove(sam.id);
 
     expect(await h.provider.getSession(headersWith(cookie))).toBeNull();
+  });
+
+  it("removes nothing when an app table still references the user", async () => {
+    await h.provider.users.add("a@example.com", "admin");
+    const pat = await h.provider.users.add("pat@example.com");
+    await h.database.db.insert(session).values({
+      id: randomUUID(),
+      token: randomUUID(),
+      expiresAt: new Date(Date.now() + 60_000),
+      userId: pat.id,
+    });
+    await h.database.db.insert(account).values({
+      id: randomUUID(),
+      accountId: `g-${pat.id}`,
+      providerId: "google",
+      userId: pat.id,
+    });
+    await h.database.db.execute(
+      sql`create table app_note (id serial primary key, user_id uuid references app_user(id))`,
+    );
+    try {
+      await h.database.db.execute(sql`insert into app_note (user_id) values (${pat.id})`);
+
+      await expect(h.provider.users.remove(pat.id)).rejects.toThrow();
+
+      expect(await h.database.db.select().from(appUser).where(eq(appUser.id, pat.id))).toHaveLength(
+        1,
+      );
+      expect(
+        await h.database.db.select().from(session).where(eq(session.userId, pat.id)),
+      ).toHaveLength(1);
+      expect(
+        await h.database.db.select().from(account).where(eq(account.userId, pat.id)),
+      ).toHaveLength(1);
+    } finally {
+      await h.database.db.execute(sql`drop table if exists app_note`);
+    }
   });
 
   it("answers UserNotFoundError for an unknown or malformed id", async () => {

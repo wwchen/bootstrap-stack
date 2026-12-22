@@ -99,9 +99,9 @@ export function createLinkLimiter(opts: {
 
       if (count === 1) {
         try {
-          await db
-            .delete(table)
-            .where(lt(table.windowStart, new Date(day.getTime() - PRUNE_AFTER_DAYS * DAY_MS)));
+          // Kept: the last two days, and every address window still running (its length plus a day).
+          const keepMs = Math.max(PRUNE_AFTER_DAYS * DAY_MS, windowMs + DAY_MS);
+          await db.delete(table).where(lt(table.windowStart, new Date(day.getTime() - keepMs)));
         } catch (error) {
           console.error("sign_up_limit: could not delete old rows", error);
         }

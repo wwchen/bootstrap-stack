@@ -28,7 +28,7 @@ import {
   startAuth,
 } from "./helpers/auth.ts";
 import { startTestDatabase } from "./helpers/database.ts";
-import { freshGoogle, GOOGLE, redirectSignIn } from "./helpers/google.ts";
+import { freshGoogle, GOOGLE, idTokenSignIn, redirectSignIn } from "./helpers/google.ts";
 
 /**
  * The provider with sign-up open: who gets an account, by which path, and how the mail it sends to strangers is counted and capped. The sink file is the inbox; a test that reads a mail's text records it with its own mailer.
@@ -73,12 +73,26 @@ const countOf = async (key: string, harness = h) =>
     .filter((row) => row.key === key)
     .reduce((sum, row) => sum + row.count, 0);
 
-function post(path: string, body: object): Request {
+function post(path: string, body: object, cookie?: string): Request {
   return new Request(`${BASE_URL}/api/auth${path}`, {
     method: "POST",
-    headers: { "content-type": "application/json", origin: BASE_URL },
+    headers: {
+      "content-type": "application/json",
+      origin: BASE_URL,
+      ...(cookie ? { cookie } : {}),
+    },
     body: JSON.stringify(body),
   });
+}
+
+const WINDOW_MS = 15 * 60 * 1000;
+
+/**
+ * Waits out the current link window when fewer than two seconds of it are left. An address counts per window (the 15-minute link lifetime), so a test whose requests must land in one window would fail on a run that crosses a window's end.
+ */
+async function inOneWindow() {
+  const left = WINDOW_MS - (Date.now() % WINDOW_MS);
+  if (left < 2_000) await new Promise((resolve) => setTimeout(resolve, left + 50));
 }
 
 /** Requests a link through `provider` and reads it from `sink`. */
@@ -157,6 +171,7 @@ describe("magic links with sign-up open", () => {
   });
 
   it("holds back the request after linksPerAddress, answering as the first did", async () => {
+    await inOneWindow();
     const capped = h.buildOpen({ linksPerAddress: 2 });
     const email = "capped@example.com";
 
@@ -199,6 +214,7 @@ describe("magic links with sign-up open", () => {
   });
 
   it("counts a request through the route as the action's", async () => {
+    await inOneWindow();
     const email = "route-counted@example.com";
     const dayBefore = await countOf("day");
 
@@ -216,6 +232,7 @@ describe("magic links with sign-up open", () => {
   });
 
   it("counts an address once however it is typed", async () => {
+    await inOneWindow();
     const normalised = "new.person@example.com";
 
     const byAction = await requestLink(open, " New.Person@Example.com ");
@@ -226,9 +243,7 @@ describe("magic links with sign-up open", () => {
     expect(response.status).toBe(200);
     const byRoute = await waitForLink(h.sink, before, 2_000);
 
-    const rows = (await limitRows()).filter((row) => row.key === addressKey(normalised));
-    expect(rows).toHaveLength(1);
-    expect(rows[0].count).toBe(2);
+    expect(await countOf(addressKey(normalised))).toBe(2);
 
     expect(sessionCookie(await open.handler(new Request(byAction)))).toBeDefined();
     expect(sessionCookie(await open.handler(new Request(byRoute)))).toBeDefined();
@@ -236,6 +251,24 @@ describe("magic links with sign-up open", () => {
       (row) => row.email.toLowerCase() === normalised,
     );
     expect(people.map((row) => row.email)).toEqual([normalised]);
+  });
+
+  it("answers the route the same when a cap holds the mail back", async () => {
+    await inOneWindow();
+    const capped = h.buildOpen({ linksPerAddress: 1 });
+    const request = () =>
+      capped.handler(
+        post("/sign-in/magic-link", { email: "route-capped@example.com", callbackURL: "/" }),
+      );
+    const before = countSinkLines(h.sink);
+
+    const first = await request();
+    await waitForLink(h.sink, before, 2_000);
+    const second = await request();
+
+    expect(second.status).toBe(first.status);
+    expect(await second.text()).toBe(await first.text());
+    expect(countSinkLines(h.sink)).toBe(before + 1);
   });
 
   it("adds the ignore line to the mail, and not when closed", async () => {
@@ -368,6 +401,17 @@ describe("Google with sign-up open", () => {
     expect(await userCount()).toBe(users);
   });
 
+  it("refuses an unverified Google id token with email_not_verified", async () => {
+    const users = await userCount();
+
+    const response = await idTokenSignIn(google, { ...freshGoogle(), verified: false });
+
+    expect(response.status).toBe(403);
+    expect(((await response.json()) as { code?: string }).code).toBe("email_not_verified");
+    expect(sessionCookie(response)).toBeUndefined();
+    expect(await userCount()).toBe(users);
+  });
+
   it("links a member's verified Google address, and not an unverified one", async () => {
     const verified = freshGoogle();
     const unverified = { ...freshGoogle(), verified: false };
@@ -391,6 +435,35 @@ describe("Google with sign-up open", () => {
 
     expect(await limitRows()).toEqual(rows);
     expect(countSinkLines(h.sink)).toBe(sink);
+  });
+});
+
+describe("a signed-in person's own row", () => {
+  it("cuts a name a signed-in person sends to 100 characters", async () => {
+    const email = "long-name@example.com";
+    const cookie = await signInByMagicLink(open, h.sink, email);
+
+    const response = await open.handler(post("/update-user", { name: "N".repeat(5_000) }, cookie));
+
+    expect(response.status).toBe(200);
+    expect((await userByEmail(email)).name).toBe("N".repeat(100));
+  });
+
+  it("stores no image longer than 2,048 characters", async () => {
+    const email = "long-image@example.com";
+    const cookie = await signInByMagicLink(open, h.sink, email);
+    const url = (length: number) => {
+      const start = "https://example.com/";
+      return `${start}${"i".repeat(length - start.length)}`;
+    };
+
+    const long = await open.handler(post("/update-user", { image: url(5_000) }, cookie));
+    expect(long.status).toBe(200);
+    expect((await userByEmail(email)).image).toBeNull();
+
+    const short = await open.handler(post("/update-user", { image: url(200) }, cookie));
+    expect(short.status).toBe(200);
+    expect((await userByEmail(email)).image).toBe(url(200));
   });
 });
 

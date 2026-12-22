@@ -40,8 +40,8 @@ export type BetterAuthProviderOptions = BaseOptions &
     | {
         /** `authTables()`, with the counting table an app with sign-up open exports. */
         tables: AuthTables & { signUpLimit: SignUpLimitTable };
-        /** Anyone gets an account by opening an emailed link or with a verified Google address; the mail is counted and capped. */
-        signUp: Extract<SignUp, { open: true }>;
+        /** Open: anyone gets an account by opening an emailed link or with a verified Google address; the mail is counted and capped. A value chosen at run time is taken here. */
+        signUp?: SignUp;
       }
   );
 
@@ -276,14 +276,24 @@ function createInstance(
       },
     },
     databaseHooks: {
-      // A user Better Auth creates is named as typed, trimmed and cut to 100 characters, or for the part of the address before `@` when no name was given.
       user: {
+        // A user Better Auth creates is named as typed, trimmed and cut to 100 characters, or for the part of the address before `@` when no name was given.
         create: {
           before: async (row) => {
-            const name = typeof row.name === "string" ? row.name.trim() : "";
-            return {
-              data: { ...row, name: name === "" ? row.email.split("@")[0] : name.slice(0, 100) },
-            };
+            const name = typeof row.name === "string" ? boundedName(row.name) : "";
+            return { data: { ...row, name: name === "" ? row.email.split("@")[0] : name } };
+          },
+        },
+        // Open, anyone can hold a session, and /update-user writes `name` and `image` as sent: a name it carries is trimmed and cut to 100 characters, and an image longer than 2,048 characters is stored as null. Only those two keys are touched, so an update Better Auth makes itself (marking an email verified) passes as it was. Closed, nothing is changed.
+        update: {
+          before: async (row) => {
+            if (!open) return undefined;
+            const data: { name?: string; image?: null } = {};
+            if (typeof row.name === "string") data.name = boundedName(row.name);
+            if (typeof row.image === "string" && row.image.length > MAX_IMAGE_LENGTH) {
+              data.image = null;
+            }
+            return Object.keys(data).length === 0 ? undefined : { data };
           },
         },
       },
@@ -349,6 +359,14 @@ function createInstance(
       nextCookies(),
     ],
   });
+}
+
+const MAX_NAME_LENGTH = 100;
+const MAX_IMAGE_LENGTH = 2_048;
+
+/** A name as stored: trimmed and cut to `MAX_NAME_LENGTH` characters. */
+function boundedName(name: string): string {
+  return name.trim().slice(0, MAX_NAME_LENGTH);
 }
 
 const TOKEN_COLUMNS = [

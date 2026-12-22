@@ -452,6 +452,23 @@ describe("Better Auth endpoints the provider does not serve", () => {
     expect(after?.role).toBe("user");
   });
 
+  it("leaves a name update alone when sign-up is closed", async () => {
+    const email = "closed-name@example.com";
+    await h.provider.users.add(email);
+    const cookie = await signInByMagicLink(h.provider, h.sink, email);
+
+    const response = await h.provider.handler(
+      post("/update-user", { name: "M".repeat(150) }, cookie),
+    );
+
+    expect(response.status).toBe(200);
+    const [row] = await h.database.db
+      .select()
+      .from(fixtureTables.appUser)
+      .where(eq(fixtureTables.appUser.email, email));
+    expect(row.name).toBe("M".repeat(150));
+  });
+
   it("refuses an email-and-password sign-up and creates no user", async () => {
     const users = await userCount();
 
