@@ -347,7 +347,7 @@ Run the upgrade, then `stack db:upgrade`, then `stack sync`, as `copier update` 
 
 ## 0.16: sign-up, where the app opens it
 
-0.16 lets an app open sign-up with one option in `src/lib/auth.ts`: anyone then gets an account by opening a link mailed to their address, or with a Google address Google reports verified, and the mail that brings is counted and capped. It is described in [`@wwchen/stack-auth`'s README](../packages/auth/README.md#open-sign-up), and running an app with it in [the runbook](runbook.md#open-sign-up). An app stays invite-only unless it opens sign-up, so the upgrade has nothing to do: it rewrites no file of the app's, and the database does not change, because the counting table, `sign_up_limit`, exists only in an app whose schema exports it. `stack sync` rewrites sign-in's blocks in `AGENTS.md` and `CLAUDE.md`, whose first rule says where sign-in creates a user and whose table lists `stack user:remove`, which removes a user from the command line in every app with sign-in.
+0.16 lets an app open sign-up with one option in `src/lib/auth.ts`: anyone then gets an account by opening a link mailed to their address, or with a Google address Google reports verified, and the mail that brings is counted and capped. It is described in [`@wwchen/stack-auth`'s README](../packages/auth/README.md#open-sign-up), and running an app with it in [the runbook](runbook.md#open-sign-up). An app stays invite-only unless it opens sign-up, so the upgrade has nothing to do: its codemod changes none of the app's own code, and the database does not change, because the counting table, `sign_up_limit`, exists only in an app whose schema exports it. `stack sync` rewrites sign-in's blocks in `AGENTS.md` and `CLAUDE.md`, whose first rule says where sign-in creates a user and whose table lists `stack user:remove`, which removes a user from the command line in every app with sign-in. It also rewrites `.claude/rules/stack-database.md`, which says where sign-in creates a user and names `sign_up_limit` among sign-in's tables. `copier update` records `sign_up: false` in `.copier-answers.yml` for an app with sign-in.
 
 ### Opening sign-up in an existing app
 
@@ -419,5 +419,28 @@ Run the upgrade, then `stack db:upgrade`, then `stack sync`, as `copier update` 
        };
      }
      ```
+
+5. **The app's own test, `tests/integration/routes.test.ts`:** it is scaffold-once too, so in every app that opens sign-up after it was created, whatever its version, it holds `answers an unknown address with ok, sends nothing and creates no user`, which fails once sign-up is open: an address with no account is then mailed a link. Replace that test with the template's, and clear `schema.signUpLimit` in the file's `afterEach` in `describe("the sign-in action")`, so one test's counts do not hold back another's mail (drop `existsSync` from the `node:fs` import if nothing else uses it):
+
+   ```ts
+   afterEach(async () => {
+     await database.db.delete(schema.appUser);
+     await database.db.delete(schema.signUpLimit);
+   });
+   ```
+
+   ```ts
+   it("mails an address with no account one link, and creates no user until it is opened", async () => {
+     const { sink, actions } = await load();
+
+     expect(await submit(() => actions.requestMagicLink(form("nobody@example.com")))).toBe(
+       "redirect:/sign-in?sent=1&next=%2F",
+     );
+     expect(readFileSync(sink, "utf8").trim().split("\n")).toHaveLength(1);
+     expect(await database.db.select().from(schema.appUser)).toEqual([]);
+   });
+   ```
+
+Opening sign-up also means setting its answer to true in `.copier-answers.yml` (`sign_up: true`), as the runbook says of a package's answer when the app drops the package.
 
 Before deploying, read the runbook's "Open sign-up": set `linksPerDay` below the mail plan's daily quota, and make sure the app's tests sign no one address in by mailed link more often than `linksPerAddress` (default 3) in a link's lifetime: past it, that address is mailed nothing.

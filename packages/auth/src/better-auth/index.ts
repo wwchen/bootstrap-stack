@@ -215,7 +215,7 @@ function createInstance(
     }),
     // Better Auth answers these 404 over HTTP (in-process `auth.api` calls are unaffected); with passwords off its own `enabled: false` is not what keeps them closed.
     disabledPaths: [...PASSWORD_ROUTES],
-    // Off unless asked for. On, it never signs anyone up: a password belongs to an added user.
+    // Off unless asked for. On, it never signs anyone up: a password belongs to an existing user.
     emailAndPassword: opts.emailAndPassword
       ? {
           enabled: true,
@@ -253,7 +253,7 @@ function createInstance(
       additionalFields: {
         role: { type: "string", required: false, input: false, defaultValue: "user" },
       },
-      // The backstop, run inside createUser whatever route got there, and only when a user is created. Closed, it refuses every method. Open, it lets an opened magic link through, and Google only for an address Google reports verified; any other method is refused. In 1.7.6 the id-token path of /sign-in/social honoured a caller's `requestSignUp: true` over `disableImplicitSignUp`, and read only `provider.disableSignUp` (a property Google's provider never sets) — Google's setting lives in `provider.options.disableSignUp` — so without this, anyone could POST their own Google id token and get a user. 1.7.7 fixed that by also reading `provider.options?.disableSignUp`; `requestSignUp` still overrides `disableImplicitSignUp` by design. Kept as defence in depth.
+      // The backstop: Better Auth runs this check before it creates a user by any route, the id-token path of /sign-in/social included, so whatever a route's own settings or a caller's `requestSignUp` allow, no user is created here but as this says. Closed, it refuses every method. Open, it lets an opened magic link through, and Google only for an address Google reports verified; any other method is refused. Better Auth also runs it for linking an account and for sign-in, which this one allows.
       validateUserInfo: async ({ user, source }) => {
         if (source.action !== "create-user") return undefined;
         if (open && source.method === "magic-link") return undefined;

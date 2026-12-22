@@ -193,7 +193,7 @@ Signing in without mail reaches existing users only, in both modes. Passwords ne
 | `window_start` | timestamp with time zone | the start of the address's window, or of the UTC day |
 | `count` | integer | requests in the window |
 
-The primary key is `(key, window_start)`, and the table's name is `sign_up_limit`. `<hmac>` is the HMAC-SHA-256, in hex, of the normalised address under the provider's `secret`. The first request of a day deletes the rows of windows that began more than two days before.
+The primary key is `(key, window_start)`, and the table's name is `sign_up_limit`. `<hmac>` is the HMAC-SHA-256, in hex, of the normalised address under the provider's `secret`. The first request of a day deletes the rows of windows that began more than two days before, or more than an address window and a day before when that is longer, so no window still running is deleted.
 
 The type of the tables the provider takes (`AuthTables`) holds `signUpLimit` as optional. An app's schema names the tables it takes from `authTables()`, and drizzle-kit generates only what the schema exports, so an invite-only app, which does not name it, has no such table.
 
@@ -215,6 +215,7 @@ To open sign-up later:
 2. `src/lib/auth.ts`: pass `signUpLimit` in `tables`, and `signUp: { open: true }`.
 3. `pnpm db:generate add_sign_up_limit`, and commit the migration. It adds one table, and the build applies it before the new code serves.
 4. An app created before this release only: its sign-in page is its own file, which no upgrade rewrites, and it says "ask an admin to add you". `docs/upgrading.md` gives the page's four changes by hand, as it does for every change to that page: the sentence under the heading, the pause notice, the answer after a request, and the sentence for a Google address that is not verified.
+5. Every app that opens sign-up after it was created: its `tests/integration/routes.test.ts` is its own file too, and its test that an address with no account is mailed nothing fails once sign-up is open. `docs/upgrading.md` gives the template's test in its place, `mails an address with no account one link, and creates no user until it is opened`, and the line in the file's `afterEach` that clears `signUpLimit`.
 
 ## Documentation
 

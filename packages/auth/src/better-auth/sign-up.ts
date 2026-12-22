@@ -14,12 +14,17 @@ export type SignUp =
       open: true;
       /** Mails one address may have per window (the magic-link lifetime). Defaults to 3. */
       linksPerAddress?: number;
-      /** Mails the whole app may send per UTC day. Defaults to 50. */
+      /** How many sign-in links the app mails in a UTC day before it stops mailing addresses with no account; members are mailed past it. Defaults to 50. */
       linksPerDay?: number;
     };
 
 /** The caps of an app with sign-up open. */
-export type SignUpCaps = { linksPerAddress: number; linksPerDay: number };
+export type SignUpCaps = {
+  /** Mails one address may have per window. */
+  linksPerAddress: number;
+  /** How many sign-in links the app mails in a UTC day before it stops mailing addresses with no account; members are mailed past it. */
+  linksPerDay: number;
+};
 
 const DEFAULT_LINKS_PER_ADDRESS = 3;
 const DEFAULT_LINKS_PER_DAY = 50;
