@@ -43,7 +43,7 @@ function app(
     },
   });
   t.ctx.packages = [composed];
-  const run = async (name: "user:create" | "user:role", args: string[]) =>
+  const run = async (name: "user:create" | "user:role" | "user:remove", args: string[]) =>
     (await composed.commands[name]())(t.ctx, args);
   return { ...t, databaseUrls, run };
 }
@@ -350,6 +350,89 @@ describe("stack user:role", () => {
   it("fails clearly when the auth loader returns no auth object", async () => {
     const t = app(undefined);
     await expect(t.run("user:role", ["a@b.co", "admin"])).rejects.toThrow(
+      "stack.config.ts: the `auth` setting must load a StackAuth.",
+    );
+  });
+});
+
+describe("stack user:remove", () => {
+  type Row = { id: string; email: string; role: Role };
+  /** An app whose `auth.users` keeps these rows and enforces the last-admin rule, as remove does. */
+  function withUsers(rows: Row[], opts: Parameters<typeof app>[1] = { env: LOCAL }) {
+    const removed: string[] = [];
+    const t = app(
+      {
+        list: async () => rows.map((r) => ({ ...r, name: null, createdAt: new Date(0) })),
+        remove: async (id: string) => {
+          removed.push(id);
+          const at = rows.findIndex((r) => r.id === id);
+          const row = rows[at];
+          if (!row) throw Object.assign(new Error("User not found"), { name: "UserNotFoundError" });
+          if (row.role === "admin" && rows.filter((r) => r.role === "admin").length <= 1) {
+            throw Object.assign(new Error("There must be at least one admin"), {
+              name: "LastAdminError",
+            });
+          }
+          rows.splice(at, 1);
+        },
+      },
+      opts,
+    );
+    return { ...t, rows, removed };
+  }
+  const people = (): Row[] => [
+    { id: "u1", email: "admin@example.com", role: "admin" },
+    { id: "u2", email: "member@example.com", role: "user" },
+  ];
+
+  it("removes the user with that email, matched as it is stored", async () => {
+    const t = withUsers(people());
+    expect(await t.run("user:remove", ["  Member@Example.com "])).toBe(0);
+    expect(t.removed).toEqual(["u2"]);
+    expect(t.rows.map((r) => r.email)).toEqual(["admin@example.com"]);
+    expect(t.databaseUrls).toEqual([LOCAL.DATABASE_URL]);
+    expect(t.out.join("\n")).toContain(
+      "removed member@example.com, with their sessions and linked accounts.",
+    );
+  });
+
+  it("fails clearly on an unknown email, removing no one", async () => {
+    const t = withUsers(people());
+    await expect(t.run("user:remove", ["nobody@example.com"])).rejects.toThrow(
+      "no user with the email nobody@example.com. Nothing changed.",
+    );
+    expect(t.removed).toEqual([]);
+    expect(t.rows).toHaveLength(2);
+  });
+
+  it("surfaces the last-admin refusal, removing no one", async () => {
+    const t = withUsers(people());
+    await expect(t.run("user:remove", ["admin@example.com"])).rejects.toThrow(
+      "There must be at least one admin: admin@example.com is the only admin. Make someone else an admin first. Nothing changed.",
+    );
+    expect(t.rows).toHaveLength(2);
+  });
+
+  it.each([[[]], [["a@b.co", "extra"]], [["--preview"]]])(
+    "needs exactly one email: %j",
+    async (args) => {
+      const t = withUsers(people());
+      expect(await t.run("user:remove", args)).toBe(2);
+      expect(t.err.join("\n")).toContain("usage: stack user:remove <email> [--preview]");
+      expect(t.databaseUrls).toEqual([]);
+    },
+  );
+
+  it("--preview removes on the shared preview branch", async () => {
+    const t = withUsers(people(), { branches: ["production", "seed", "preview"] });
+    expect(await t.run("user:remove", ["member@example.com", "--preview"])).toBe(0);
+    expect(t.removed).toEqual(["u2"]);
+    expect(t.ctx.env.DATABASE_URL).toContain(hostOf("preview", true));
+  });
+
+  it("fails clearly when the auth loader returns no auth object", async () => {
+    const t = app(undefined);
+    await expect(t.run("user:remove", ["a@b.co"])).rejects.toThrow(
       "stack.config.ts: the `auth` setting must load a StackAuth.",
     );
   });

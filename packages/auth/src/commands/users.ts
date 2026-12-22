@@ -2,6 +2,8 @@
 //
 // `stack user:role <email> <admin|user> [--preview]` changes an existing user's role the same way.
 //
+// `stack user:remove <email> [--preview]` removes a user, with their sessions and linked accounts, the same way.
+//
 // Where: like `stack with-neon`, your Neon dev branch unless DATABASE_URL or ENV_FILE says otherwise. Production is a deliberate `ENV_FILE=<production env file>` (docs/runbook.md). `--preview` is the shared `preview` branch, where a developer adds only their own email so they can sign in on a preview deployment; `stack neon reset-preview` drops it.
 //
 // The `stack` CLI loads this module only when one of these commands runs, so it may load the database package's branch helpers.
@@ -107,5 +109,39 @@ export async function userRole(
     throw error;
   }
   ctx.log(`${user.email} is now ${as}.`);
+  return 0;
+}
+
+/**
+ * `stack user:remove <email>`. The email is matched as it is stored (trimmed, lower-cased). `remove` deletes the user, their sessions and their linked accounts in one transaction and keeps the app's last admin: its refusal is reported as is, as is the database's when a table of the app's own still references the user, and nothing changes.
+ */
+export async function userRemove(
+  ctx: CommandContext,
+  args: string[],
+  load: AuthLoader,
+): Promise<number> {
+  const preview = args.includes(PREVIEW_FLAG);
+  const [email, ...rest] = args.filter((arg) => arg !== PREVIEW_FLAG);
+  if (!email || rest.length > 0) {
+    ctx.error("usage: stack user:remove <email> [--preview]");
+    return 2;
+  }
+
+  const users = await appUsers(ctx, preview, load);
+  if (!users.list || !users.remove) throw new Error(NOT_AUTH);
+  const wanted = email.trim().toLowerCase();
+  const user = (await users.list()).find((u: AppUser) => u.email === wanted);
+  if (!user) throw new Error(`no user with the email ${wanted}. Nothing changed.`);
+  try {
+    await users.remove(user.id);
+  } catch (error) {
+    if (error instanceof Error && error.name === "LastAdminError") {
+      throw new Error(
+        `${error.message}: ${user.email} is the only admin. Make someone else an admin first. Nothing changed.`,
+      );
+    }
+    throw error;
+  }
+  ctx.log(`removed ${user.email}, with their sessions and linked accounts.`);
   return 0;
 }

@@ -9,6 +9,7 @@ Better Auth, self-hosted, through `@wwchen/stack-auth`: email magic link, option
 | Add a user | `stack user:create <email> [--admin]` (on your dev branch; production: the runbook's "First admin") |
 | Sign in on a preview | `stack user:create <your email> --admin --preview` (your own email only; `stack neon reset-preview` drops it) |
 | Change a user's role | `stack user:role <email> <admin\|user>` |
+| Remove a user | `stack user:remove <email>` (their sessions and linked accounts go too; the last admin is refused) |
 | Sign in without mail (lower environments) | `POST /api/auth/without-mail` with `{ "email": "…", "next": "/" }`, on a preview with header `x-preview-sign-in-secret: $PREVIEW_SIGN_IN_SECRET`; or the sign-in page's form |
 
 1. Everyone signs in by email; sign-in never creates a user.
