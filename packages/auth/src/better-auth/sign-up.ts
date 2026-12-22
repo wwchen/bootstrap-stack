@@ -4,7 +4,7 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { SignUpLimitTable } from "./tables.ts";
 
 /**
- * The `signUp` option of `betterAuthProvider`: whether anyone may get an account, and how many sign-in mails one address and the whole app may have.
+ * The `signUp` option of `betterAuthProvider`: whether anyone may get an account, how many sign-in mails one address may have, and how many sign-in links the app mails in a UTC day before it stops mailing addresses with no account.
  */
 
 /** `{ open: false }` is invite-only, as is leaving the option out. */

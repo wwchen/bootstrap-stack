@@ -222,7 +222,7 @@ To open sign-up later:
 - The sign-in rules `stack sync` writes into `AGENTS.md` and `CLAUDE.md`: rule 1 says sign-in creates a user only where `src/lib/auth.ts` opens sign-up, and only for a proven address; the command table gains `stack user:remove`.
 - `README.md`, `packages/auth/README.md` and the provider's module comment say "invite-only unless the app opens sign-up" where they say invite-only.
 - `docs/runbook.md`: a section on open sign-up (the option, `linksPerDay` against the mail plan's quota, what a pause looks like and its line in the log, removing an account, and that a test suite signing one address in by mailed link more often than `linksPerAddress` in a window signs in without mail or raises the option), and the first admin of an app with sign-up open, who can also sign up and be given the role with `stack user:role`.
-- `docs/upgrading.md`: the release's section says there is nothing to do, and gives the four steps above.
+- `docs/upgrading.md`: the release's section says there is nothing to do, and gives the five steps above.
 
 ## Constraints
 
