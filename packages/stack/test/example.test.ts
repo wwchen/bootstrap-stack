@@ -91,6 +91,13 @@ describe("the example apps", () => {
     }
   });
 
+  it("basic's sign-in page asks whether sign-up is paused only after a request for a link", () => {
+    const page = pageText(readFileSync(`${examples}basic/src/app/(auth)/sign-in/page.tsx`, "utf8"));
+    expect(page).toContain(
+      'const paused = open && first(params.sent) === "1" && (await auth.signUp.paused());',
+    );
+  });
+
   // Read from the template: `examples/basic` is rendered without Google.
   it("the template's sign-in page has the sentence for an unverified Google address", () => {
     const page = pageText(readFileSync(signInTemplate, "utf8"));

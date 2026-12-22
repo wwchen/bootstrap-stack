@@ -76,7 +76,8 @@ export default async function SignInPage({ searchParams }: { searchParams: Searc
   if (await auth.getSession()) redirect(next);
 
   const { open } = auth.signUp;
-  const paused = open && (await auth.signUp.paused());
+  // Asked only after a request for a link: `paused()` is a query, and a visit that asked for nothing reads no database.
+  const paused = open && first(params.sent) === "1" && (await auth.signUp.paused());
   const notice = noticeFor(params, open);
 
   return (

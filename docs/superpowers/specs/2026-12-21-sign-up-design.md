@@ -151,7 +151,7 @@ await auth.signUp.paused(); // true once today's count has reached linksPerDay
 
 `AuthProvider` gains an optional `signUp: { paused(): Promise<boolean> }`, present when the provider's sign-up is open; `createAuth` turns it into `auth.signUp`, with `open: false` and `paused()` false for a provider without it.
 
-The sign-in page shows a notice above the form while sign-up is paused, to everyone, before they type anything.
+The sign-in page shows a notice above the form after a request for a link (`sent=1` in its URL) while sign-up is paused, to everyone who asks, whatever their address. It does not ask `paused()` before that: `paused()` is a query, and a visitor with no session costs an invite-only app none, so a page that asked on every visit would have each crawler and uptime monitor wake a database that scales to zero.
 
 ### The sign-in page
 
@@ -163,7 +163,7 @@ With sign-up open:
 Sign in to My App
 New here? Enter your email and we'll set up your account.
 
-  [ New accounts by email are paused until tomorrow.        ]   only while paused
+  [ New accounts by email are paused until tomorrow.        ]   after a request, while paused
   [ If you already have an account, sign in as usual.       ]
 
   Email  [______________________________]

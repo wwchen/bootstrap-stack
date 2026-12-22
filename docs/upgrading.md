@@ -379,7 +379,7 @@ With sign-up open anyone can hold a session, so a session says who someone is an
 
    ```tsx
    const { open } = auth.signUp;
-   const paused = open && (await auth.signUp.paused());
+   const paused = open && first(params.sent) === "1" && (await auth.signUp.paused());
    const notice = noticeFor(params, open);
    ```
 
@@ -389,7 +389,7 @@ With sign-up open anyone can hold a session, so a session says who someone is an
      {open ? <p>New here? Enter your email and we'll set up your account.</p> : null}
      ```
 
-   - **The paused notice,** after the notice's `<Banner>` and before the form. `paused()` is true once the day's count of sign-in links has reached `linksPerDay`, and the notice shows to everyone until the next UTC day:
+   - **The paused notice,** after the notice's `<Banner>` and before the form. `paused()` is true once the day's count of sign-in links has reached `linksPerDay`, and stays true until the next UTC day. It is a query, so the page asks it only after a request for a link (`sent=1`): a visit that asked for nothing reads no database, and the notice shows to anyone who has just asked, whatever their address:
 
      ```tsx
      {paused ? (
