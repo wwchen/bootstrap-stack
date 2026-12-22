@@ -68,7 +68,7 @@ export type StackAuth = {
    */
   gate(opts?: { admin?: boolean }): Gate<Session>;
   /**
-   * Sends a sign-in link. `{ ok: true }` for every address, known or not (the provider sends nothing to an address nobody added).
+   * Sends a sign-in link. `{ ok: true }` for every address, known or not. With sign-up closed the provider sends nothing to an address nobody added; with sign-up open it sends a link to such an address too, counted and capped per address and per day, and the link creates the account when it is opened.
    */
   requestMagicLink(input: { email: string; next?: string }): Promise<AuthResult>;
   /** Starts Google sign-in; `redirect` is Google's URL, for the action to `redirect()` to. */
@@ -118,6 +118,13 @@ export type StackAuth = {
   signOut(): Promise<void>;
   /** For `app/api/auth/[...all]/route.ts`: `export const GET = auth.handler, POST = auth.handler`. While the session is acting, only reading the session and signing out are served. */
   handler(req: Request): Promise<Response>;
+  /** Whether anyone may get an account, for the sign-in page to word itself from. */
+  signUp: {
+    /** Whether the provider's sign-up is open: an address with no account is mailed a link that creates one. */
+    open: boolean;
+    /** Whether the day's cap on sign-in mails is reached, so an address with no account gets no link until the next UTC day; false with sign-up closed. A failed read is logged and answers false, so the sign-in page still renders. */
+    paused(): Promise<boolean>;
+  };
   /** Invite-only user management. */
   users: AuthProvider["users"];
 };
@@ -415,6 +422,21 @@ export function createAuth(opts: CreateAuthOptions): StackAuth {
         return notFoundResponse();
       }
       return provider.handler(req);
+    },
+
+    signUp: {
+      open: provider.signUp !== undefined,
+      async paused() {
+        if (!provider.signUp) return false;
+        try {
+          return await provider.signUp.paused();
+        } catch (error) {
+          console.error("[auth] reading whether sign-up is paused failed", {
+            message: errorMessage(error),
+          });
+          return false;
+        }
+      },
     },
 
     users: provider.users,

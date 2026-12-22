@@ -284,3 +284,38 @@ describe("users", () => {
     expect(createAuth({ provider, assume: DEFAULT_ASSUME }).users).toBe(provider.users);
   });
 });
+
+describe("signUp", () => {
+  it("says sign-up is closed and never paused for a provider without it", async () => {
+    const auth = createAuth({ provider: recordingProvider(), assume: DEFAULT_ASSUME });
+    expect(auth.signUp.open).toBe(false);
+    expect(await auth.signUp.paused()).toBe(false);
+  });
+
+  it("says open, and paused as the provider does", async () => {
+    const paused = vi.fn(async () => true);
+    const provider = { ...recordingProvider(), signUp: { paused } };
+    const auth = createAuth({ provider, assume: DEFAULT_ASSUME });
+    expect(auth.signUp.open).toBe(true);
+    expect(await auth.signUp.paused()).toBe(true);
+    paused.mockResolvedValueOnce(false);
+    expect(await auth.signUp.paused()).toBe(false);
+  });
+
+  it("answers not paused, and logs, when the provider cannot read the count", async () => {
+    const provider = {
+      ...recordingProvider(),
+      signUp: { paused: vi.fn(async () => Promise.reject(new Error("no such table"))) },
+    };
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const auth = createAuth({ provider, assume: DEFAULT_ASSUME });
+      expect(await auth.signUp.paused()).toBe(false);
+      expect(error).toHaveBeenCalledWith("[auth] reading whether sign-up is paused failed", {
+        message: "no such table",
+      });
+    } finally {
+      error.mockRestore();
+    }
+  });
+});
