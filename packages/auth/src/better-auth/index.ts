@@ -14,14 +14,14 @@ import type { AuthProvider, AuthResult } from "../types.ts";
 import { createAssume } from "./assume.ts";
 import { rememberInstance } from "./instance.ts";
 import { betterAuthPasswords } from "./password.ts";
-import type { SignUp } from "./sign-up.ts";
+import { createLinkLimiter, type LinkLimiter, resolveSignUp, type SignUp } from "./sign-up.ts";
 import type { AuthTables, SignUpLimitTable } from "./tables.ts";
 import { createUsers, normaliseEmail } from "./users.ts";
 
 /**
  * The self-hosted provider: Better Auth running in the app, over the app's own database. Users, sessions, linked accounts and magic-link tokens live in the tables of `./tables.ts`, and who may sign in is managed by `./users.ts`. This module only configures Better Auth and adapts it to `AuthProvider`.
  *
- * Invite-only throughout: no sign-in path creates a user. Off unless the app opts in —
+ * Invite-only unless the app opens sign-up with `signUp`: closed, no sign-in path creates a user, and a person exists because `./users.ts` added them. Open, anyone gets an account by opening an emailed link or by signing in with a Google address Google reports verified; every other way to create a user stays refused, and the mail a stranger's request brings is counted and capped by `./sign-up.ts`. Off unless the app opts in —
  * - `emailAndPassword`: passwords, for an app that keeps them. Sign-up is forced off, and the HTTP password routes stay unserved (`PASSWORD_ROUTES`, refused by `disabledPaths` and again by `createAuth`'s handler): the app reaches them through `StackAuth.signInWithPassword` and `StackAuth.password` (`./password.ts`).
  * Deliberately absent —
  * - the generic OAuth plugin: it registers its providers as first-class social sign-in providers, reachable through /sign-in/social and /sign-in/oauth2, outside the Google settings below;
@@ -85,11 +85,31 @@ const magicLinkBody = (email: string, next: string) => ({
 });
 
 export function betterAuthProvider(opts: BetterAuthProviderOptions): AuthProvider {
-  const auth = createInstance(opts);
+  const caps = resolveSignUp(opts.signUp);
+  const ttlSeconds = opts.magicLinkTtlSeconds ?? 60 * 15;
+  let limiter: LinkLimiter | null = null;
+  if (caps) {
+    const table = opts.tables.signUpLimit;
+    if (!table) {
+      throw new Error(
+        "signUp is open but tables has no signUpLimit: export it from the app's schema and pass it",
+      );
+    }
+    limiter = createLinkLimiter({
+      db: opts.db,
+      table,
+      secret: opts.secret,
+      caps,
+      windowSeconds: ttlSeconds,
+    });
+  }
+  const auth = createInstance(opts, ttlSeconds, limiter);
 
   return rememberInstance(
     {
       ...(opts.emailAndPassword ? { password: betterAuthPasswords(auth) } : {}),
+
+      ...(limiter ? { signUp: { paused: limiter.paused } } : {}),
 
       handler: (req) => auth.handler(req),
 
@@ -169,10 +189,15 @@ export function betterAuthProvider(opts: BetterAuthProviderOptions): AuthProvide
   );
 }
 
-function createInstance(opts: BetterAuthProviderOptions) {
+/** `limiter` is present exactly when sign-up is open; it counts the mail and answers whether a link may be sent. */
+function createInstance(
+  opts: BetterAuthProviderOptions,
+  ttlSeconds: number,
+  limiter: LinkLimiter | null,
+) {
   const { db, tables, mailer } = opts;
+  const open = limiter !== null;
   const userModel = getTableName(tables.appUser);
-  const ttlSeconds = opts.magicLinkTtlSeconds ?? 60 * 15;
   const ttlMinutes = Math.round(ttlSeconds / 60);
 
   return betterAuth({
@@ -209,9 +234,9 @@ function createInstance(opts: BetterAuthProviderOptions) {
             google: {
               clientId: opts.google.clientId,
               clientSecret: opts.google.clientSecret,
-              // Google never creates a user: an email nobody added is refused with `signup_disabled`.
-              disableImplicitSignUp: true,
-              disableSignUp: true,
+              // Closed, Google never creates a user: an email nobody added is refused with `signup_disabled`. Open, it creates one for an address Google reports verified (`validateUserInfo` refuses the rest).
+              disableImplicitSignUp: !open,
+              disableSignUp: !open,
             },
           },
         }
@@ -228,11 +253,17 @@ function createInstance(opts: BetterAuthProviderOptions) {
       additionalFields: {
         role: { type: "string", required: false, input: false, defaultValue: "user" },
       },
-      // The backstop: no OAuth sign-in ever creates a user. In 1.7.6 the id-token path of /sign-in/social honoured a caller's `requestSignUp: true` over `disableImplicitSignUp`, and read only `provider.disableSignUp` (a property Google's provider never sets) — Google's setting lives in `provider.options.disableSignUp` — so without this, anyone could POST their own Google id token and get a user. 1.7.7 fixed that by also reading `provider.options?.disableSignUp`; `requestSignUp` still overrides `disableImplicitSignUp` by design. Kept as defence in depth: it runs inside createUser, whatever route got there.
-      validateUserInfo: async ({ source }) =>
-        source.method === "oauth" && source.action === "create-user"
-          ? { error: "signup_disabled", errorDescription: "signup disabled" }
-          : undefined,
+      // The backstop, run inside createUser whatever route got there, and only when a user is created. Closed, it refuses every method. Open, it lets an opened magic link through, and Google only for an address Google reports verified; any other method is refused. In 1.7.6 the id-token path of /sign-in/social honoured a caller's `requestSignUp: true` over `disableImplicitSignUp`, and read only `provider.disableSignUp` (a property Google's provider never sets) — Google's setting lives in `provider.options.disableSignUp` — so without this, anyone could POST their own Google id token and get a user. 1.7.7 fixed that by also reading `provider.options?.disableSignUp`; `requestSignUp` still overrides `disableImplicitSignUp` by design. Kept as defence in depth.
+      validateUserInfo: async ({ user, source }) => {
+        if (source.action !== "create-user") return undefined;
+        if (open && source.method === "magic-link") return undefined;
+        if (open && source.method === "oauth") {
+          return user.emailVerified === true
+            ? undefined
+            : { error: "email_not_verified", errorDescription: "email not verified" };
+        }
+        return { error: "signup_disabled", errorDescription: "signup disabled" };
+      },
     },
     session: {
       // Database sessions: every request reads the row, so deleting it signs the person out.
@@ -245,6 +276,17 @@ function createInstance(opts: BetterAuthProviderOptions) {
       },
     },
     databaseHooks: {
+      // A user Better Auth creates is named as typed, trimmed and cut to 100 characters, or for the part of the address before `@` when no name was given.
+      user: {
+        create: {
+          before: async (row) => {
+            const name = typeof row.name === "string" ? row.name.trim() : "";
+            return {
+              data: { ...row, name: name === "" ? row.email.split("@")[0] : name.slice(0, 100) },
+            };
+          },
+        },
+      },
       // Better Auth stores no third-party API token (security rule 7): a provider's access, refresh and id tokens are dropped before every account write.
       account: {
         create: { before: async (row) => ({ data: withoutTokens(row) }) },
@@ -262,35 +304,44 @@ function createInstance(opts: BetterAuthProviderOptions) {
         secure: opts.baseURL.startsWith("https://"),
       },
     },
-    // Sign-in is invite-only and links are single-use; no route counts its callers.
+    // Off: Better Auth's limiter keys on the client's address, which nothing here trusts, and never sees in-process `auth.api` calls. With sign-up open the mail is counted in `./sign-up.ts`, whichever way the request came.
     rateLimit: { enabled: false },
     // Only password sign-in logs the refusals it filters; without passwords Better Auth logs as it does by default.
     ...(opts.emailAndPassword ? { logger: { log: logWithoutSignInDetail } } : {}),
     plugins: [
       magicLink({
         expiresIn: ttlSeconds, // and single use
-        // There is no public sign-up: a user row is added out of band (./users.ts).
-        disableSignUp: true,
+        // Closed, opening a link never creates a user: a user row is added out of band (./users.ts). Open, it creates one for the address the link was mailed to.
+        disableSignUp: !open,
         // The token is stored hashed, so a copy of the database (every dev branch is one) holds no link that works.
         storeToken: "hashed",
         sendMagicLink: async ({ email, url }, ctx) => {
-          // The plugin calls this for EVERY address and then answers 200 either way, so the enumeration guard lives here: an unknown address is sent nothing and looks identical to a known one. Resolved through Better Auth's own adapter, not a query in this layer.
-          const existing = await ctx?.context.internalAdapter.findUserByEmail(
-            normaliseEmail(email),
-          );
-          if (!existing?.user) return;
+          // The plugin calls this for EVERY address and then answers 200 either way, so the enumeration guard lives here: whether a mail goes out is decided here, and every address gets the same answer. Resolved through Better Auth's own adapter, not a query in this layer.
+          const address = normaliseEmail(email);
+          const user = (await ctx?.context.internalAdapter.findUserByEmail(address))?.user;
 
-          // Inside `linkWithoutMail`: the link is handed back, not mailed.
+          // Inside `linkWithoutMail`: the link is handed back for a user, not mailed, and nothing is counted.
           const capture = withoutMail.getStore();
           if (capture) {
-            capture.url = url;
+            if (user) capture.url = url;
             return;
           }
 
+          const text = `Sign in: ${url}\n\nThe link works once and expires in ${ttlMinutes} minutes.`;
+
+          // Closed: only a user is sent a link; an unknown address is sent nothing.
+          if (!limiter) {
+            if (!user) return;
+            await mailer.send({ to: user.email, subject: "Your sign-in link", text });
+            return;
+          }
+
+          // Open: the request is counted before anything is sent; a count that cannot be written throws, and nothing is sent. A request held back by a cap answers as a mailed one.
+          if (!(await limiter.admit(address, Boolean(user)))) return;
           await mailer.send({
-            to: existing.user.email,
+            to: user ? user.email : address,
             subject: "Your sign-in link",
-            text: `Sign in: ${url}\n\nThe link works once and expires in ${ttlMinutes} minutes.`,
+            text: `${text}\n\nIf you didn't ask for this link, you can ignore this email.`,
           });
         },
       }),
