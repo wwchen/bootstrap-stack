@@ -1,4 +1,4 @@
-// `stack user:create <email> [--admin] [--preview]` adds a real user to sign in as, through the app's own auth object (the loader `authSettings({ auth })` gives `stack.config.ts`). Sign-in never creates users; this is how the first admin exists. A duplicate email is an error, not a silent no-op.
+// `stack user:create <email> [--admin] [--preview]` adds a real user to sign in as, through the app's own auth object (the loader `authSettings({ auth })` gives `stack.config.ts`). Sign-in creates a user only where the app opens sign-up, and never an admin; this is how the first admin exists. A duplicate email is an error, not a silent no-op.
 //
 // `stack user:role <email> <admin|user> [--preview]` changes an existing user's role the same way.
 //

@@ -17,7 +17,7 @@ Requires Node 24. The peer dependencies are exact pins: `next`; `typescript` tak
 | `@wwchen/stack/configs/tsconfig.next.json`, `/configs/biome.json`, `/configs/vitest` | shared tool configs, consumed with `extends` or an import; `/configs/vitest` is `stackVitestConfig(overrides, { fragments })`, whose `fragments` are required (an app passes the generated `src/stack/env.ts`'s, whatever packages it has, so each package's test values reach its tests; a package's own test config passes its own list or `[]`) |
 | `@wwchen/stack/testing/next` | tests only: `inServerAction` runs a function in a real Next server-action scope, `thrownBy` reads a `redirect()`/`notFound()` |
 
-Sign-in and mail are [`@wwchen/stack-auth`](../auth) and [`@wwchen/stack-notify`](../notify). Sign-in never creates users: every user is added first (`stack user:create`, a command of `@wwchen/stack-auth`), has an email, and the email is unique, trimmed and lower-cased.
+Sign-in and mail are [`@wwchen/stack-auth`](../auth) and [`@wwchen/stack-notify`](../notify). Sign-in is invite-only unless the app opens sign-up: a user is added first (`stack user:create`, a command of `@wwchen/stack-auth`) or, where sign-up is open, signs up by proving they hold their address. Every user has an email, and the email is unique, trimmed and lower-cased.
 
 ## The `stack` command
 

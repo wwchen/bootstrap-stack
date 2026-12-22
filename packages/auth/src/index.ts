@@ -125,7 +125,7 @@ export type StackAuth = {
     /** Whether the day's cap on sign-in mails is reached, so an address with no account gets no link until the next UTC day; false with sign-up closed. A failed read is logged and answers false, so the sign-in page still renders. */
     paused(): Promise<boolean>;
   };
-  /** Invite-only user management. */
+  /** User management: adding, listing, changing roles and removing users. */
   users: AuthProvider["users"];
 };
 

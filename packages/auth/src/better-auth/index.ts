@@ -53,7 +53,7 @@ type BaseOptions = {
   /** Better Auth's signing secret (32+ random characters). */
   secret: string;
   mailer: Mailer;
-  /** Sign in with Google, for users already added. Omit to offer magic links only. */
+  /** Sign in with Google: for users already added, and with sign-up open for an address Google reports verified. Omit to offer magic links only. */
   google?: { clientId: string; clientSecret: string };
   /** How long a sign-in link works. Defaults to 15 minutes. */
   magicLinkTtlSeconds?: number;
