@@ -95,6 +95,18 @@ describe("sign-in functions pass only a safe next to the provider", () => {
       ["google", "/"],
     ]);
   });
+
+  it("a next longer than 2,048 characters is not one", async () => {
+    const provider = recordingProvider();
+    const auth = createAuth({ provider, assume: DEFAULT_ASSUME });
+    const long = `/${"a".repeat(2_048)}`;
+
+    await asAction(() => auth.requestMagicLink({ email: "pat@example.com", next: long }));
+    await asAction(() => auth.startGoogleSignIn(long));
+
+    expect(vi.mocked(provider.signIn.magicLink).mock.calls).toEqual([["pat@example.com", "/"]]);
+    expect(vi.mocked(provider.signIn.oauth).mock.calls).toEqual([["google", "/"]]);
+  });
 });
 
 describe("no sign-in limit", () => {
