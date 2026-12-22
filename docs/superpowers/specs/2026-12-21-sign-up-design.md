@@ -1,6 +1,6 @@
 # Sign-up: anyone may create an account, where the app says so
 
-Date: 2026-12-21 · Status: proposed
+Date: 2026-12-21 · Status: approved
 
 Project 1 of `2026-12-21-three-kinds-of-app-roadmap.md`: what a members' site needs that sign-in does not give. It lives in `@wwchen/stack-auth` and the template.
 
