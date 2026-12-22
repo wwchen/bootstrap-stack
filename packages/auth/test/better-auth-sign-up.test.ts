@@ -465,6 +465,30 @@ describe("a signed-in person's own row", () => {
     expect(short.status).toBe(200);
     expect((await userByEmail(email)).image).toBe(url(200));
   });
+
+  it("refuses a name that is not a string", async () => {
+    const email = "name-not-string@example.com";
+    const cookie = await signInByMagicLink(open, h.sink, email);
+    const before = (await userByEmail(email)).name;
+
+    for (const name of [["N".repeat(5_000)], { a: "N".repeat(5_000) }]) {
+      const response = await open.handler(post("/update-user", { name }, cookie));
+      expect(response.status).toBe(400);
+      expect((await userByEmail(email)).name).toBe(before);
+    }
+  });
+
+  it("stores no image that is not a string", async () => {
+    const email = "image-not-string@example.com";
+    const cookie = await signInByMagicLink(open, h.sink, email);
+
+    const response = await open.handler(
+      post("/update-user", { image: ["I".repeat(5_000)] }, cookie),
+    );
+
+    expect(response.status).toBe(200);
+    expect((await userByEmail(email)).image).toBeNull();
+  });
 });
 
 describe("the provider's settings", () => {

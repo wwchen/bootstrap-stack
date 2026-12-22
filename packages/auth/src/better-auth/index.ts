@@ -284,13 +284,22 @@ function createInstance(
             return { data: { ...row, name: name === "" ? row.email.split("@")[0] : name } };
           },
         },
-        // Open, anyone can hold a session, and /update-user writes `name` and `image` as sent: a name it carries is trimmed and cut to 100 characters, and an image longer than 2,048 characters is stored as null. Only those two keys are touched, so an update Better Auth makes itself (marking an email verified) passes as it was. Closed, nothing is changed.
+        // Open, anyone can hold a session, and /update-user writes `name` and `image` as sent, of any type: a name it carries is trimmed and cut to 100 characters, and one that is not a string is refused (400); an image that is not a string of at most 2,048 characters is stored as null. Only those two keys are touched, and an update that carries neither (Better Auth's own, such as marking an email verified) passes as it was. Closed, nothing is changed.
         update: {
           before: async (row) => {
             if (!open) return undefined;
             const data: { name?: string; image?: null } = {};
-            if (typeof row.name === "string") data.name = boundedName(row.name);
-            if (typeof row.image === "string" && row.image.length > MAX_IMAGE_LENGTH) {
+            if (row.name !== undefined) {
+              if (typeof row.name !== "string") {
+                throw APIError.fromStatus("BAD_REQUEST", { message: "name must be a string" });
+              }
+              data.name = boundedName(row.name);
+            }
+            if (
+              row.image !== undefined &&
+              row.image !== null &&
+              !(typeof row.image === "string" && row.image.length <= MAX_IMAGE_LENGTH)
+            ) {
               data.image = null;
             }
             return Object.keys(data).length === 0 ? undefined : { data };

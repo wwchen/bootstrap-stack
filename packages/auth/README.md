@@ -101,7 +101,7 @@ It decides the four places that make or refuse a user, and none of them reads an
 - **Google:** open and configured, a first "Continue with Google" for an address with no account creates the user, as a `user`, with Google's name. A member's first Google sign-in attaches to their account only when Google reports the address verified, in either mode. Google sends no mail, so nothing is counted.
 - **The last check** (`user.validateUserInfo`), which runs whenever Better Auth would create a user, whatever route got there: closed, it refuses every one (`signup_disabled`). Open, it lets an opened link through, and Google only for an address Google reports verified; an unverified one is refused with `email_not_verified`, so the page can say why. Every other way to create a user stays refused: signing in without mail reaches existing users only, and passwords never sign anyone up.
 
-Open, it also bounds what a signed-in person stores in their own row through `POST /api/auth/update-user`: a name is trimmed and cut to 100 characters, as when the user is created, and an image longer than 2,048 characters is stored as null.
+Open, it also bounds what a signed-in person stores in their own row through `POST /api/auth/update-user`: a name is trimmed and cut to 100 characters, as when the user is created, and one that is not a string is refused with 400; an image that is not a string of at most 2,048 characters is stored as null.
 
 ### The table
 
