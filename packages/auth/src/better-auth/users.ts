@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { asc, eq } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
-import { normaliseEmail } from "../email.ts";
+import { normaliseEmail, validEmail } from "../email.ts";
 import type { AppUser, AuthProvider, Role } from "../types.ts";
 import type { AuthTables } from "./tables.ts";
 
@@ -35,7 +35,6 @@ export class UserNotFoundError extends Error {
 
 export { normaliseEmail };
 
-const emailSchema = z.email();
 const uuidSchema = z.uuid();
 
 // biome-ignore lint/suspicious/noExplicitAny: the app's schema type is the app's; these tables are ours.
@@ -92,10 +91,8 @@ export function createUsers(db: Database, tables: AuthTables): AuthProvider["use
 
   return {
     async add(rawEmail, role = "user") {
-      const email = normaliseEmail(rawEmail);
-      if (!emailSchema.safeParse(email).success) {
-        throw new Error(`"${rawEmail}" is not a valid email address`);
-      }
+      const email = validEmail(rawEmail);
+      if (email === null) throw new Error(`"${rawEmail}" is not a valid email address`);
       const [inserted] = await db
         .insert(appUser)
         .values({

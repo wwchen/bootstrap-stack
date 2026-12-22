@@ -8,7 +8,7 @@ import { nextCookies } from "better-auth/next-js";
 import { magicLink } from "better-auth/plugins/magic-link";
 import { getTableName } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import { z } from "zod";
+import { validEmail } from "../email.ts";
 import { PASSWORD_ROUTES } from "../password-routes.ts";
 import type { AuthProvider, AuthResult } from "../types.ts";
 import { createAssume } from "./assume.ts";
@@ -383,14 +383,6 @@ function createInstance(
       nextCookies(),
     ],
   });
-}
-
-const emailSchema = z.email().max(254);
-
-/** The address as stored and counted, or null when it is not an email of at most 254 characters. */
-function validEmail(raw: string): string | null {
-  const email = normaliseEmail(raw);
-  return emailSchema.safeParse(email).success ? email : null;
 }
 
 const MAX_NAME_LENGTH = 100;

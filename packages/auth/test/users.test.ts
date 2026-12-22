@@ -61,6 +61,15 @@ describe("users.add", () => {
     await expect(h.provider.users.add("   ")).rejects.toThrow(/email/);
   });
 
+  it("refuses an email longer than 254 characters, the longest a sign-in link is sent to", async () => {
+    const long = (length: number) => `${"a".repeat(length - "@example.com".length)}@example.com`;
+
+    await expect(h.provider.users.add(long(255))).rejects.toThrow(/email/);
+    expect(await h.database.db.select().from(appUser)).toHaveLength(0);
+
+    expect(await h.provider.users.add(long(254))).toMatchObject({ email: long(254) });
+  });
+
   it("is backed by the database: an email that is not normalised cannot be stored", async () => {
     await expect(
       h.database.db.insert(appUser).values({ id: randomUUID(), name: "x", email: "X@example.com" }),
