@@ -344,3 +344,80 @@ Nothing is required. To sign in without mail on previews, which the default (`"s
 ### Order
 
 Run the upgrade, then `stack db:upgrade`, then `stack sync`, as `copier update` does: the upgrade exports `assumeEvent` from the schema, which `stack db:upgrade` needs to generate the table, and `stack sync` writes `src/lib/assume.ts`, which `src/lib/auth.ts` now imports. Then make the edits above, and run `stack check`, `stack doctor` and `pnpm typecheck` before merging.
+
+## 0.16: sign-up, where the app opens it
+
+0.16 lets an app open sign-up with one option in `src/lib/auth.ts`: anyone then gets an account by opening a link mailed to their address, or with a Google address Google reports verified, and the mail that brings is counted and capped. It is described in [`@wwchen/stack-auth`'s README](../packages/auth/README.md#open-sign-up), and running an app with it in [the runbook](runbook.md#open-sign-up). An app stays invite-only unless it opens sign-up, so the upgrade has nothing to do: it rewrites no file of the app's, and the database does not change, because the counting table, `sign_up_limit`, exists only in an app whose schema exports it. `stack sync` rewrites sign-in's blocks in `AGENTS.md` and `CLAUDE.md`, whose first rule says where sign-in creates a user and whose table lists `stack user:remove`, which removes a user from the command line in every app with sign-in.
+
+### Opening sign-up in an existing app
+
+1. **`src/db/schema.ts`:** add `signUpLimit` to the tables taken from `authTables()`:
+
+   ```ts
+   export const { appUser, session, account, verification, assumeEvent, signUpLimit } = authTables();
+   ```
+
+2. **`src/lib/auth.ts`:** import `signUpLimit` from `../db/schema.ts`, add it to `betterAuthProvider`'s `tables`, and pass `signUp: { open: true }`. The options' type requires the table with sign-up open, so typecheck fails until both are there:
+
+   ```ts
+   provider: betterAuthProvider({
+     db,
+     tables: { appUser, session, account, verification, assumeEvent, signUpLimit },
+     baseURL: env.APP_URL,
+     secret: env.BETTER_AUTH_SECRET,
+     mailer,
+     // Anyone may create an account, by emailed link or with Google.
+     signUp: { open: true },
+     …
+   }),
+   ```
+
+3. **The migration:** run `pnpm db:generate add_sign_up_limit` and commit what it writes to `drizzle/`. It adds one table, and the build applies it before the code that counts serves.
+4. **The sign-in page, `src/app/(auth)/sign-in/page.tsx`:** it is scaffold-once, so an app's own page is the one it was created with, and the page of an app created before 0.16 words itself for an invite-only app ("If this address can sign in here, a link is on its way."). Compare it with `template/` and make the four changes below. Each reads `auth.signUp`, so with sign-up closed the page says what it says in an invite-only app. In the page's component, read it once and pass `open` to `noticeFor`:
+
+   ```tsx
+   const { open } = auth.signUp;
+   const paused = open && (await auth.signUp.paused());
+   const notice = noticeFor(params, open);
+   ```
+
+   - **The line under the heading,** directly after the `<h1>`:
+
+     ```tsx
+     {open ? <p>New here? Enter your email and we'll set up your account.</p> : null}
+     ```
+
+   - **The paused notice,** after the notice's `<Banner>` and before the form. `paused()` is true once the day's count of sign-in links has reached `linksPerDay`, and the notice shows to everyone until the next UTC day:
+
+     ```tsx
+     {paused ? (
+       <Banner status="info">
+         New accounts by email are paused until tomorrow. If you already have an account, sign in
+         as usual.
+       </Banner>
+     ) : null}
+     ```
+
+   - **The answer after a request:** `noticeFor` takes `open: boolean` as its second argument, and answers `sent=1` with sign-up open before its existing `sent=1` notice:
+
+     ```tsx
+     if (first(params.sent) === "1" && open) {
+       return {
+         status: "success",
+         text: "Check your email for a link. If none arrives in a few minutes, try again later.",
+       };
+     }
+     ```
+
+   - **The sentence for a Google address that is not verified,** in an app with Google sign-in: Better Auth refuses it with `email_not_verified` for an address with no account and `account_not_linked` for a member's. In `noticeFor`, before the notice for `signup_disabled` and `account_not_linked`:
+
+     ```tsx
+     if (open && (error === "email_not_verified" || error === "account_not_linked")) {
+       return {
+         status: "error",
+         text: "Google has not verified this email address. Use an emailed link instead.",
+       };
+     }
+     ```
+
+Before deploying, read the runbook's "Open sign-up": set `linksPerDay` below the mail plan's daily quota, and make sure the app's tests sign no one address in by mailed link more often than `linksPerAddress` (default 3) in a link's lifetime: past it, that address is mailed nothing.

@@ -28,7 +28,7 @@ For an app with a database (`@wwchen/stack-db` in `package.json`). An app withou
    - Neon will not delete a branch that has children. If `seed` has dev or preview branches, the command lists them and stops. Delete them (`neon branches delete <name>`), re-run, then re-create them (`stack dev-setup`, `stack neon reset-preview`). It never deletes them itself.
 4. `stack dev-setup` creates your `dev/<os-user>` branch from `seed` and migrates it. `stack with-neon <command>` runs a command against it. `with-neon`, `dev-setup` and `user:create` refuse a `NEON_DEV_BRANCH` that is not a dev branch: `seed`, `seed-next`, `preview`, `production`, or whatever the default branch is called.
 5. `pnpm exec stack user:create you@example.com --admin` adds you on your dev branch (it finds the branch as `with-neon` does), so you can sign in locally. Locally, sign-in links are not mailed: they land in `.magic-links.log` at the app's root.
-6. `pnpm exec stack user:role someone@example.com admin` (or `user`) changes an existing user's role the same way. An unknown email is an error, and demoting the last admin is refused; either way nothing changes.
+6. `pnpm exec stack user:role someone@example.com admin` (or `user`) changes an existing user's role the same way. An unknown email is an error, and demoting the last admin is refused; either way nothing changes. `pnpm exec stack user:remove someone@example.com` removes a user, with their sessions and linked accounts, the same way; an unknown email is an error, and removing the last admin is refused.
 7. `pnpm exec stack run scripts/<name>.ts [args]` runs one of the app's scripts with Node's type stripping and the same database `user:create` uses: your dev branch, then `.env` for whatever is still unset; `ENV_FILE=<file>` is the deliberate opt-in, production included. Arguments and exit code pass through.
 
 **No Neon at hand:** `pnpm exec stack dev --pglite` serves PGlite (the app's own `@electric-sql/pglite` and `@electric-sql/pglite-socket` devDependencies) on a free loopback port with its data in `.local-db/` (git-ignored), runs the migrations, runs `db/seed.ts` the first time, and starts `next dev` against it with `DATABASE_URL_UNPOOLED` empty, so a Neon URL in `.env` is never used. The server stops when `next dev` does. PGlite serves one connection, so nothing else can use that database meanwhile. Delete `.local-db/` to start again from the seed. Plain `stack dev` is `next dev` on your dev branch.
@@ -44,7 +44,7 @@ A build step cannot change the `DATABASE_URL` a preview deployment uses at runti
 
 ### Signing in on a preview
 
-`preview` holds only `db/seed.ts`'s fake users, and sign-in never creates one: an email that is not a user is sent nothing and shown no error (the anti-enumeration guard), so your own email silently gets no link. Add yourself to `preview`:
+`preview` holds only `db/seed.ts`'s fake users. In an invite-only app sign-in never creates a user: an email that is not a user is sent nothing and shown no error (the anti-enumeration guard), so your own email silently gets no link. In an app that opens sign-up, your link creates your account, with the role `user`. To be a user there in an invite-only app, or an admin in either, add yourself to `preview`:
 
 ```sh
 pnpm exec stack user:create you@example.com --admin --preview
@@ -55,7 +55,7 @@ pnpm exec stack user:create you@example.com --admin --preview
 - `stack neon reset-preview` re-cuts `preview` from `seed` and drops the row: add it again after each reset.
 - Then ask for a link on the preview. Previews run with `NODE_ENV=production`, so it is mailed through Preview's own `RESEND_API_KEY` and `EMAIL_FROM` (§3), and it points at the deployment's own URL as long as Preview leaves `APP_URL` unset (the stack derives it from `VERCEL_BRANCH_URL`, else `VERCEL_URL`).
 
-**Without mail.** A preview can also sign you in with no mail, as a user that already exists on `preview` (it never creates one). With `assume.signInWithoutMail.preview` at its default, `"secret"`:
+**Without mail.** A preview can also sign you in with no mail, as a user that already exists on `preview` (it never creates one, even in an app that opens sign-up). With `assume.signInWithoutMail.preview` at its default, `"secret"`:
 
 1. Set `PREVIEW_SIGN_IN_SECRET` for Preview (§3) and redeploy. Without it, or with fewer than 32 characters, signing in without mail is off on previews.
 2. On the preview's sign-in page, the form "Email (without mail)" takes the email and the secret and signs you in.
@@ -114,7 +114,7 @@ Whether Preview's `DATABASE_URL` is production's database can only be told from 
 
 ### First admin (production)
 
-Sign-in never creates users, so production's first admin is added from your machine, on purpose:
+In an invite-only app sign-in never creates a user, so production's first admin is added from your machine, on purpose:
 
 ```sh
 # With no branch named, `neon connection-string` uses the default branch: production.
@@ -123,7 +123,19 @@ ENV_FILE=.env.production-admin pnpm exec stack user:create you@example.com --adm
 rm .env.production-admin
 ```
 
-`ENV_FILE` is the deliberate opt-in: local tooling refuses production's database without it, and with it `user:create` uses that file instead of your dev branch. `.env*` is git-ignored; delete the file anyway. Everyone else is added the same way, or by an admin through the app.
+`ENV_FILE` is the deliberate opt-in: local tooling refuses production's database without it, and with it `user:create` uses that file instead of your dev branch. `.env*` is git-ignored; delete the file anyway. In an invite-only app everyone else is added the same way, or by an admin through the app.
+
+In an app that opens sign-up, the owner can also sign up on the production site like anyone else and then be given the role the same way, with `ENV_FILE=.env.production-admin pnpm exec stack user:role you@example.com admin`.
+
+### Open sign-up
+
+An app opens sign-up with `signUp: { open: true }` in `src/lib/auth.ts` (a new app, by answering Copier's `sign_up` question yes). Then anyone gets an account by opening a link mailed to their address, or with Google for an address Google reports verified, and the mail that brings is counted and capped. The option, its two caps and the `sign_up_limit` table it needs are in [`@wwchen/stack-auth`'s README](../packages/auth/README.md#open-sign-up).
+
+- **`linksPerDay` against the mail plan.** `linksPerDay` (default 50) is how many sign-in links the app mails in a UTC day before it stops mailing addresses with no account. It counts every link, those of members (people with an account) included, so set it below the daily quota of the app's Resend plan, less what other apps sharing that plan send (§7), and raise it with the plan: `signUp: { open: true, linksPerDay: 80 }`.
+- **What a pause looks like.** Once the day's count reaches `linksPerDay`, the sign-in page shows everyone "New accounts by email are paused until tomorrow. If you already have an account, sign in as usual." above the form until the next UTC day. A new person is mailed nothing meanwhile; members still get their links, and Google still creates accounts. The request that reached the cap writes one warning to the server's log (the deployment's runtime logs in Vercel): `Sign-up: the day's cap of 50 sign-in links is reached; addresses with no account get no link until the next UTC day.`, with the app's own cap in place of 50. A pause most days means the cap is below what the app needs, or someone is using up the count.
+- **Removing an account.** `stack user:remove <email>` removes a user, with their sessions and linked accounts, from your machine as in "First admin (production)": `ENV_FILE=.env.production-admin pnpm exec stack user:remove someone@example.com`. Remove an account that asks for links to spend the app's mail: one address can be mailed `linksPerAddress` links (default 3) every link lifetime, the day's cap never holds back a member's link, and over a day that is more than a small mail plan's quota. The last admin is refused. A row of the app's own tables that references the user goes as its foreign key's `on delete` says; with no `on delete`, the removal fails with the database's error and nothing is removed.
+- **More than the caps.** Nothing is keyed on a client address. An app that needs more puts its platform's firewall in front of the sign-in page and `/api/auth` (on Vercel, the project's Firewall rules).
+- **Test suites.** The caps hold in every environment. A test suite that signs one address in by mailed link more often than `linksPerAddress` times in a window (a link's lifetime, 15 minutes by default) is mailed nothing past the cap, and its next sign-in waits for a link that never comes. Sign that address in without mail (`POST /api/auth/without-mail`, §2), or raise `linksPerAddress` for the tests.
 
 ### Storybook previews: a second Vercel project
 

@@ -2,7 +2,7 @@
 
 ## Sign-in
 
-Better Auth, self-hosted, through `@wwchen/stack-auth`: email magic link, optional Google for added users.
+Better Auth, self-hosted, through `@wwchen/stack-auth`: email magic link, optional Google.
 
 | Task | Command |
 |---|---|
@@ -12,7 +12,7 @@ Better Auth, self-hosted, through `@wwchen/stack-auth`: email magic link, option
 | Remove a user | `stack user:remove <email>` (their sessions and linked accounts go too; the last admin is refused) |
 | Sign in without mail (lower environments) | `POST /api/auth/without-mail` with `{ "email": "…", "next": "/" }`, on a preview with header `x-preview-sign-in-secret: $PREVIEW_SIGN_IN_SECRET`; or the sign-in page's form |
 
-1. Everyone signs in by email; sign-in never creates a user.
+1. Everyone signs in by email. Sign-in creates a user only where `src/lib/auth.ts` opens sign-up (`signUp: { open: true }`), and only for an address its holder proved: by opening an emailed link, or by Google reporting it verified.
 2. Every user has an email: required, unique, lower-cased and trimmed.
 3. Sign-in links are single-use and expire; OAuth `state` is signed and bound to the browser that started the flow.
 4. Sessions: HttpOnly, Secure (when https), SameSite=Lax.
