@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.0](https://github.com/wwchen/bootstrap-stack/compare/v0.15.0...v0.16.0) (2026-12-22)
+
+
+### Features
+
+* **auth:** open sign-up, as an option of the sign-in provider ([#74](https://github.com/wwchen/bootstrap-stack/issues/74)) ([c59bd81](https://github.com/wwchen/bootstrap-stack/commit/c59bd81623417ef580214573be29013e4af5d61d))
+
 ## [0.15.0](https://github.com/wwchen/bootstrap-stack/compare/v0.14.1...v0.15.0) (2026-12-15)
 
 
