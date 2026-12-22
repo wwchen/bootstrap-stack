@@ -14,6 +14,7 @@ import { count, eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { betterAuthProvider } from "../src/better-auth/index.ts";
 import { betterAuthInstance } from "../src/better-auth/instance.ts";
+import { createAuth, DEFAULT_ASSUME } from "../src/index.ts";
 import type { AuthProvider } from "../src/types.ts";
 import * as userTableFixture from "./fixtures/user-table/schema.ts";
 import {
@@ -50,7 +51,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const { appUser, account } = fixtureTables;
+const { appUser, account, verification } = fixtureTables;
 
 const userCount = async (harness = h) => {
   const [{ n }] = await harness.database.db.select({ n: count() }).from(appUser);
@@ -488,6 +489,141 @@ describe("a signed-in person's own row", () => {
 
     expect(response.status).toBe(200);
     expect((await userByEmail(email)).image).toBeNull();
+  });
+});
+
+describe("what one request to /api/auth stores", () => {
+  const LONG = "N".repeat(1_000_000);
+
+  const verificationRows = () => h.database.db.select().from(verification);
+  const handlerOf = (provider: AuthProvider) =>
+    createAuth({ provider, assume: DEFAULT_ASSUME }).handler;
+
+  /** `body` posted with the `content-length` a client sends, which `new Request` leaves out. */
+  function postSized(path: string, body: object): Request {
+    const request = post(path, body);
+    request.headers.set("content-length", String(Buffer.byteLength(JSON.stringify(body))));
+    return request;
+  }
+
+  /** `body` posted as a stream, with no `content-length`. */
+  function postStreamed(path: string, body: object): Request {
+    const { headers, url } = post(path, body);
+    const init: RequestInit & { duplex: "half" } = {
+      method: "POST",
+      headers,
+      body: new Blob([JSON.stringify(body)]).stream(),
+      duplex: "half",
+    };
+    return new Request(url, init);
+  }
+
+  /** The value of the one row `run` adds to `verification`. */
+  async function storedBy(run: () => Promise<unknown>): Promise<Record<string, unknown>> {
+    const before = new Set((await verificationRows()).map((row) => row.id));
+    await run();
+    const added = (await verificationRows()).filter((row) => !before.has(row.id));
+    expect(added).toHaveLength(1);
+    return JSON.parse(added[0].value);
+  }
+
+  it("answers 413 to a request body over 16 KiB, and stores nothing", async () => {
+    const rows = await verificationRows();
+
+    for (const make of [postSized, postStreamed]) {
+      const response = await handlerOf(h.provider)(
+        make("/sign-in/magic-link", { email: "large-body@example.com", name: LONG }),
+      );
+
+      expect(response.status, make.name).toBe(413);
+      expect(await response.json()).toEqual({
+        error: { code: "body_too_large", message: "The request body is too large." },
+      });
+      expect(await verificationRows()).toEqual(rows);
+    }
+  });
+
+  it("serves a request body of 16 KiB or less as before", async () => {
+    const email = "small-body@example.com";
+    await h.provider.users.add(email);
+
+    for (const make of [postSized, postStreamed]) {
+      const before = countSinkLines(h.sink);
+      const response = await handlerOf(h.provider)(
+        make("/sign-in/magic-link", { email, callbackURL: "/" }),
+      );
+
+      expect(response.status, make.name).toBe(200);
+      const link = await waitForLink(h.sink, before, 2_000);
+      expect(sessionCookie(await handlerOf(h.provider)(new Request(link)))).toBeDefined();
+    }
+  });
+
+  it("answers 413 to a Google sign-in request over 16 KiB", async () => {
+    const rows = await verificationRows();
+
+    const response = await handlerOf(h.build({ google: GOOGLE }))(
+      post("/sign-in/social", { provider: "google", callbackURL: `/${LONG}` }),
+    );
+
+    expect(response.status).toBe(413);
+    expect(await verificationRows()).toEqual(rows);
+  });
+
+  it("stores no name with a link request where sign-up is closed", async () => {
+    const email = "closed-name@example.com";
+
+    const stored = await storedBy(async () => {
+      const response = await handlerOf(h.provider)(
+        post("/sign-in/magic-link", { email, name: "N".repeat(5_000) }),
+      );
+      expect(response.status).toBe(200);
+    });
+
+    expect(stored).toEqual({ type: "magic-link", email });
+  });
+
+  it("cuts the name a link request carries to 100 characters", async () => {
+    const email = "open-name@example.com";
+
+    const stored = await storedBy(async () => {
+      const response = await handlerOf(open)(
+        post("/sign-in/magic-link", { email, name: `  ${"N".repeat(5_000)}` }),
+      );
+      expect(response.status).toBe(200);
+    });
+
+    expect(stored).toEqual({ type: "magic-link", email, name: "N".repeat(100) });
+  });
+
+  it("refuses an email longer than 254 characters", async () => {
+    // A valid address but for its length: every label of the domain is within 63 characters.
+    const domain = `@${`${"d".repeat(60)}.`.repeat(3)}example.com`;
+    const long = (length: number) => `${"a".repeat(length - domain.length)}${domain}`;
+
+    for (const provider of [h.provider, open]) {
+      const rows = await verificationRows();
+      const limits = await limitRows();
+      const sink = countSinkLines(h.sink);
+
+      const response = await handlerOf(provider)(
+        post("/sign-in/magic-link", { email: long(255), callbackURL: "/" }),
+      );
+      expect(response.status).toBe(400);
+      expect(await provider.signIn.magicLink(long(255), "/")).toEqual({
+        ok: false,
+        code: "invalid_email",
+      });
+      expect(await provider.signIn.linkWithoutMail(long(255), "/")).toBeNull();
+
+      expect(await verificationRows()).toEqual(rows);
+      expect(await limitRows()).toEqual(limits);
+      expect(countSinkLines(h.sink)).toBe(sink);
+
+      // 254 characters, once trimmed, is an email.
+      expect(await provider.signIn.magicLink(` ${long(254)} `, "/")).toEqual({ ok: true });
+      expect(await verificationRows()).toHaveLength(rows.length + 1);
+    }
   });
 });
 

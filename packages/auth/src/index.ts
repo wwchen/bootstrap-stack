@@ -116,7 +116,7 @@ export type StackAuth = {
   };
   /** Ends the session's records of acting, then the session, and clears its cookie. A failure is logged and swallowed. */
   signOut(): Promise<void>;
-  /** For `app/api/auth/[...all]/route.ts`: `export const GET = auth.handler, POST = auth.handler`. While the session is acting, only reading the session and signing out are served. */
+  /** For `app/api/auth/[...all]/route.ts`: `export const GET = auth.handler, POST = auth.handler`. While the session is acting, only reading the session and signing out are served. A body over 16 KiB is refused with 413. */
   handler(req: Request): Promise<Response>;
   /** Whether anyone may get an account, for the sign-in page to word itself from. */
   signUp: {
@@ -153,6 +153,15 @@ const SERVED_WHILE_ACTING: ReadonlySet<string> = new Set([
 
 const notFoundResponse = () =>
   Response.json({ error: { code: "not_found", message: "Not found." } }, { status: 404 });
+
+/** The largest request body the handler passes to the provider. The provider stores parts of a body (a sign-in link's address and name, where an OAuth flow lands) before it knows who is asking, so the cap bounds what one request can store. */
+const MAX_BODY_BYTES = 16 * 1024;
+
+const bodyTooLargeResponse = () =>
+  Response.json(
+    { error: { code: "body_too_large", message: "The request body is too large." } },
+    { status: 413 },
+  );
 
 const NOT_ALLOWED = { ok: false, code: "not_allowed" } as const;
 
@@ -421,7 +430,8 @@ export function createAuth(opts: CreateAuthOptions): StackAuth {
       if (!SERVED_WHILE_ACTING.has(path) && (await resolve(req.headers))?.session.acting) {
         return notFoundResponse();
       }
-      return provider.handler(req);
+      const bounded = await withBoundedBody(req);
+      return bounded ? provider.handler(bounded) : bodyTooLargeResponse();
     },
 
     signUp: {
@@ -463,6 +473,35 @@ function proxyHops(env: EnvSource): number {
 function errorMessage(error: unknown): string {
   if (!(error instanceof Error)) return String(error);
   return error.cause instanceof Error ? `${error.message}: ${error.cause.message}` : error.message;
+}
+
+/**
+ * The request with a body of at most `MAX_BODY_BYTES`, or null when its body is larger. A `content-length` over the cap is believed and nothing is read; otherwise the body is read until it ends or passes the cap, whatever its `content-length` says, and the request returned carries the bytes read. A request with no body is returned as it is.
+ */
+async function withBoundedBody(req: Request): Promise<Request | null> {
+  if (!req.body) return req;
+  if (Number(req.headers.get("content-length")) > MAX_BODY_BYTES) return null;
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BODY_BYTES) {
+      // Not awaited: the answer does not depend on the sender stopping.
+      reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  // Built from the parts, not from `req`: Next may hand a route a proxy of its request, which the `Request` constructor does not take.
+  return new Request(req.url, {
+    method: req.method,
+    headers: req.headers,
+    body: Buffer.concat(chunks),
+    signal: req.signal,
+  });
 }
 
 /**

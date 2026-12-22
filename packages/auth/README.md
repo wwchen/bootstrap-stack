@@ -14,6 +14,8 @@ Peers: [`@wwchen/stack`](../stack) and [`@wwchen/stack-db`](../db), at this pack
 
 An app reaches Better Auth only through `createAuth`: the provider does not hand out the instance behind it. A session carries `createdAt`, when it signed in, which decides whether a password may be replaced without the current one.
 
+`auth.handler` serves Better Auth's routes under `/api/auth`, but for the password routes (404). What a request to them may carry is bounded, since some of it is stored before anyone is signed in: a body over 16 KiB is refused with 413 (`body_too_large`), whatever the route, and an email a link is asked for is at most 254 characters, or the answer is 400 (`invalid_email` from the sign-in page's action). The `name` a link request may carry is dropped with sign-up closed, where a link creates no user, and trimmed and cut to 100 characters with it open.
+
 ## What it adds to an app
 
 - Commands: `stack user:create`, `stack user:role` and `stack user:remove` (below).

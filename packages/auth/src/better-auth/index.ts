@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { Mailer } from "@wwchen/stack-notify";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { APIError } from "better-auth/api";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { magicLink } from "better-auth/plugins/magic-link";
 import { getTableName } from "drizzle-orm";
@@ -136,16 +136,16 @@ export function betterAuthProvider(opts: BetterAuthProviderOptions): AuthProvide
 
       signIn: {
         async magicLink(rawEmail, next) {
-          const email = normaliseEmail(rawEmail);
-          if (!z.email().safeParse(email).success) return { ok: false, code: "invalid_email" };
+          const email = validEmail(rawEmail);
+          if (email === null) return { ok: false, code: "invalid_email" };
           return attempt("magic-link request", () =>
             auth.api.signInMagicLink({ body: magicLinkBody(email, next), headers: new Headers() }),
           );
         },
 
         async linkWithoutMail(rawEmail, next) {
-          const email = normaliseEmail(rawEmail);
-          if (!z.email().safeParse(email).success) return null;
+          const email = validEmail(rawEmail);
+          if (email === null) return null;
           const capture = { url: null as string | null };
           const result = await withoutMail.run(capture, () =>
             attempt("mail-free link request", () =>
@@ -275,6 +275,21 @@ function createInstance(
         viewAsUser: { type: "boolean", required: false, input: false, defaultValue: false },
       },
     },
+    hooks: {
+      // The magic-link plugin stores a request's email and name before it calls `sendMagicLink`, at any length, so both are bounded here. Better Auth runs this before every endpoint, over HTTP and in-process alike, ahead of the endpoint's own check of its body: a field that is not a string is left for that check to refuse.
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== "/sign-in/magic-link") return;
+        const body = ctx.body as { email?: unknown; name?: unknown } | undefined;
+        if (typeof body?.email === "string" && validEmail(body.email) === null) {
+          throw APIError.fromStatus("BAD_REQUEST", {
+            message: "Invalid email",
+            code: "INVALID_EMAIL",
+          });
+        }
+        // Set on the body itself: Better Auth merges a body a hook returns over the request's own, so one returned without a name would keep the caller's. Closed, a link creates no user, so a name has no use.
+        if (typeof body?.name === "string") body.name = open ? boundedName(body.name) : undefined;
+      }),
+    },
     databaseHooks: {
       user: {
         // A user Better Auth creates is named as typed, trimmed and cut to 100 characters, or for the part of the address before `@` when no name was given.
@@ -368,6 +383,14 @@ function createInstance(
       nextCookies(),
     ],
   });
+}
+
+const emailSchema = z.email().max(254);
+
+/** The address as stored and counted, or null when it is not an email of at most 254 characters. */
+function validEmail(raw: string): string | null {
+  const email = normaliseEmail(raw);
+  return emailSchema.safeParse(email).success ? email : null;
 }
 
 const MAX_NAME_LENGTH = 100;

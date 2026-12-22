@@ -183,6 +183,74 @@ describe("handler", () => {
     expect(provider.handler).toHaveBeenCalledWith(request);
   });
 
+  /** A POST whose body arrives in `chunks` of 4 KiB, counting those read; `headers` may claim any length. */
+  function streamed(chunks: number, headers: Record<string, string> = {}) {
+    const read = { chunks: 0 };
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          if (read.chunks === chunks) return controller.close();
+          read.chunks += 1;
+          controller.enqueue(new Uint8Array(4_096).fill(97));
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const init: RequestInit & { duplex: "half" } = {
+      method: "POST",
+      headers,
+      body,
+      duplex: "half",
+    };
+    return { read, request: new Request(`${BASE_URL}/api/auth/sign-in/social?x=1`, init) };
+  }
+
+  it("hands the provider a body of exactly 16 KiB, in a request that is otherwise the same", async () => {
+    const provider = recordingProvider();
+    const { request } = streamed(4, { "content-type": "application/json", "x-kept": "yes" });
+
+    await createAuth({ provider, assume: DEFAULT_ASSUME }).handler(request);
+
+    const handed = vi.mocked(provider.handler).mock.calls[0][0];
+    expect(handed.method).toBe("POST");
+    expect(handed.url).toBe(request.url);
+    expect([...handed.headers]).toEqual([...request.headers]);
+    expect(await handed.text()).toBe("a".repeat(16_384));
+  });
+
+  it.each([
+    ["no content-length", {}],
+    ["a content-length that lies", { "content-length": "10" }],
+  ])("stops reading a body past 16 KiB with %s", async (_name, headers) => {
+    const provider = recordingProvider();
+    const { read, request } = streamed(1_000, headers);
+
+    const response = await createAuth({ provider, assume: DEFAULT_ASSUME }).handler(request);
+
+    expect(response.status).toBe(413);
+    expect(read.chunks).toBe(5);
+    expect(provider.handler).not.toHaveBeenCalled();
+  });
+
+  it("reads nothing of a body whose content-length is over 16 KiB", async () => {
+    const provider = recordingProvider();
+    const { read, request } = streamed(1_000, { "content-length": "16385" });
+
+    const response = await createAuth({ provider, assume: DEFAULT_ASSUME }).handler(request);
+
+    expect(response.status).toBe(413);
+    expect(read.chunks).toBe(0);
+    expect(provider.handler).not.toHaveBeenCalled();
+  });
+
+  it("answers 404, not 413, to a large body for a route that is not served", async () => {
+    const { request } = streamed(1_000);
+    const response = await auth().handler(
+      new Request(`${BASE_URL}/api/auth/change-password`, request),
+    );
+    expect(response.status).toBe(404);
+  });
+
   it("serves a magic link's verification", async () => {
     await h.provider.users.add("route@example.com");
     const before = countSinkLines(h.sink);
