@@ -15,6 +15,13 @@
       "when": 1797238537830,
       "tag": "0001_futuristic_gargoyle",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797902280949,
+      "tag": "0002_shiny_captain_america",
+      "breakpoints": true
     }
   ]
 }

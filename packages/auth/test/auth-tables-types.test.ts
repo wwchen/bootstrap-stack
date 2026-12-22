@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { describe, expectTypeOf, it } from "vitest";
-import { authTables } from "../src/better-auth/index.ts";
+import { authTables, betterAuthProvider, type SignUp } from "../src/better-auth/index.ts";
 
 /** Checked by `tsc` (typecheck), not at run time: the user table's name must stay a literal type. */
 describe("authTables types", () => {
@@ -29,5 +29,51 @@ describe("authTables types", () => {
     >();
     expectTypeOf<(typeof session)["$inferSelect"]["viewAsUser"]>().toEqualTypeOf<boolean>();
     expectTypeOf<(typeof assumeEvent)["_"]["name"]>().toEqualTypeOf<"assume_event">();
+  });
+
+  it("names the counting table sign_up_limit", () => {
+    const { signUpLimit } = authTables();
+    expectTypeOf<(typeof signUpLimit)["_"]["name"]>().toEqualTypeOf<"sign_up_limit">();
+  });
+
+  it("does not take sign-up open without the counting table", () => {
+    const { signUpLimit, ...five } = authTables();
+    const base = {
+      db: drizzle.mock(),
+      baseURL: "http://localhost:3000",
+      secret: "test-secret-that-is-long-enough-for-better-auth",
+      // biome-ignore lint/suspicious/noExplicitAny: a type-level check; the mailer is never called.
+      mailer: undefined as any,
+    };
+    // Never called: this body is only type-checked.
+    const unused = () => {
+      // @ts-expect-error sign-up open needs `signUpLimit` among the tables.
+      betterAuthProvider({ ...base, tables: five, signUp: { open: true } });
+      betterAuthProvider({ ...base, tables: { ...five, signUpLimit }, signUp: { open: true } });
+    };
+    expectTypeOf(unused).toBeFunction();
+  });
+
+  it("takes sign-up closed with the five tables, and a sign-up chosen at run time with the six", () => {
+    const { signUpLimit, ...five } = authTables();
+    const base = {
+      db: drizzle.mock(),
+      baseURL: "http://localhost:3000",
+      secret: "test-secret-that-is-long-enough-for-better-auth",
+      // biome-ignore lint/suspicious/noExplicitAny: a type-level check; the mailer is never called.
+      mailer: undefined as any,
+    };
+    // Never called: this body is only type-checked.
+    const unused = (signUp: SignUp, flag: boolean) => {
+      betterAuthProvider({ ...base, tables: five });
+      betterAuthProvider({ ...base, tables: five, signUp: { open: false } });
+      betterAuthProvider({ ...base, tables: { ...five, signUpLimit }, signUp });
+      betterAuthProvider({
+        ...base,
+        tables: { ...five, signUpLimit },
+        signUp: flag ? { open: true } : { open: false },
+      });
+    };
+    expectTypeOf(unused).toBeFunction();
   });
 });

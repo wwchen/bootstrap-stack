@@ -1,5 +1,15 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, index, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import {
+  boolean,
+  check,
+  index,
+  integer,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
 
 /**
  * The auth tables, as Drizzle definitions the app re-exports from its own schema so drizzle-kit generates them into the app's one migration history. The package never migrates anything itself.
@@ -9,6 +19,8 @@ import { boolean, check, index, pgTable, text, timestamp, uuid } from "drizzle-o
  * Better Auth owns the user, session, account and verification tables. Sign-in's own columns on `session` (the acting state) are declared to it as fields it never takes from a caller, and only the stack writes them.
  *
  * **`assume_event`** is sign-in's record of each time an admin views the app as a user or impersonates someone. Better Auth never reads it.
+ *
+ * **`sign_up_limit`** counts the sign-in mails an app with sign-up open has sent: one row per address-and-window and one per day, each holding a count. An address is stored only as a keyed hash, so the table holds no address. Only an app with sign-up open exports it from its schema; an invite-only app's database never has it.
  */
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -104,8 +116,25 @@ export function authTables<TUser extends string = "app_user">(opts: { userTable?
     (t) => [index("assume_event_session_id_idx").on(t.sessionId)],
   );
 
-  return { appUser, session, account, verification, assumeEvent };
+  const signUpLimit = pgTable(
+    "sign_up_limit",
+    {
+      // `address:<hex HMAC of the normalised address>` or `day`.
+      key: text("key").notNull(),
+      windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+      count: integer("count").notNull(),
+    },
+    (t) => [primaryKey({ columns: [t.key, t.windowStart] })],
+  );
+
+  return { appUser, session, account, verification, assumeEvent, signUpLimit };
 }
 
-/** The tables `betterAuthProvider` takes. */
-export type AuthTables = ReturnType<typeof authTables>;
+/** The counting table of an app with sign-up open. */
+export type SignUpLimitTable = ReturnType<typeof authTables>["signUpLimit"];
+
+/** The tables `betterAuthProvider` takes: the five every app exports, and the counting table when sign-up is open. */
+export type AuthTables = Pick<
+  ReturnType<typeof authTables>,
+  "appUser" | "session" | "account" | "verification" | "assumeEvent"
+> & { signUpLimit?: SignUpLimitTable };

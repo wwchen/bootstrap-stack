@@ -12,6 +12,7 @@ import type { AuthProvider } from "../src/types.ts";
 import {
   type AuthHarness,
   BASE_URL,
+  fixtureSignUpLimit,
   fixtureTables,
   headersWith,
   SECRET,
@@ -20,7 +21,7 @@ import {
   startAuth,
 } from "./helpers/auth.ts";
 import { startTestDatabase, type TestDatabase } from "./helpers/database.ts";
-import { freshGoogle, GOOGLE, type GoogleIdentity, idToken, stubGoogle } from "./helpers/google.ts";
+import { freshGoogle, GOOGLE, idTokenSignIn, redirectSignIn } from "./helpers/google.ts";
 
 /**
  * The self-hosted Better Auth provider against a throwaway database: invite-only magic links and Google, and the endpoints it must not serve. The sink file is the inbox.
@@ -171,6 +172,19 @@ describe("magic link", () => {
     );
     expect(await userCount()).toBe(users);
   });
+
+  it("touches no count when sign-up is closed", async () => {
+    const counts = () => h.database.db.select().from(fixtureSignUpLimit);
+    const before = await counts();
+    await h.provider.users.add("closed-member@example.com");
+
+    await requestLink("closed-member@example.com");
+    expect(await h.provider.signIn.magicLink("closed-stranger@example.com", "/")).toEqual({
+      ok: true,
+    });
+
+    expect(await counts()).toEqual(before);
+  });
 });
 
 describe("sessions", () => {
@@ -269,51 +283,6 @@ describe("Google", () => {
     google = h.build({ google: GOOGLE });
   });
 
-  /**
-   * The redirect flow: POST /sign-in/social for Google's URL and the state cookie, then Google sending the browser back to /callback/google. Returns where Better Auth sends it.
-   */
-  async function redirectSignIn(who: GoogleIdentity, extra: object = {}): Promise<URL> {
-    const start = await google.handler(
-      post("/sign-in/social", {
-        provider: "google",
-        callbackURL: "/",
-        errorCallbackURL: "/sign-in",
-        disableRedirect: true,
-        ...extra,
-      }),
-    );
-    const { url } = (await start.json()) as { url: string };
-    const state = new URL(url).searchParams.get("state");
-    const cookie = start.headers
-      .getSetCookie()
-      .map((value) => value.split(";")[0])
-      .join("; ");
-
-    const restore = stubGoogle(who);
-    try {
-      const back = await google.handler(
-        new Request(`${BASE_URL}/api/auth/callback/google?code=c&state=${state}`, {
-          headers: { cookie },
-        }),
-      );
-      return new URL(back.headers.get("location") ?? "", BASE_URL);
-    } finally {
-      restore();
-    }
-  }
-
-  /** Signs in with a Google id token posted straight to /sign-in/social. */
-  async function idTokenSignIn(who: GoogleIdentity, extra: object = {}): Promise<Response> {
-    const restore = stubGoogle(who);
-    try {
-      return await google.handler(
-        post("/sign-in/social", { provider: "google", idToken: { token: idToken(who) }, ...extra }),
-      );
-    } finally {
-      restore();
-    }
-  }
-
   const accountsOf = async (userId: string) => {
     const { account } = fixtureTables;
     return h.database.db.select().from(account).where(eq(account.userId, userId));
@@ -322,7 +291,7 @@ describe("Google", () => {
   it("Google sign-in for an unknown email creates no user", async () => {
     const users = await userCount();
 
-    const location = await redirectSignIn(freshGoogle());
+    const location = await redirectSignIn(google, freshGoogle());
 
     expect(location.pathname).toBe("/sign-in");
     expect(location.searchParams.get("error")).toBe("signup_disabled");
@@ -332,7 +301,7 @@ describe("Google", () => {
   it("creates no user even when the caller asks to sign up (redirect flow)", async () => {
     const users = await userCount();
 
-    const location = await redirectSignIn(freshGoogle(), { requestSignUp: true });
+    const location = await redirectSignIn(google, freshGoogle(), { requestSignUp: true });
 
     expect(location.searchParams.get("error")).toBe("signup_disabled");
     expect(await userCount()).toBe(users);
@@ -341,8 +310,8 @@ describe("Google", () => {
   it("creates no user from a posted id token, even with requestSignUp", async () => {
     const users = await userCount();
 
-    const plain = await idTokenSignIn(freshGoogle());
-    const asked = await idTokenSignIn(freshGoogle(), { requestSignUp: true });
+    const plain = await idTokenSignIn(google, freshGoogle());
+    const asked = await idTokenSignIn(google, freshGoogle(), { requestSignUp: true });
 
     expect(plain.status).toBeGreaterThanOrEqual(400);
     // Better Auth's own refusal: the provider's disableSignUp is honoured on the id-token path since 1.7.7 (401 OAUTH_LINK_ERROR "signup disabled"; 1.7.6 reached the backstop and answered 403). The validateUserInfo backstop is tested on its own in better-auth-backstop.test.ts.
@@ -395,7 +364,10 @@ describe("Google", () => {
     const pat = await h.provider.users.add(who.email);
 
     // Google reports the address in its own casing; users are stored lowercase.
-    const response = await idTokenSignIn({ ...who, email: who.email.replace("pat", "Pat") });
+    const response = await idTokenSignIn(google, {
+      ...who,
+      email: who.email.replace("pat", "Pat"),
+    });
 
     expect(response.status).toBe(200);
     const cookie = sessionCookie(response);
@@ -412,7 +384,7 @@ describe("Google", () => {
     });
 
     // And again through the redirect flow, which updates the account: still no tokens.
-    const location = await redirectSignIn(who);
+    const location = await redirectSignIn(google, who);
     expect(location.searchParams.get("error")).toBeNull();
     const again = await accountsOf(pat.id);
     expect(again).toHaveLength(1);
@@ -423,7 +395,7 @@ describe("Google", () => {
     const who = { ...freshGoogle(), verified: false };
     const pat = await h.provider.users.add(who.email);
 
-    const location = await redirectSignIn(who);
+    const location = await redirectSignIn(google, who);
 
     expect(location.pathname).toBe("/sign-in");
     expect(location.searchParams.get("error")).toBe("account_not_linked");
@@ -478,6 +450,23 @@ describe("Better Auth endpoints the provider does not serve", () => {
     expect(response.status).toBeGreaterThanOrEqual(400);
     const after = (await h.provider.users.list()).find((u) => u.id === member.id);
     expect(after?.role).toBe("user");
+  });
+
+  it("leaves a name update alone when sign-up is closed", async () => {
+    const email = "closed-name@example.com";
+    await h.provider.users.add(email);
+    const cookie = await signInByMagicLink(h.provider, h.sink, email);
+
+    const response = await h.provider.handler(
+      post("/update-user", { name: "M".repeat(150) }, cookie),
+    );
+
+    expect(response.status).toBe(200);
+    const [row] = await h.database.db
+      .select()
+      .from(fixtureTables.appUser)
+      .where(eq(fixtureTables.appUser.email, email));
+    expect(row.name).toBe("M".repeat(150));
   });
 
   it("refuses an email-and-password sign-up and creates no user", async () => {

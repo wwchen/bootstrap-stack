@@ -95,6 +95,18 @@ describe("sign-in functions pass only a safe next to the provider", () => {
       ["google", "/"],
     ]);
   });
+
+  it("a next longer than 2,048 characters is not one", async () => {
+    const provider = recordingProvider();
+    const auth = createAuth({ provider, assume: DEFAULT_ASSUME });
+    const long = `/${"a".repeat(2_048)}`;
+
+    await asAction(() => auth.requestMagicLink({ email: "pat@example.com", next: long }));
+    await asAction(() => auth.startGoogleSignIn(long));
+
+    expect(vi.mocked(provider.signIn.magicLink).mock.calls).toEqual([["pat@example.com", "/"]]);
+    expect(vi.mocked(provider.signIn.oauth).mock.calls).toEqual([["google", "/"]]);
+  });
 });
 
 describe("no sign-in limit", () => {
@@ -181,6 +193,74 @@ describe("handler", () => {
     const response = await createAuth({ provider, assume: DEFAULT_ASSUME }).handler(request);
     expect(await response.text()).toBe("from provider");
     expect(provider.handler).toHaveBeenCalledWith(request);
+  });
+
+  /** A POST whose body arrives in `chunks` of 4 KiB, counting those read; `headers` may claim any length. */
+  function streamed(chunks: number, headers: Record<string, string> = {}) {
+    const read = { chunks: 0 };
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          if (read.chunks === chunks) return controller.close();
+          read.chunks += 1;
+          controller.enqueue(new Uint8Array(4_096).fill(97));
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const init: RequestInit & { duplex: "half" } = {
+      method: "POST",
+      headers,
+      body,
+      duplex: "half",
+    };
+    return { read, request: new Request(`${BASE_URL}/api/auth/sign-in/social?x=1`, init) };
+  }
+
+  it("hands the provider a body of exactly 16 KiB, in a request that is otherwise the same", async () => {
+    const provider = recordingProvider();
+    const { request } = streamed(4, { "content-type": "application/json", "x-kept": "yes" });
+
+    await createAuth({ provider, assume: DEFAULT_ASSUME }).handler(request);
+
+    const handed = vi.mocked(provider.handler).mock.calls[0][0];
+    expect(handed.method).toBe("POST");
+    expect(handed.url).toBe(request.url);
+    expect([...handed.headers]).toEqual([...request.headers]);
+    expect(await handed.text()).toBe("a".repeat(16_384));
+  });
+
+  it.each([
+    ["no content-length", {}],
+    ["a content-length that lies", { "content-length": "10" }],
+  ])("stops reading a body past 16 KiB with %s", async (_name, headers) => {
+    const provider = recordingProvider();
+    const { read, request } = streamed(1_000, headers);
+
+    const response = await createAuth({ provider, assume: DEFAULT_ASSUME }).handler(request);
+
+    expect(response.status).toBe(413);
+    expect(read.chunks).toBe(5);
+    expect(provider.handler).not.toHaveBeenCalled();
+  });
+
+  it("reads nothing of a body whose content-length is over 16 KiB", async () => {
+    const provider = recordingProvider();
+    const { read, request } = streamed(1_000, { "content-length": "16385" });
+
+    const response = await createAuth({ provider, assume: DEFAULT_ASSUME }).handler(request);
+
+    expect(response.status).toBe(413);
+    expect(read.chunks).toBe(0);
+    expect(provider.handler).not.toHaveBeenCalled();
+  });
+
+  it("answers 404, not 413, to a large body for a route that is not served", async () => {
+    const { request } = streamed(1_000);
+    const response = await auth().handler(
+      new Request(`${BASE_URL}/api/auth/change-password`, request),
+    );
+    expect(response.status).toBe(404);
   });
 
   it("serves a magic link's verification", async () => {
@@ -282,5 +362,40 @@ describe("users", () => {
   it("is the provider's user management", () => {
     const provider = recordingProvider();
     expect(createAuth({ provider, assume: DEFAULT_ASSUME }).users).toBe(provider.users);
+  });
+});
+
+describe("signUp", () => {
+  it("says sign-up is closed and never paused for a provider without it", async () => {
+    const auth = createAuth({ provider: recordingProvider(), assume: DEFAULT_ASSUME });
+    expect(auth.signUp.open).toBe(false);
+    expect(await auth.signUp.paused()).toBe(false);
+  });
+
+  it("says open, and paused as the provider does", async () => {
+    const paused = vi.fn(async () => true);
+    const provider = { ...recordingProvider(), signUp: { paused } };
+    const auth = createAuth({ provider, assume: DEFAULT_ASSUME });
+    expect(auth.signUp.open).toBe(true);
+    expect(await auth.signUp.paused()).toBe(true);
+    paused.mockResolvedValueOnce(false);
+    expect(await auth.signUp.paused()).toBe(false);
+  });
+
+  it("answers not paused, and logs, when the provider cannot read the count", async () => {
+    const provider = {
+      ...recordingProvider(),
+      signUp: { paused: vi.fn(async () => Promise.reject(new Error("no such table"))) },
+    };
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const auth = createAuth({ provider, assume: DEFAULT_ASSUME });
+      expect(await auth.signUp.paused()).toBe(false);
+      expect(error).toHaveBeenCalledWith("[auth] reading whether sign-up is paused failed", {
+        message: "no such table",
+      });
+    } finally {
+      error.mockRestore();
+    }
   });
 });

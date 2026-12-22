@@ -2,12 +2,12 @@ import { randomUUID } from "node:crypto";
 import { asc, eq } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { z } from "zod";
-import { normaliseEmail } from "../email.ts";
+import { normaliseEmail, validEmail } from "../email.ts";
 import type { AppUser, AuthProvider, Role } from "../types.ts";
 import type { AuthTables } from "./tables.ts";
 
 /**
- * Who gets in. Sign-in never creates a user, so a person exists because an admin added their email here (from a dashboard, or `stack user:create`); they then sign in with a magic link or Google like anyone else. Removing a person deletes their user row, sessions and accounts in one transaction, so a cookie they still hold stops working on their next request.
+ * Who gets in. Invite-only, sign-in never creates a user, so a person exists because an admin added their email here (from a dashboard, or `stack user:create`); they then sign in with a magic link or Google like anyone else. With sign-up open (`signUp` on the provider), opening an emailed link or signing in with a verified Google address also creates a user, with role `user`; everything here applies to them alike. Removing a person deletes their user row, sessions and accounts in one transaction, so a cookie they still hold stops working on their next request.
  *
  * The app always has an admin once it has one: any change that would leave none is refused inside the transaction that holds a lock on the admin rows, so two concurrent demotions cannot both succeed.
  */
@@ -35,7 +35,6 @@ export class UserNotFoundError extends Error {
 
 export { normaliseEmail };
 
-const emailSchema = z.email();
 const uuidSchema = z.uuid();
 
 // biome-ignore lint/suspicious/noExplicitAny: the app's schema type is the app's; these tables are ours.
@@ -92,10 +91,8 @@ export function createUsers(db: Database, tables: AuthTables): AuthProvider["use
 
   return {
     async add(rawEmail, role = "user") {
-      const email = normaliseEmail(rawEmail);
-      if (!emailSchema.safeParse(email).success) {
-        throw new Error(`"${rawEmail}" is not a valid email address`);
-      }
+      const email = validEmail(rawEmail);
+      if (email === null) throw new Error(`"${rawEmail}" is not a valid email address`);
       const [inserted] = await db
         .insert(appUser)
         .values({

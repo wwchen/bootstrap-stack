@@ -14,9 +14,12 @@ function first(value: string | string[] | undefined): string | undefined {
 type Notice = { status: "success" | "error"; text: string };
 
 /**
- * The page says only fixed sentences, chosen by the short codes the actions and Better Auth put in the URL. Nothing from the URL is ever rendered, and nothing says whether an address was added.
+ * The page says only fixed sentences, chosen by the short codes the actions and Better Auth put in the URL and by whether sign-up is `open`. Nothing from the URL is ever rendered, and nothing says whether an address has an account.
  */
-function noticeFor(params: Record<string, string | string[] | undefined>): Notice | null {
+function noticeFor(
+  params: Record<string, string | string[] | undefined>,
+  open: boolean,
+): Notice | null {
   const failed = first(params.failed);
   const error = first(params.error);
   if (failed === "invalid_email") {
@@ -30,7 +33,14 @@ function noticeFor(params: Record<string, string | string[] | undefined>): Notic
     return { status: "error", text: "Sign-in is unavailable right now. Try again shortly." };
   }
 {%- if google_sign_in %}
-  // Better Auth's codes for a refused Google sign-in: an email nobody added, or one Google has not verified. Both read the same.
+  // Better Auth's codes for a refused Google sign-in with sign-up open: an address Google has not verified, new here or a member's.
+  if (open && (error === "email_not_verified" || error === "account_not_linked")) {
+    return {
+      status: "error",
+      text: "Google has not verified this email address. Use an emailed link instead.",
+    };
+  }
+  // With sign-up closed: an email nobody added, or one Google has not verified. Both read the same.
   if (error === "signup_disabled" || error === "account_not_linked") {
     return {
       status: "error",
@@ -42,6 +52,12 @@ function noticeFor(params: Record<string, string | string[] | undefined>): Notic
     return {
       status: "error",
       text: "That link has expired or was already used. Ask for a new one.",
+    };
+  }
+  if (first(params.sent) === "1" && open) {
+    return {
+      status: "success",
+      text: "Check your email for a link. If none arrives in a few minutes, try again later.",
     };
   }
   if (first(params.sent) === "1") {
@@ -59,12 +75,22 @@ export default async function SignInPage({ searchParams }: { searchParams: Searc
   // Already signed in: nothing to do here.
   if (await auth.getSession()) redirect(next);
 
-  const notice = noticeFor(params);
+  const { open } = auth.signUp;
+  // Asked only after a request for a link: `paused()` is a query, and a visit that asked for nothing reads no database.
+  const paused = open && first(params.sent) === "1" && (await auth.signUp.paused());
+  const notice = noticeFor(params, open);
 
   return (
     <main className="mx-auto flex w-full max-w-md flex-col gap-6 p-6">
       <h1 className="text-headline">Sign in to {{ app_name }}</h1>
+      {open ? <p>New here? Enter your email and we'll set up your account.</p> : null}
       {notice ? <Banner status={notice.status}>{notice.text}</Banner> : null}
+      {paused ? (
+        <Banner status="info">
+          New accounts by email are paused until tomorrow. If you already have an account, sign in
+          as usual.
+        </Banner>
+      ) : null}
       <form action={requestMagicLink} className="flex flex-col gap-4">
         <input type="hidden" name="next" value={next} />
         <TextField label="Email" name="email" type="email" autoComplete="email" required />

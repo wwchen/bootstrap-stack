@@ -34,6 +34,18 @@ describe("safeNext", () => {
     expect(safeNext(raw)).toBe("/");
   });
 
+  it("keeps a path of 2,048 characters and refuses a longer one", () => {
+    const path = `/${"a".repeat(2_047)}`;
+
+    expect(safeNext(path)).toBe(path);
+    expect(safeNext(`${path}a`)).toBe("/");
+  });
+
+  it("refuses a path the URL parser lengthens past 2,048 characters", () => {
+    // 1,024 characters as given; each `é` is six once percent-encoded.
+    expect(safeNext(`/${"é".repeat(1_023)}`)).toBe("/");
+  });
+
   it("answers the path as a browser resolves it, so what it keeps is what a router follows", () => {
     expect(safeNext("/a/../things?x=1#top")).toBe("/things?x=1#top");
     expect(safeNext("/./things")).toBe("/things");

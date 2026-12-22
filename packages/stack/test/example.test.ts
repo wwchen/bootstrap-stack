@@ -12,6 +12,17 @@ function stackPackages(name: string): string[] {
     .sort();
 }
 
+const signInTemplate = `${fileURLToPath(new URL("../../../template/", import.meta.url))}src/app/{% if sign_in %}(auth){% endif %}/sign-in/page.tsx.jinja`;
+
+/** A page's source as its sentences read: JSX entities decoded, and every run of whitespace (where JSX breaks a line) one space. */
+function pageText(source: string): string {
+  return source
+    .replaceAll("&apos;", "'")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&amp;", "&")
+    .replace(/\s+/g, " ");
+}
+
 // The examples are the template rendered, never committed: `examples/basic` with every package, `examples/minimal` with the core, infra and fe alone. Without them the workspace has no app, so the apps' own tests and the tests that read them would not run.
 describe("the example apps", () => {
   for (const name of ["basic", "minimal"]) {
@@ -59,6 +70,39 @@ describe("the example apps", () => {
     expect(picker).toBeLessThan(layout.indexOf("</header>"));
     expect(readFileSync(`${examples}basic/src/app/(auth)/sign-in/page.tsx`, "utf8")).toContain(
       "<SignInWithoutMail next={next} />",
+    );
+  });
+
+  // `examples/basic` opens sign-up, so CI typechecks, builds and tests a sign-in page and an auth object with sign-up open.
+  it("basic opens sign-up", () => {
+    expect(readFileSync(`${examples}basic/src/lib/auth.ts`, "utf8")).toContain(
+      "signUp: { open: true }",
+    );
+  });
+
+  it("basic's sign-in page has the open sign-up sentences", () => {
+    const page = pageText(readFileSync(`${examples}basic/src/app/(auth)/sign-in/page.tsx`, "utf8"));
+    for (const sentence of [
+      "New here? Enter your email and we'll set up your account.",
+      "Check your email for a link. If none arrives in a few minutes, try again later.",
+      "New accounts by email are paused until tomorrow. If you already have an account, sign in as usual.",
+    ]) {
+      expect(page).toContain(sentence);
+    }
+  });
+
+  it("basic's sign-in page asks whether sign-up is paused only after a request for a link", () => {
+    const page = pageText(readFileSync(`${examples}basic/src/app/(auth)/sign-in/page.tsx`, "utf8"));
+    expect(page).toContain(
+      'const paused = open && first(params.sent) === "1" && (await auth.signUp.paused());',
+    );
+  });
+
+  // Read from the template: `examples/basic` is rendered without Google.
+  it("the template's sign-in page has the sentence for an unverified Google address", () => {
+    const page = pageText(readFileSync(signInTemplate, "utf8"));
+    expect(page).toContain(
+      "Google has not verified this email address. Use an emailed link instead.",
     );
   });
 

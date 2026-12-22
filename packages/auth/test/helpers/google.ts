@@ -1,5 +1,7 @@
 import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { vi } from "vitest";
+import type { AuthProvider } from "../../src/types.ts";
+import { BASE_URL } from "./auth.ts";
 
 /**
  * A stand-in for Google, so Better Auth's real Google provider runs with no network. Its two outbound calls are answered here through a stubbed `fetch`: the authorization-code exchange (which returns an id token Better Auth decodes for the profile) and the signing keys (which the id-token sign-in verifies against). Any other request fails the test.
@@ -63,4 +65,69 @@ export function stubGoogle(who: GoogleIdentity): () => void {
   });
   vi.stubGlobal("fetch", fetchStub);
   return () => vi.unstubAllGlobals();
+}
+
+function postSocial(body: object, cookie?: string): Request {
+  return new Request(`${BASE_URL}/api/auth/sign-in/social`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      origin: BASE_URL,
+      ...(cookie ? { cookie } : {}),
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+/**
+ * The redirect flow through `provider`: POST /sign-in/social for Google's URL and the state cookie, then Google sending the browser back to /callback/google as `who`. Returns where Better Auth sends it.
+ */
+export async function redirectSignIn(
+  provider: AuthProvider,
+  who: GoogleIdentity,
+  extra: object = {},
+): Promise<URL> {
+  const start = await provider.handler(
+    postSocial({
+      provider: "google",
+      callbackURL: "/",
+      errorCallbackURL: "/sign-in",
+      disableRedirect: true,
+      ...extra,
+    }),
+  );
+  const { url } = (await start.json()) as { url: string };
+  const state = new URL(url).searchParams.get("state");
+  const cookie = start.headers
+    .getSetCookie()
+    .map((value) => value.split(";")[0])
+    .join("; ");
+
+  const restore = stubGoogle(who);
+  try {
+    const back = await provider.handler(
+      new Request(`${BASE_URL}/api/auth/callback/google?code=c&state=${state}`, {
+        headers: { cookie },
+      }),
+    );
+    return new URL(back.headers.get("location") ?? "", BASE_URL);
+  } finally {
+    restore();
+  }
+}
+
+/** Signs in through `provider` with a Google id token for `who` posted straight to /sign-in/social. */
+export async function idTokenSignIn(
+  provider: AuthProvider,
+  who: GoogleIdentity,
+  extra: object = {},
+): Promise<Response> {
+  const restore = stubGoogle(who);
+  try {
+    return await provider.handler(
+      postSocial({ provider: "google", idToken: { token: idToken(who) }, ...extra }),
+    );
+  } finally {
+    restore();
+  }
 }

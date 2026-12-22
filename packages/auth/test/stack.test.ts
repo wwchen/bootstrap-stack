@@ -42,11 +42,12 @@ describe("the auth factory", () => {
 
   it("is named for the package, gives its commands and blocks, and does not load the app's auth object", async () => {
     expect(composed.name).toBe(pkg.name);
-    expect(Object.keys(composed.commands)).toEqual(["user:create", "user:role"]);
+    expect(Object.keys(composed.commands)).toEqual(["user:create", "user:role", "user:remove"]);
     expect(composed.blocks.map((b) => b.file)).toEqual(["AGENTS.md", "CLAUDE.md", ".env.example"]);
     // Loading a command loads its module, not the app's auth object: only running it does.
     expect(typeof (await composed.commands["user:create"]())).toBe("function");
     expect(typeof (await composed.commands["user:role"]())).toBe("function");
+    expect(typeof (await composed.commands["user:remove"]())).toBe("function");
     expect(loaded).toBe(false);
   });
 

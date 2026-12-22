@@ -17,10 +17,11 @@ function latestSnapshot(): Parameters<typeof generateMigration>[0] {
   return JSON.parse(readFileSync(file, "utf8"));
 }
 
-// A new app's `drizzle/` is the template's, so `stack db:check` passes on it from the start: what drizzle-kit would generate for the auth tables, against the template's history, is nothing.
+// A new app's `drizzle/` is the template's, so `stack db:check` passes on it from the start: what drizzle-kit would generate for the tables an invite-only app exports, against the template's history, is nothing. `sign_up_limit` is left out: only an app that opens sign-up exports it.
 describe("the template's migration history", () => {
-  it("has a migration for every auth table", async () => {
-    const current = generateDrizzleJson(authTables(), undefined, ["public"]);
+  it("has a migration for every table an invite-only app exports", async () => {
+    const { signUpLimit: _signUpLimit, ...inviteOnly } = authTables();
+    const current = generateDrizzleJson(inviteOnly, undefined, ["public"]);
     expect(await generateMigration(latestSnapshot(), current)).toEqual([]);
   });
 });

@@ -119,7 +119,7 @@ export function authSettings(settings: AuthSettings): PackageSettings<AuthSettin
 }
 
 /**
- * Sign-in's package: `stack user:create` and `stack user:role`, its checks for `stack doctor`, `stack check`'s check that the app has its auth object, its agent rules and `.env.example` variables, its request hook (with the settings' public paths), routes, resolved `assume` settings, sign-in actions and components, all written by `stack sync`, and its env fragment, for the app's generated env module. It refuses to build without its settings, because the commands need the app's auth object, with a public path the proxy cannot match, and with `assume` settings that do not resolve.
+ * Sign-in's package: `stack user:create`, `stack user:role` and `stack user:remove`, its checks for `stack doctor`, `stack check`'s check that the app has its auth object, its agent rules and `.env.example` variables, its request hook (with the settings' public paths), routes, resolved `assume` settings, sign-in actions and components, all written by `stack sync`, and its env fragment, for the app's generated env module. It refuses to build without its settings, because the commands need the app's auth object, with a public path the proxy cannot match, and with `assume` settings that do not resolve.
  */
 function auth(settings: AuthSettings | undefined) {
   if (settings === undefined) {
@@ -145,15 +145,17 @@ function auth(settings: AuthSettings | undefined) {
   } catch (error) {
     throw new Error(`stack.config.ts: authSettings ${(error as Error).message}`);
   }
-  const command = (name: "userCreate" | "userRole") => async (): Promise<Command> => {
-    const run = (await import("./commands/users.ts"))[name];
-    return (ctx, args) => run(ctx, args, settings.auth);
-  };
+  const command =
+    (name: "userCreate" | "userRole" | "userRemove") => async (): Promise<Command> => {
+      const run = (await import("./commands/users.ts"))[name];
+      return (ctx, args) => run(ctx, args, settings.auth);
+    };
   return {
     name: "@wwchen/stack-auth",
     commands: {
       "user:create": command("userCreate"),
       "user:role": command("userRole"),
+      "user:remove": command("userRemove"),
     },
     doctorChecks: [
       previewOwnSecrets,

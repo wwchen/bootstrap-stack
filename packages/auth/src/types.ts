@@ -78,11 +78,11 @@ export interface AuthProvider {
   /** The session the request's cookies carry, or null. `Session.user` is the real user's `app_user` row; the acting state is returned as stored. */
   getSession(headers: Headers): Promise<ProviderSession | null>;
   signIn: {
-    /** Sends a sign-in link to an added user; answers the same for an address nobody added. */
+    /** Sends a sign-in link to a user, and with sign-up open to an address with no account within the caps; answers the same for every address, mailed or not. */
     magicLink(email: string, next: string): Promise<AuthResult>;
-    /** Starts an OAuth sign-in; `redirect` is the provider's URL. Never creates a user. */
+    /** Starts an OAuth sign-in; `redirect` is the provider's URL. Creates a user only with sign-up open, for an address the provider reports verified. */
     oauth(providerId: string, next: string): Promise<AuthResult>;
-    /** The sign-in link `magicLink` would mail to an added user, handed back and never mailed; null for an invalid or unknown email. Whether it may be used is the caller's decision. */
+    /** The sign-in link `magicLink` would mail to a user, handed back and never mailed; null for an invalid or unknown email, whether or not sign-up is open. Counts nothing. Whether it may be used is the caller's decision. */
     linkWithoutMail(email: string, next: string): Promise<string | null>;
   };
   signOut(headers: Headers): Promise<void>;
@@ -99,6 +99,8 @@ export interface AuthProvider {
       resetWindowMs: number;
     }): Promise<PasswordSetResult>;
   };
+  /** Present exactly when sign-up is open. `paused`: whether the day's cap on sign-in mails is reached, so an address with no account gets no link until the next UTC day. */
+  signUp?: { paused(): Promise<boolean> };
   /** For adapters that need a verifier step in the proxy. */
   proxy?(req: Request): Promise<Response | null>;
   /** The acting state, the lookups it needs, and the record of assuming a role. In-process only: nothing over HTTP sets the acting state. */
@@ -115,7 +117,7 @@ export interface AuthProvider {
     /** Ends the records of session `sessionId` still open; one already ended keeps its end. */
     endRecords(sessionId: string): Promise<void>;
   };
-  /** Invite-only user management: sign-in never creates a user, an admin adds them here. */
+  /** User management. Invite-only, an admin adds every user here; with sign-up open, opening an emailed link or a verified provider sign-in also creates one (role `user`). */
   users: {
     add(email: string, role?: Role): Promise<AppUser>;
     remove(userId: string): Promise<void>;
