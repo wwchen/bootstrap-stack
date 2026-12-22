@@ -14,7 +14,8 @@ import type { AuthProvider, AuthResult } from "../types.ts";
 import { createAssume } from "./assume.ts";
 import { rememberInstance } from "./instance.ts";
 import { betterAuthPasswords } from "./password.ts";
-import type { AuthTables } from "./tables.ts";
+import type { SignUp } from "./sign-up.ts";
+import type { AuthTables, SignUpLimitTable } from "./tables.ts";
 import { createUsers, normaliseEmail } from "./users.ts";
 
 /**
@@ -28,11 +29,25 @@ import { createUsers, normaliseEmail } from "./users.ts";
  * - `session.cookieCache`: a session cached in a cookie would outlive the user's removal.
  */
 
-export type BetterAuthProviderOptions = {
+export type BetterAuthProviderOptions = BaseOptions &
+  (
+    | {
+        /** `authTables()`. */
+        tables: AuthTables;
+        /** Open sign-up needs the counting table; omit, or `{ open: false }`, for invite-only. */
+        signUp?: { open: false };
+      }
+    | {
+        /** `authTables()`, with the counting table an app with sign-up open exports. */
+        tables: AuthTables & { signUpLimit: SignUpLimitTable };
+        /** Anyone gets an account by opening an emailed link or with a verified Google address; the mail is counted and capped. */
+        signUp: Extract<SignUp, { open: true }>;
+      }
+  );
+
+type BaseOptions = {
   // biome-ignore lint/suspicious/noExplicitAny: the app's schema type is the app's; these tables are ours.
   db: NodePgDatabase<any>;
-  /** `authTables()`. */
-  tables: AuthTables;
   /** The app's public origin, e.g. `https://app.example.com`. Cookies are `Secure` when https. */
   baseURL: string;
   /** Better Auth's signing secret (32+ random characters). */
@@ -334,5 +349,6 @@ async function attempt(what: string, call: () => Promise<unknown>): Promise<Auth
   }
 }
 
-export { type AuthTables, authTables } from "./tables.ts";
+export type { SignUp } from "./sign-up.ts";
+export { type AuthTables, authTables, type SignUpLimitTable } from "./tables.ts";
 export { DuplicateUserError, LastAdminError, normaliseEmail, UserNotFoundError } from "./users.ts";

@@ -3,7 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { countSinkLines, createMailer, waitForLink } from "@wwchen/stack-notify";
-import { type AuthTables, betterAuthProvider } from "../../src/better-auth/index.ts";
+import {
+  type AuthTables,
+  type BetterAuthProviderOptions,
+  betterAuthProvider,
+  type SignUp,
+} from "../../src/better-auth/index.ts";
 import type { AuthProvider } from "../../src/types.ts";
 import * as fixture from "../fixtures/schema.ts";
 import { startTestDatabase, type TestDatabase } from "./database.ts";
@@ -27,12 +32,21 @@ export const fixtureTables: Tables = {
   assumeEvent: fixture.assumeEvent,
 };
 
+export const fixtureSignUpLimit = fixture.signUpLimit;
+
+/** The options a harness provider takes beyond its database, tables, URL, secret and mailer. */
+type Extra = Partial<
+  Omit<Extract<BetterAuthProviderOptions, { signUp?: { open: false } }>, "tables" | "signUp">
+>;
+
 export type AuthHarness = {
   database: TestDatabase;
   sink: string;
   provider: AuthProvider;
   /** Another provider over the same database and sink, with its own options. */
-  build(extra?: Partial<Parameters<typeof betterAuthProvider>[0]>): AuthProvider;
+  build(extra?: Extra): AuthProvider;
+  /** Another provider over the same database and sink, with sign-up open. */
+  buildOpen(signUp?: Omit<Extract<SignUp, { open: true }>, "open">, extra?: Extra): AuthProvider;
   stop(): Promise<void>;
 };
 
@@ -42,13 +56,22 @@ export async function startAuth(): Promise<AuthHarness> {
   });
   const sinkDir = mkdtempSync(join(tmpdir(), "stack-auth-"));
   const sink = join(sinkDir, "links.log");
-  const build = (extra: Partial<Parameters<typeof betterAuthProvider>[0]> = {}) =>
+  const shared = () => ({
+    db: database.db,
+    baseURL: BASE_URL,
+    secret: SECRET,
+    mailer: createMailer({ mode: "sink", sinkPath: sink }),
+  });
+  const build = (extra: Extra = {}) =>
+    betterAuthProvider({ ...shared(), tables: fixtureTables, ...extra });
+  const buildOpen = (
+    signUp: Omit<Extract<SignUp, { open: true }>, "open"> = {},
+    extra: Extra = {},
+  ) =>
     betterAuthProvider({
-      db: database.db,
-      tables: fixtureTables,
-      baseURL: BASE_URL,
-      secret: SECRET,
-      mailer: createMailer({ mode: "sink", sinkPath: sink }),
+      ...shared(),
+      tables: { ...fixtureTables, signUpLimit: fixtureSignUpLimit },
+      signUp: { open: true, ...signUp },
       ...extra,
     });
   return {
@@ -56,6 +79,7 @@ export async function startAuth(): Promise<AuthHarness> {
     sink,
     provider: build(),
     build,
+    buildOpen,
     stop: async () => {
       rmSync(sinkDir, { recursive: true, force: true });
       await database.stop();
