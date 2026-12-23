@@ -33,7 +33,7 @@ export type SessionProxyOptions = {
   publicPaths?: readonly string[];
 };
 
-/** The request's URL at another path of the app: the query as it was written, and the app's `basePath` and trailing slash. */
+/** The request's URL at another path of the app: the query as it was written, and the app's `basePath` and the request's trailing slash. */
 function at(req: NextRequest, pathname: string) {
   const url = req.nextUrl.clone();
   url.pathname = pathname;

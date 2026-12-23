@@ -122,7 +122,7 @@ describe("sessionProxy", () => {
       expect(redirectedTo(both(request("/account/settings")))).toBeNull();
     });
 
-    it("keeps an app's basePath and trailing slash", () => {
+    it("keeps an app's basePath and the request's trailing slash", () => {
       const config = { basePath: "/app", trailingSlash: true };
       expect(rewrittenTo(proxy(request("/app/account/?next=%2Fx", undefined, config)))).toBe(
         "/app/sign-in/?next=%2Fx",
@@ -133,6 +133,18 @@ describe("sessionProxy", () => {
       expect(redirectedTo(proxy(request("/app/account/settings/", undefined, config)))).toBe(
         "/app/account/?next=%2Faccount%2Fsettings%2F",
       );
+    });
+
+    // Next writes the URL of a redirect with the app's `trailingSlash`, which no request's path can show for `/`.
+    it("sends / to the address with the app's trailing slash", () => {
+      const guarded = sessionProxy({ signInPath: "/account" });
+      for (const [trailingSlash, address] of [
+        [true, "/account/?next=%2F"],
+        [false, "/account?next=%2F"],
+      ] as const) {
+        const response = guarded(request("/", undefined, { trailingSlash }));
+        expect(redirectedTo(response), String(trailingSlash)).toBe(address);
+      }
     });
   });
 });
