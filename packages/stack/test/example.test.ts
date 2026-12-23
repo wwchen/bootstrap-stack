@@ -54,12 +54,25 @@ describe("the example apps", () => {
     ]);
   });
 
-  // Sign-in's `stack sync` writes the resolved `assume` settings, which the template's `src/lib/auth.ts` imports; the template's layout places sign-in's banner and picker.
-  it("basic has its resolved assume settings, and its layout places the banner above the header and the picker in it", () => {
-    expect(existsSync(`${examples}basic/src/lib/assume.ts`), "run `pnpm example`").toBe(true);
-    expect(readFileSync(`${examples}basic/src/lib/auth.ts`, "utf8")).toContain(
-      'import { assume } from "./assume.ts";',
-    );
+  // `stack sync` writes one config per package that has settings for the running app; sign-in's is the one the template's `src/lib/auth.ts` gives `createAuth`.
+  it("each has its packages' configs in src/stack/settings.ts, and basic's auth object takes sign-in's", () => {
+    const configs = (name: string) =>
+      [
+        ...readFileSync(`${examples}${name}/src/stack/settings.ts`, "utf8").matchAll(
+          /^export const (\w+)/gm,
+        ),
+      ].map(([, config]) => config);
+    expect(configs("basic")).toEqual(["coreConfig", "authConfig"]);
+    expect(configs("minimal")).toEqual(["coreConfig"]);
+    const auth = readFileSync(`${examples}basic/src/lib/auth.ts`, "utf8");
+    expect(auth).toContain('import { authConfig } from "../stack/settings.ts";');
+    expect(auth).toContain("  config: authConfig,\n});");
+    for (const name of ["basic", "minimal"]) {
+      expect(existsSync(`${examples}${name}/src/lib/assume.ts`), name).toBe(false);
+    }
+  });
+
+  it("basic's layout places sign-in's banner above the header and its picker in it", () => {
     const layout = readFileSync(`${examples}basic/src/app/(app)/layout.tsx`, "utf8");
     const banner = layout.indexOf("<AssumeBanner />");
     const header = layout.indexOf("<header");
@@ -107,6 +120,6 @@ describe("the example apps", () => {
   });
 
   it("minimal, without sign-in, has none of sign-in's files", () => {
-    expect(existsSync(`${examples}minimal/src/lib/assume.ts`)).toBe(false);
+    expect(existsSync(`${examples}minimal/src/proxy.ts`)).toBe(false);
   });
 });

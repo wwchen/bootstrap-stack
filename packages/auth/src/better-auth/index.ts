@@ -68,20 +68,17 @@ export type BetterAuthInstance = ReturnType<typeof createInstance>;
 
 const DAY = 60 * 60 * 24;
 
-/** Where a refused link or Google sign-in lands, keeping where the person was going. */
-const signInErrorURL = (next: string) => `/sign-in?next=${encodeURIComponent(next)}`;
-
 /**
  * Where `sendMagicLink` puts the link instead of mailing it, while `linkWithoutMail` runs. Module-private: only `linkWithoutMail` opens one, so no request over HTTP and no other caller can turn the mail off.
  */
 const withoutMail = new AsyncLocalStorage<{ url: string | null }>();
 
 /** The magic-link request `magicLink` and `linkWithoutMail` both make. */
-const magicLinkBody = (email: string, next: string) => ({
+const magicLinkBody = (email: string, next: string, refusedAt: string) => ({
   email,
   callbackURL: next,
   // A second open of a consumed link lands here, with `?error=`.
-  errorCallbackURL: signInErrorURL(next),
+  errorCallbackURL: refusedAt,
 });
 
 export function betterAuthProvider(opts: BetterAuthProviderOptions): AuthProvider {
@@ -135,22 +132,25 @@ export function betterAuthProvider(opts: BetterAuthProviderOptions): AuthProvide
       },
 
       signIn: {
-        async magicLink(rawEmail, next) {
+        async magicLink(rawEmail, next, refusedAt) {
           const email = validEmail(rawEmail);
           if (email === null) return { ok: false, code: "invalid_email" };
           return attempt("magic-link request", () =>
-            auth.api.signInMagicLink({ body: magicLinkBody(email, next), headers: new Headers() }),
+            auth.api.signInMagicLink({
+              body: magicLinkBody(email, next, refusedAt),
+              headers: new Headers(),
+            }),
           );
         },
 
-        async linkWithoutMail(rawEmail, next) {
+        async linkWithoutMail(rawEmail, next, refusedAt) {
           const email = validEmail(rawEmail);
           if (email === null) return null;
           const capture = { url: null as string | null };
           const result = await withoutMail.run(capture, () =>
             attempt("mail-free link request", () =>
               auth.api.signInMagicLink({
-                body: magicLinkBody(email, next),
+                body: magicLinkBody(email, next, refusedAt),
                 headers: new Headers(),
               }),
             ),
@@ -158,7 +158,7 @@ export function betterAuthProvider(opts: BetterAuthProviderOptions): AuthProvide
           return result.ok ? capture.url : null;
         },
 
-        async oauth(providerId, next) {
+        async oauth(providerId, next, refusedAt) {
           if (providerId !== "google" || !opts.google) return { ok: false, code: "unavailable" };
           let url: string | undefined;
           const result = await attempt("google sign-in", async () => {
@@ -167,7 +167,7 @@ export function betterAuthProvider(opts: BetterAuthProviderOptions): AuthProvide
               body: {
                 provider: "google",
                 callbackURL: next,
-                errorCallbackURL: signInErrorURL(next),
+                errorCallbackURL: refusedAt,
                 disableRedirect: true,
               },
             }));
@@ -242,7 +242,7 @@ function createInstance(
         }
       : {}),
     account: {
-      // The first Google sign-in for an added email attaches a Google `account` row to that user — only when Google reports the email verified. Google is deliberately NOT a trusted provider: trusting it would skip that check and let an unverified Google address claim an added user. Refused, it lands on `/sign-in?error=account_not_linked`. Linking also requires the Google email to equal the user's (`allowDifferentEmails` stays off).
+      // The first Google sign-in for an added email attaches a Google `account` row to that user — only when Google reports the email verified. Google is deliberately NOT a trusted provider: trusting it would skip that check and let an unverified Google address claim an added user. Refused, it lands where a refused sign-in does, with `error=account_not_linked`. Linking also requires the Google email to equal the user's (`allowDifferentEmails` stays off).
       accountLinking: { enabled: true },
       // Google signs people in; the app never calls Google for them, so its tokens are not kept (see `databaseHooks.account`). Nothing to refresh on sign-in either.
       updateAccountOnSignIn: false,

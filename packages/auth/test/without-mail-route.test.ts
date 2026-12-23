@@ -1,8 +1,9 @@
 import type { EnvSource } from "@wwchen/stack/env";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { createAuth, DEFAULT_ASSUME, type StackAuth } from "../src/index.ts";
+import { type AuthConfig, createAuth, type StackAuth } from "../src/index.ts";
 import {
   type AuthHarness,
+  authConfig,
   BASE_URL,
   headersWith,
   sessionCookie,
@@ -40,8 +41,8 @@ afterAll(async () => {
 });
 
 /** The route's app, with an auth object reading `env`. */
-function appWith(env: EnvSource): StackAuth {
-  const auth = createAuth({ provider: h.provider, assume: DEFAULT_ASSUME, env });
+function appWith(env: EnvSource, config: AuthConfig = authConfig()): StackAuth {
+  const auth = createAuth({ provider: h.provider, config, env });
   app.auth = auth;
   return auth;
 }
@@ -183,6 +184,24 @@ describe("POST /api/auth/without-mail from the sign-in page's form", () => {
     const signedIn = await postForm({ email: user.email, next: "/reports", secret: SECRET });
     expect(signedIn.status).toBe(303);
     expect(signedIn.headers.get("location")?.startsWith(BASE_URL)).toBe(true);
+  });
+
+  it("sends a refusal, and a link opened twice, to the sign-in page's address", async () => {
+    const auth = appWith({ DATABASE_URL: LOCAL_DATABASE }, authConfig({ signInPath: "/login" }));
+    const refused = await postForm({ email: "nobody@example.com", next: "/reports" });
+    expect(refused.status).toBe(303);
+    expect(refused.headers.get("location")).toBe("/login?failed=refused&next=%2Freports");
+
+    const user = await freshUser();
+    const result = await auth.signInWithoutMail({ email: user.email, next: "/reports" });
+    if (!result.ok || !result.redirect) throw new Error("no link");
+    const first = await auth.handler(new Request(result.redirect));
+    expect(first.headers.get("location")).toBe(`${BASE_URL}/reports`);
+    const second = await auth.handler(new Request(result.redirect));
+    expect(second.headers.get("location")).toMatch(
+      /^http:\/\/localhost:3000\/login\?next=%2Freports&error=\w+$/,
+    );
+    expect(sessionCookie(second)).toBeUndefined();
   });
 
   it("reads a form whose media type carries parameters or capitals", async () => {

@@ -222,7 +222,6 @@ describe("toolchain", () => {
         "src/app/(auth)/sign-in-without-mail.tsx",
         "src/app/api/auth/[...all]/route.ts",
         "src/app/api/auth/without-mail/route.ts",
-        "src/lib/assume.ts",
         "src/proxy.ts",
       ]);
     });

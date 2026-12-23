@@ -1,9 +1,10 @@
 import { countSinkLines, waitForLink } from "@wwchen/stack-notify";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { createAuth, DEFAULT_ASSUME } from "../src/index.ts";
+import { createAuth } from "../src/index.ts";
 import type { AuthProvider } from "../src/types.ts";
 import {
   type AuthHarness,
+  authConfig,
   BASE_URL,
   headersWith,
   sessionCookie,
@@ -65,22 +66,22 @@ const asAction = <T>(
 describe("sign-in functions pass only a safe next to the provider", () => {
   it("requestMagicLink", async () => {
     const provider = recordingProvider();
-    const auth = createAuth({ provider, assume: DEFAULT_ASSUME });
+    const auth = createAuth({ provider, config: authConfig() });
 
     await asAction(() => auth.requestMagicLink({ email: "pat@example.com", next: "//evil.com" }));
     await asAction(() => auth.requestMagicLink({ email: "pat@example.com", next: "/things?x=1" }));
     await asAction(() => auth.requestMagicLink({ email: "pat@example.com" }));
 
     expect(vi.mocked(provider.signIn.magicLink).mock.calls).toEqual([
-      ["pat@example.com", "/"],
-      ["pat@example.com", "/things?x=1"],
-      ["pat@example.com", "/"],
+      ["pat@example.com", "/", "/sign-in?next=%2F"],
+      ["pat@example.com", "/things?x=1", "/sign-in?next=%2Fthings%3Fx%3D1"],
+      ["pat@example.com", "/", "/sign-in?next=%2F"],
     ]);
   });
 
   it("startGoogleSignIn", async () => {
     const provider = recordingProvider();
-    const auth = createAuth({ provider, assume: DEFAULT_ASSUME });
+    const auth = createAuth({ provider, config: authConfig() });
 
     expect(await asAction(() => auth.startGoogleSignIn("https://evil.com"))).toEqual({
       ok: true,
@@ -90,29 +91,67 @@ describe("sign-in functions pass only a safe next to the provider", () => {
     await asAction(() => auth.startGoogleSignIn());
 
     expect(vi.mocked(provider.signIn.oauth).mock.calls).toEqual([
-      ["google", "/"],
-      ["google", "/things"],
-      ["google", "/"],
+      ["google", "/", "/sign-in?next=%2F"],
+      ["google", "/things", "/sign-in?next=%2Fthings"],
+      ["google", "/", "/sign-in?next=%2F"],
     ]);
   });
 
   it("a next longer than 2,048 characters is not one", async () => {
     const provider = recordingProvider();
-    const auth = createAuth({ provider, assume: DEFAULT_ASSUME });
+    const auth = createAuth({ provider, config: authConfig() });
     const long = `/${"a".repeat(2_048)}`;
 
     await asAction(() => auth.requestMagicLink({ email: "pat@example.com", next: long }));
     await asAction(() => auth.startGoogleSignIn(long));
 
-    expect(vi.mocked(provider.signIn.magicLink).mock.calls).toEqual([["pat@example.com", "/"]]);
-    expect(vi.mocked(provider.signIn.oauth).mock.calls).toEqual([["google", "/"]]);
+    expect(vi.mocked(provider.signIn.magicLink).mock.calls).toEqual([
+      ["pat@example.com", "/", "/sign-in?next=%2F"],
+    ]);
+    expect(vi.mocked(provider.signIn.oauth).mock.calls).toEqual([
+      ["google", "/", "/sign-in?next=%2F"],
+    ]);
+  });
+});
+
+describe("the sign-in page's address", () => {
+  const atLogin = (provider: AuthProvider) =>
+    createAuth({ provider, config: authConfig({ signInPath: "/login" }) });
+
+  it("is `signInPath`", () => {
+    expect(atLogin(recordingProvider()).signInPath).toBe("/login");
+    expect(createAuth({ provider: recordingProvider(), config: authConfig() }).signInPath).toBe(
+      "/sign-in",
+    );
+  });
+
+  it("is where requireSession sends a request without a session", async () => {
+    const auth = atLogin(recordingProvider());
+    expect(await asAction(() => thrownBy(() => auth.requireSession("/things?x=1")))).toBe(
+      "redirect:/login?next=%2Fthings%3Fx%3D1",
+    );
+  });
+
+  it("is where the provider is told a refused link or Google sign-in lands", async () => {
+    const provider = recordingProvider();
+    const auth = atLogin(provider);
+
+    await asAction(() => auth.requestMagicLink({ email: "pat@example.com", next: "/things?x=1" }));
+    await asAction(() => auth.startGoogleSignIn("/things"));
+
+    expect(vi.mocked(provider.signIn.magicLink).mock.calls).toEqual([
+      ["pat@example.com", "/things?x=1", "/login?next=%2Fthings%3Fx%3D1"],
+    ]);
+    expect(vi.mocked(provider.signIn.oauth).mock.calls).toEqual([
+      ["google", "/things", "/login?next=%2Fthings"],
+    ]);
   });
 });
 
 describe("no sign-in limit", () => {
   it("lets one caller ask for links and start Google sign-in again and again, and the route answers every POST", async () => {
     const provider = recordingProvider();
-    const auth = createAuth({ provider, assume: DEFAULT_ASSUME });
+    const auth = createAuth({ provider, config: authConfig() });
     const caller = { "x-forwarded-for": freshIp() };
     for (let i = 0; i < 20; i++) {
       expect(
@@ -135,7 +174,7 @@ describe("no sign-in limit", () => {
 
 describe("startGoogleSignIn with Better Auth", () => {
   it("answers Google's URL and writes the state cookie through the server action", async () => {
-    const auth = createAuth({ provider: h.build({ google: GOOGLE }), assume: DEFAULT_ASSUME });
+    const auth = createAuth({ provider: h.build({ google: GOOGLE }), config: authConfig() });
 
     const { result, setCookies } = await inServerAction({ "x-forwarded-for": freshIp() }, () =>
       auth.startGoogleSignIn("/things"),
@@ -153,7 +192,7 @@ describe("startGoogleSignIn with Better Auth", () => {
   });
 
   it("answers unavailable when the provider has no Google", async () => {
-    const auth = createAuth({ provider: h.provider, assume: DEFAULT_ASSUME });
+    const auth = createAuth({ provider: h.provider, config: authConfig() });
     expect(await asAction(() => auth.startGoogleSignIn("/"))).toEqual({
       ok: false,
       code: "unavailable",
@@ -162,7 +201,7 @@ describe("startGoogleSignIn with Better Auth", () => {
 });
 
 describe("handler", () => {
-  const auth = () => createAuth({ provider: h.provider, assume: DEFAULT_ASSUME });
+  const auth = () => createAuth({ provider: h.provider, config: authConfig() });
 
   it.each([
     ["POST", "/api/auth/sign-in/email"],
@@ -190,7 +229,7 @@ describe("handler", () => {
   it("hands every other path to the provider", async () => {
     const provider = recordingProvider();
     const request = new Request(`${BASE_URL}/api/auth/get-session`);
-    const response = await createAuth({ provider, assume: DEFAULT_ASSUME }).handler(request);
+    const response = await createAuth({ provider, config: authConfig() }).handler(request);
     expect(await response.text()).toBe("from provider");
     expect(provider.handler).toHaveBeenCalledWith(request);
   });
@@ -221,7 +260,7 @@ describe("handler", () => {
     const provider = recordingProvider();
     const { request } = streamed(4, { "content-type": "application/json", "x-kept": "yes" });
 
-    await createAuth({ provider, assume: DEFAULT_ASSUME }).handler(request);
+    await createAuth({ provider, config: authConfig() }).handler(request);
 
     const handed = vi.mocked(provider.handler).mock.calls[0][0];
     expect(handed.method).toBe("POST");
@@ -237,7 +276,7 @@ describe("handler", () => {
     const provider = recordingProvider();
     const { read, request } = streamed(1_000, headers);
 
-    const response = await createAuth({ provider, assume: DEFAULT_ASSUME }).handler(request);
+    const response = await createAuth({ provider, config: authConfig() }).handler(request);
 
     expect(response.status).toBe(413);
     expect(read.chunks).toBe(5);
@@ -248,7 +287,7 @@ describe("handler", () => {
     const provider = recordingProvider();
     const { read, request } = streamed(1_000, { "content-length": "16385" });
 
-    const response = await createAuth({ provider, assume: DEFAULT_ASSUME }).handler(request);
+    const response = await createAuth({ provider, config: authConfig() }).handler(request);
 
     expect(response.status).toBe(413);
     expect(read.chunks).toBe(0);
@@ -266,7 +305,9 @@ describe("handler", () => {
   it("serves a magic link's verification", async () => {
     await h.provider.users.add("route@example.com");
     const before = countSinkLines(h.sink);
-    expect(await h.provider.signIn.magicLink("route@example.com", "/things")).toEqual({ ok: true });
+    expect(
+      await h.provider.signIn.magicLink("route@example.com", "/things", "/sign-in?next=%2Fthings"),
+    ).toEqual({ ok: true });
     const link = await waitForLink(h.sink, before, 2_000);
 
     const response = await auth().handler(new Request(link));
@@ -288,20 +329,20 @@ describe("sessions", () => {
   });
 
   it("getSession reads the headers it is given", async () => {
-    const auth = createAuth({ provider: h.provider, assume: DEFAULT_ASSUME });
+    const auth = createAuth({ provider: h.provider, config: authConfig() });
     expect((await auth.getSession(headersWith(userCookie)))?.user.email).toBe("member@example.com");
     expect(await auth.getSession(new Headers())).toBeNull();
   });
 
   it("getSession with no argument reads the request's headers", async () => {
-    const auth = createAuth({ provider: h.provider, assume: DEFAULT_ASSUME });
+    const auth = createAuth({ provider: h.provider, config: authConfig() });
     const session = await asAction(() => auth.getSession(), { cookie: userCookie });
     expect(session?.user).toMatchObject({ email: "member@example.com", role: "user" });
     expect(await asAction(() => auth.getSession(), {})).toBeNull();
   });
 
   it("requireSession returns the session, or redirects to sign-in with a safe next", async () => {
-    const auth = createAuth({ provider: h.provider, assume: DEFAULT_ASSUME });
+    const auth = createAuth({ provider: h.provider, config: authConfig() });
 
     const session = await asAction(() => auth.requireSession("/things"), { cookie: userCookie });
     expect(session.user.email).toBe("member@example.com");
@@ -318,7 +359,7 @@ describe("sessions", () => {
   });
 
   it("requireAdmin returns an admin's session and is a 404 for anyone else", async () => {
-    const auth = createAuth({ provider: h.provider, assume: DEFAULT_ASSUME });
+    const auth = createAuth({ provider: h.provider, config: authConfig() });
 
     const session = await asAction(() => auth.requireAdmin(), { cookie: adminCookie });
     expect(session.user).toMatchObject({ email: "boss@example.com", role: "admin" });
@@ -332,7 +373,7 @@ describe("sessions", () => {
   });
 
   it("signOut ends the session and clears its cookie", async () => {
-    const auth = createAuth({ provider: h.provider, assume: DEFAULT_ASSUME });
+    const auth = createAuth({ provider: h.provider, config: authConfig() });
     await h.provider.users.add("leaving@example.com");
     const cookie = await signInByMagicLink(h.provider, h.sink, "leaving@example.com");
 
@@ -349,7 +390,7 @@ describe("sessions", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       await expect(
-        asAction(() => createAuth({ provider, assume: DEFAULT_ASSUME }).signOut(), {}),
+        asAction(() => createAuth({ provider, config: authConfig() }).signOut(), {}),
       ).resolves.toBeUndefined();
       expect(error).toHaveBeenCalledWith("[auth] sign-out failed", { message: "db down" });
     } finally {
@@ -361,13 +402,13 @@ describe("sessions", () => {
 describe("users", () => {
   it("is the provider's user management", () => {
     const provider = recordingProvider();
-    expect(createAuth({ provider, assume: DEFAULT_ASSUME }).users).toBe(provider.users);
+    expect(createAuth({ provider, config: authConfig() }).users).toBe(provider.users);
   });
 });
 
 describe("signUp", () => {
   it("says sign-up is closed and never paused for a provider without it", async () => {
-    const auth = createAuth({ provider: recordingProvider(), assume: DEFAULT_ASSUME });
+    const auth = createAuth({ provider: recordingProvider(), config: authConfig() });
     expect(auth.signUp.open).toBe(false);
     expect(await auth.signUp.paused()).toBe(false);
   });
@@ -375,7 +416,7 @@ describe("signUp", () => {
   it("says open, and paused as the provider does", async () => {
     const paused = vi.fn(async () => true);
     const provider = { ...recordingProvider(), signUp: { paused } };
-    const auth = createAuth({ provider, assume: DEFAULT_ASSUME });
+    const auth = createAuth({ provider, config: authConfig() });
     expect(auth.signUp.open).toBe(true);
     expect(await auth.signUp.paused()).toBe(true);
     paused.mockResolvedValueOnce(false);
@@ -389,7 +430,7 @@ describe("signUp", () => {
     };
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      const auth = createAuth({ provider, assume: DEFAULT_ASSUME });
+      const auth = createAuth({ provider, config: authConfig() });
       expect(await auth.signUp.paused()).toBe(false);
       expect(error).toHaveBeenCalledWith("[auth] reading whether sign-up is paused failed", {
         message: "no such table",

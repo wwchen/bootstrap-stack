@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { type AssumeConfig, createAuth, DEFAULT_ASSUME } from "../src/index.ts";
 import type { AppUser, AuthProvider, ProviderSession, Role, Session } from "../src/types.ts";
+import { authConfig } from "./helpers/auth.ts";
 
 const GET = { method: "GET" };
 const POST = { method: "POST" };
@@ -48,7 +49,7 @@ function authWith(session: ProviderSession | null, assume: AssumeConfig = DEFAUL
       endRecords: unused,
     },
   };
-  return { auth: createAuth({ provider, assume, env: {} }), getSession };
+  return { auth: createAuth({ provider, config: authConfig({ assume }), env: {} }), getSession };
 }
 
 const headers = () => new Headers({ cookie: "session=abc" });

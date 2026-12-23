@@ -211,7 +211,11 @@ describe("links without mail", () => {
     const pat = await h.provider.users.add(freshEmail("pat"));
     const before = countSinkLines(h.sink);
 
-    const link = await h.provider.signIn.linkWithoutMail(`  ${pat.email.toUpperCase()}`, "/x");
+    const link = await h.provider.signIn.linkWithoutMail(
+      `  ${pat.email.toUpperCase()}`,
+      "/x",
+      "/sign-in?next=%2Fx",
+    );
 
     expect(link).toContain(`${BASE_URL}/api/auth/magic-link/verify?token=`);
     expect(countSinkLines(h.sink)).toBe(before);
@@ -225,8 +229,12 @@ describe("links without mail", () => {
 
   it("refuses an unknown email", async () => {
     const before = countSinkLines(h.sink);
-    expect(await h.provider.signIn.linkWithoutMail("nobody-here@example.com", "/")).toBeNull();
-    expect(await h.provider.signIn.linkWithoutMail("not an email", "/")).toBeNull();
+    expect(
+      await h.provider.signIn.linkWithoutMail("nobody-here@example.com", "/", "/sign-in?next=%2F"),
+    ).toBeNull();
+    expect(
+      await h.provider.signIn.linkWithoutMail("not an email", "/", "/sign-in?next=%2F"),
+    ).toBeNull();
     expect(countSinkLines(h.sink)).toBe(before);
   });
 
@@ -234,7 +242,7 @@ describe("links without mail", () => {
     const pat = await h.provider.users.add(freshEmail("pat"));
     const before = countSinkLines(h.sink);
     const [link] = await Promise.all([
-      h.provider.signIn.linkWithoutMail(pat.email, "/"),
+      h.provider.signIn.linkWithoutMail(pat.email, "/", "/sign-in?next=%2F"),
       // Requested alongside a mail-free link: still mailed, and signs in.
       signInByMagicLink(h.provider, h.sink, pat.email),
     ]);
