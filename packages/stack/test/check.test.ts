@@ -11,6 +11,7 @@ import {
   GENERATED,
   type StackPackage,
 } from "../src/stack/contracts.ts";
+import { POLICY_ADVICE } from "../src/stack/core-settings.ts";
 
 let dir: string;
 beforeEach(() => {
@@ -142,6 +143,16 @@ describe("checkCommand", () => {
     const { ctx, err } = await synced([pkg("@test/a", [failing("odd", ran, "plain text")])]);
     expect(await checkCommand(ctx, [])).toBe(1);
     expect(err[0]).toBe("@test/a: odd: plain text");
+  });
+
+  test("a policy of the app's own fails it, by the file that sets it", async () => {
+    const { ctx, err } = await synced([]);
+    writeFileSync(join(dir, "src/middleware.ts"), 'h.set("Content-Security-Policy", v);\n');
+    expect(await checkCommand(ctx, [])).toBe(1);
+    expect(err).toEqual([
+      `@wwchen/stack: policy: src/middleware.ts: ${POLICY_ADVICE}`,
+      "stack check: 1 failed",
+    ]);
   });
 
   test("names each of the core's starter files the app lacks, on a line of its own, with where the README shows it", async () => {

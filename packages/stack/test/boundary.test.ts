@@ -229,11 +229,12 @@ describe("the core's boundary", () => {
     expect(names.filter((name) => name === "./db" || name.startsWith("./db/"))).toEqual([]);
   });
 
-  it("gives, as the built-in package, sync (under its second name too), check, the checks of the app's files its own files import, its blocks and the check of its own secrets", () => {
+  it("gives, as the built-in package, sync (under its second name too), check, the check for a policy of the app's own, the checks of the app's files its own files import, its blocks and the check of its own secrets", () => {
     const builtin = builtinPackage();
     expect(Object.keys(builtin.commands ?? {})).toEqual(["sync", "sync-blocks", "check"]);
     expect(builtin.doctorChecks?.map((check) => check.name)).toEqual(["previewOwnSecrets"]);
     expect(builtin.checks?.map((check) => check.name)).toEqual([
+      "policy",
       "src/lib/env.ts",
       "next.config.app.ts",
     ]);

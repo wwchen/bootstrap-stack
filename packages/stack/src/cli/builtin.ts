@@ -2,6 +2,7 @@ import type { coreEnv } from "../env/core-env.ts";
 import {
   BLOCK_FILES,
   BUILTIN_PACKAGE,
+  type Check,
   CORE_PACKAGE,
   type DoctorCheck,
   packageBlocks,
@@ -24,6 +25,12 @@ const PREVIEW_OWN_SECRETS = ["CRON_SECRET" satisfies VariableOf<typeof coreEnv>]
 const previewOwnSecrets: DoctorCheck = async (facts) =>
   (await import("../vercel/index.ts")).previewOwnSecretsCheck(PREVIEW_OWN_SECRETS)(facts);
 
+/** `stack check`'s check for a policy of the app's own. Its reader of the app's files loads only when the check runs. */
+const ownPolicy: Check = {
+  name: "policy",
+  run: async (ctx) => (await import("./policy.ts")).policyCheck.run(ctx),
+};
+
 /** The files the core owns in an app, each read from `files/` at its own path. */
 const OWNED_FILES = ["next.config.ts", "src/app/api/health/route.ts"] as const;
 
@@ -37,7 +44,7 @@ const STARTER_FILES = ["src/lib/env.ts", "next.config.app.ts"] as const;
 const STARTER_SECTION = "Files the app writes";
 
 /**
- * The core's own commands, checks, doctor check, blocks and files, as the package the host always runs first: `sync` (also run as `sync-blocks`), which loads its module when it runs and writes every composed package's blocks, files and generated modules; `check`, which loads its module when it runs, checks that sync is current and runs every package's checks; its checks that the app has the files its owned files import; the check of the core's secrets, which a hosting package's `stack doctor` runs; the core's blocks; `next.config.ts` and the health route, which it owns; and its env fragment and resolved settings, for the app's generated modules. It refuses to build with settings that do not resolve.
+ * The core's own commands, checks, doctor check, blocks and files, as the package the host always runs first: `sync` (also run as `sync-blocks`), which loads its module when it runs and writes every composed package's blocks, files and generated modules; `check`, which loads its module when it runs, checks that sync is current and runs every package's checks; its check for a policy of the app's own, and its checks that the app has the files its owned files import; the check of the core's secrets, which a hosting package's `stack doctor` runs; the core's blocks; `next.config.ts` and the health route, which it owns; and its env fragment and resolved settings, for the app's generated modules. It refuses to build with settings that do not resolve.
  */
 export function builtinPackage(settings?: CoreSettings): StackPackage {
   return {
@@ -47,7 +54,7 @@ export function builtinPackage(settings?: CoreSettings): StackPackage {
       [SYNC_SECOND_NAME]: async () => (await import("./sync.ts")).syncCommand,
       check: async () => (await import("./check.ts")).checkCommand,
     },
-    checks: starterFileChecks(CORE_PACKAGE, STARTER_SECTION, STARTER_FILES),
+    checks: [ownPolicy, ...starterFileChecks(CORE_PACKAGE, STARTER_SECTION, STARTER_FILES)],
     doctorChecks: [previewOwnSecrets],
     blocks: packageBlocks(BLOCKS, Object.values(BLOCK_FILES)),
     files: OWNED_FILES.map((path) => ({ path, source: new URL(path, FILES) })),
