@@ -1,4 +1,4 @@
-import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,7 +10,8 @@ const { writeAgentFiles } = require("next/dist/server/lib/generate-agent-files.j
   writeAgentFiles(dir: string): { agentsMd: string };
 };
 
-const template = fileURLToPath(new URL("../../../template/", import.meta.url));
+const root = fileURLToPath(new URL("../../../", import.meta.url));
+const template = join(root, "template");
 
 // The template ships Next's agent rules block so a new app's first `next dev` leaves AGENTS.md as committed. A Next upgrade that changes the block fails this test: copy the new block into `template/AGENTS.md.jinja`.
 describe("the template's AGENTS.md", () => {
@@ -24,5 +25,36 @@ describe("the template's AGENTS.md", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+// An agent whose page needs another site's image must find the setting before it finds the header.
+describe("the core's blocks", () => {
+  it.each(["AGENTS.md", "CLAUDE.md"])(
+    "%s says where another origin goes, and that no code sets the policy",
+    (file) => {
+      const block = readFileSync(join(root, "packages/stack/blocks", file), "utf8");
+      expect(block).toContain("`coreSettings({ allowedOrigins })`");
+      expect(block).toContain("No code sets `Content-Security-Policy`");
+    },
+  );
+});
+
+// `stack sync` writes sign-in's settings to `src/stack/settings.ts`. Only the upgrade, which moves an app off `src/lib/assume.ts`, has a reason to name that file.
+describe("what an app's agents and owner read", () => {
+  const packages = readdirSync(join(root, "packages"));
+  const texts = [
+    ...packages.flatMap((pkg) => {
+      const blocks = join("packages", pkg, "blocks");
+      return existsSync(join(root, blocks))
+        ? readdirSync(join(root, blocks)).map((file) => join(blocks, file))
+        : [];
+    }),
+    ...packages.filter((pkg) => pkg !== "upgrade").map((pkg) => join("packages", pkg, "README.md")),
+    "docs/runbook.md",
+  ];
+
+  it.each(texts)("%s does not name src/lib/assume.ts", (path) => {
+    expect(readFileSync(join(root, path), "utf8")).not.toContain("src/lib/assume.ts");
   });
 });

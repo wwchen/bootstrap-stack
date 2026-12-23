@@ -145,7 +145,7 @@ A hold set anywhere else does hold `pnpm dlx` back: a `minimum-release-age` in t
 
 ## 0.11: packages from `package.json`, the database in `@wwchen/stack-db`
 
-0.11 makes the app's `package.json` the only list of its stack packages: the `stack` command composes each dependency that exports `./stack`, and `stack.config.ts` holds only the settings a package takes (sign-in's, `defineStack({ settings: [authSettings({ auth: … })] })`), and is absent when none needs settings. The database (the client, its variables, the Neon branch and migration commands, the migrate build step, its doctor checks and agent rules) is `@wwchen/stack-db`, and `@wwchen/stack` has none of it. `stack sync` writes the blocks, the files each package owns, recorded in `stack.files.json`, and the generated modules `src/stack/env.ts`, `src/stack/health.ts` and `src/stack/next.ts`; `stack` runs it under 0.10's name, `stack sync-blocks`, too, which the copier-update workflow and the routes test of an app made before 0.11 run. The codemod runs in each app's upgrade PR: Copier's task runs `@wwchen/stack-upgrade@0.11.0`, which makes the edits below and leaves a list of what it could not.
+0.11 makes the app's `package.json` the only list of its stack packages: the `stack` command composes each dependency that exports `./stack`, and `stack.config.ts` holds only settings: the core's, and those a package takes (sign-in's, `defineStack({ settings: [authSettings({ auth: … })] })`). The database (the client, its variables, the Neon branch and migration commands, the migrate build step, its doctor checks and agent rules) is `@wwchen/stack-db`, and `@wwchen/stack` has none of it. `stack sync` writes the blocks, the files each package owns, recorded in `stack.files.json`, and the generated modules in `src/stack/`; `stack` runs it under 0.10's name, `stack sync-blocks`, too, which the copier-update workflow and the routes test of an app made before 0.11 run. The codemod runs in each app's upgrade PR: Copier's task runs `@wwchen/stack-upgrade@0.11.0`, which makes the edits below and leaves a list of what it could not.
 
 **Before the upgrade, so it installs on release day.** Where the app sets `minimumReleaseAge` and lists `@wwchen/stack-auth`, add `"@wwchen/stack-db"` to its `minimumReleaseAgeExclude` by hand first (or put `"@wwchen/*"` in place of its `@wwchen/` entries, which is what the upgrade writes). The workflow moves `@wwchen/stack-auth` to 0.11 and installs before any of this release's code runs, and that install brings in `@wwchen/stack-db`, which sign-in needs as a peer and which ships the same day; a list that names the packages one by one does not exempt it, so pnpm holds it back and the run fails before it opens the PR. An app without `@wwchen/stack-auth` needs nothing, and nor does one without a `minimumReleaseAge` of its own: pnpm's default day installs `@wwchen/stack-db` anyway and writes `@wwchen/stack-db@0.11.0` into the list, which the upgrade folds into the pattern.
 
@@ -154,7 +154,7 @@ A hold set anywhere else does hold `pnpm dlx` back: a `minimum-release-age` in t
 - **`package.json`:** adds `@wwchen/stack-db` to `dependencies` at the stack's version when the app uses the database (it imports 0.10's `@wwchen/stack/db` paths, has a `drizzle.config.ts`, or lists `@wwchen/stack-auth`). In `scripts`, `stack sync-blocks` becomes `stack sync`.
 - **`pnpm-workspace.yaml`:** `minimumReleaseAgeExclude` exempts every package of the stack, the upgrade among them, with one pattern, `"@wwchen/*"`, which takes the place of the list's `@wwchen/` entries (keeping the first one's quote and comment), so a package a later release adds is exempt before its first install. Where only `minimumReleaseAge` is set, the key is added after it; with neither, nothing changes. 0.10's template comment above the list takes this release's.
 - **Database imports:** `@wwchen/stack/db`, `/db/env`, `/db/branches` and `/db/testing` become `@wwchen/stack-db`, `@wwchen/stack-db/env`, `/branches` and `/testing`, in static and dynamic imports, `import type`, and `vi.mock`.
-- **`stack.config.ts`:** 0.10's `defineStack({ packages: [...] })` becomes `defineStack({ settings: [...] })`, `authCommands({ auth })` becoming `authSettings({ auth })` with its loader as it is. The file is deleted when no package the app lists takes settings, and written when the app lists `@wwchen/stack-auth` and has none.
+- **`stack.config.ts`:** 0.10's `defineStack({ packages: [...] })` becomes `defineStack({ settings: [...] })`, `authCommands({ auth })` becoming `authSettings({ auth })` with its loader as it is. An app that has no such file, or one that held nothing of its own, gets the file the template writes ([0.17](#017-settings-that-reach-the-running-app)).
 - **The env, onto the generated fragments:** `defineEnv({ fragments: [coreEnv, dbEnv, …] })` takes `fragments` from `src/stack/env.ts`, followed by any fragment of the app's own, and the app's own schema drops `ALLOW_REMOTE_DATABASE` and `ENV_FILE`, which `dbEnv` defines. A list that names only some of the packages' fragments is the app's choice, and is left as it is.
 - **`vitest.config.ts`:** `stackVitestConfig(…, { fragments })`, with `fragments` from `./src/stack/env.ts`. `authTestEnv` and the `setupFiles` entry for 0.10's isolate module go, because each package's test values (auth's secret, the database's closed-port `DATABASE_URL`) arrive through `fragments`.
 - **`stack.files.json`:** the files the packages own at these paths are recorded when they carry the stack's `Owned by` mark, so `stack sync` writes them from then on: `src/app/api/health/route.ts`, `next.config.ts` and `.claude/rules/stack-ui.md` (`@wwchen/stack`), `.claude/rules/stack-database.md` (`@wwchen/stack-db`), and `src/proxy.ts`, `src/app/api/auth/[...all]/route.ts` and `src/app/(auth)/actions.ts` (`@wwchen/stack-auth`).
@@ -167,7 +167,7 @@ Each line reads `<file>:<line>: <what to change by hand>`, listed in the PR's de
 
 - **`<path>:1: stack sync writes this file: move your code out of it or delete it, then run stack sync`:** the app has a file at a path a package owns, and it is not marked as the stack's. `stack sync` writes nothing until it is gone, so move the app's own code out of it first.
 - `stack.config.ts: the app lists @wwchen/stack-auth, and …; write a stack.config.ts whose default export is defineStack({ settings: [authSettings({ auth: … })] })`, when the auth object is not at `src/lib/auth.ts`: without it every `stack` command refuses to run.
-- a `stack.config.ts` in a shape it does not rewrite (options besides `packages`, a package given options, a name used outside the list, the app's own code in a file that needs none): make its default export the settings and delete the file when none is needed;
+- a `stack.config.ts` in a shape it does not rewrite (options besides `packages`, a package given options, a name used outside the list, code or a comment of the app's own in a file with no settings to give): make its default export the settings, or `defineStack({ settings: [] })` in an app without sign-in, and remove the packages' imports;
 - a `defineEnv` whose `fragments` it cannot read, and a `vitest.config.ts` that does not call `stackVitestConfig` or whose options it cannot lay out: pass the generated `fragments` by hand (`stackVitestConfig` refuses a call without them), or the app's tests get no package's test values and could reach a real database;
 - a `"@wwchen/stack/testing/isolate"` in `setupFiles` or elsewhere, a use of `authTestEnv` that is not an `env` entry, and a path under `@wwchen/stack/db` that no package exports: remove it, or import the name from `@wwchen/stack-db` or one of its subpaths (`/env`, `/branches`, `/testing`);
 - a string that names a moved path outside an import (change it to the `@wwchen/stack-db` path), and a string `"sync-blocks"` (`stack` runs it as `sync`, so renaming it to `"sync"` is optional);
@@ -266,12 +266,12 @@ Run the upgrade, then `stack sync`, as `copier update` does: the upgrade lists `
 
 0.14 adds to `@wwchen/stack-auth` what an admin needs to see the app as other people do, and what a developer or test needs to get into a lower environment without mail: viewing as a user, impersonating a person, and signing in without mail, each set per environment in `stack.config.ts`'s `authSettings({ assume })` and recorded in a new `assume_event` table. It is described in [`@wwchen/stack-auth`'s README](../packages/auth/README.md#assume-roles-view-as-a-user-impersonate-sign-in-without-mail). The codemod runs in each app's upgrade PR: Copier's task runs `@wwchen/stack-upgrade@0.14.0`, which makes the edits below and leaves a list of what it could not. An app with no sign-in has nothing to do.
 
-What an app gets without choosing it: the defaults (`viewAsUser` on in every environment; `impersonate` `"see"` in production and `"act"` in preview and development; `signInWithoutMail` `"secret"` on preview and on in development, never in production), applied by `stack sync`, which writes `src/lib/assume.ts`, the mail-free route `src/app/api/auth/without-mail/route.ts`, the new actions in `src/app/(auth)/actions.ts` and the three components `assume-banner.tsx`, `assume-picker.tsx` and `sign-in-without-mail.tsx`. Until the picker is placed, no one can start acting, because its actions are the only door; until the form is placed, signing in without mail is reached only through its route, which on a preview needs `PREVIEW_SIGN_IN_SECRET`.
+What an app gets without choosing it: the defaults (`viewAsUser` on in every environment; `impersonate` `"see"` in production and `"act"` in preview and development; `signInWithoutMail` `"secret"` on preview and on in development, never in production), applied by `stack sync`, which writes them to `src/stack/settings.ts`, and writes the mail-free route `src/app/api/auth/without-mail/route.ts`, the new actions in `src/app/(auth)/actions.ts` and the three components `assume-banner.tsx`, `assume-picker.tsx` and `sign-in-without-mail.tsx`. Until the picker is placed, no one can start acting, because its actions are the only door; until the form is placed, signing in without mail is reached only through its route, which on a preview needs `PREVIEW_SIGN_IN_SECRET`.
 
 ### What the upgrade rewrites
 
 - **`src/db/schema.ts`:** `export const { appUser, session, account, verification } = authTables()` gains `assumeEvent`, so `stack db:upgrade` generates the table. The session's two acting columns need nothing: the session table is already exported.
-- **`src/lib/auth.ts`:** `createAuth({ provider })` gains `assume`, imported from `./assume.ts` (relative to the file, with its `.ts` extension, since the CLI loads the auth object with Node's type stripping), and `betterAuthProvider`'s `tables` gains `assumeEvent` beside the four it lists. Both are required, so an app that still lacks either fails typecheck.
+- **`src/lib/auth.ts`:** `createAuth({ provider })` gains `config: authConfig`, which carries the `assume` settings, imported from `../stack/settings.ts` (relative to the file, with its `.ts` extension, since the CLI loads the auth object with Node's type stripping), and `betterAuthProvider`'s `tables` gains `assumeEvent` beside the four it lists. Both are required, so an app that still lacks either fails typecheck.
 
 A file it rewrote is formatted with the app's Biome. On an app already moved it says `nothing to change`.
 
@@ -283,8 +283,7 @@ The release adds the `assume_event` table and two columns on `session` (`imperso
 
 Each line reads `<file>:<line>: <what to change by hand>`, listed in the PR's description. Typecheck fails until each is done. Among them:
 
-- `createAuth's options are not an object the upgrade can read; pass it assume, …`, and `pass createAuth assume, …`, for a `createAuth` call it cannot add `assume` to: pass `assume`, imported from `src/lib/assume.ts`, which `stack sync` writes from `stack.config.ts`'s settings;
-- `the file already names something assume; …`, when `assume` is taken in `src/lib/auth.ts`: import the settings under another name and pass it as `assume: <name>`;
+- a line about a `createAuth` call it cannot give `config`, one of those [0.17's section](#017-settings-that-reach-the-running-app) lists: pass `config: authConfig`, imported from `src/stack/settings.ts`, which `stack sync` writes from `stack.config.ts`'s settings;
 - `betterAuthProvider's tables is not an object the upgrade can read; add sign-in's assumeEvent table to it, …`: add `assumeEvent`, which the app's schema exports with the others from `authTables()`, to the tables the provider takes.
 
 ### The files it cannot write
@@ -308,7 +307,7 @@ The files below are scaffold-once: `copier update` writes them for a new app and
   ```
 
   The banner shows whenever `session.acting` is set, so a layout without it leaves an acting admin with no sign of it and no way back. `AssumePicker` shows an admin the controls only where the settings allow them.
-- **The sign-in page, `src/app/(auth)/sign-in/page.tsx`:** import `SignInWithoutMail` from `@/app/(auth)/sign-in-without-mail` and place `<SignInWithoutMail next={next} />` after the page's other forms, where `next` is the page's already-safe `safeNext(…)` value. It renders nothing where signing in without mail is off. Its refusal comes back as `/sign-in?failed=refused`: add a notice for it (the template says "That didn't sign you in. Check the email and the secret.") before the page's catch-all `failed` notice.
+- **The sign-in page, `src/app/(auth)/sign-in/page.tsx`:** import `SignInWithoutMail` from `@/app/(auth)/sign-in-without-mail` and place `<SignInWithoutMail next={next} />` after the page's other forms, where `next` is the page's already-safe `safeNext(…)` value. It renders nothing where signing in without mail is off. Its refusal comes back to the page as `?failed=refused`: add a notice for it (the template says "That didn't sign you in. Check the email and the secret.") before the page's catch-all `failed` notice.
 - **The connect routes, with `@wwchen/stack-connections`:** connecting an account while acting would store the admin's own account under the other person, so both routes refuse while `session.acting` is set. In `src/app/api/connections/[provider]/start/route.ts`, after reading the session and `next`, and before `connections.start`:
 
   ```ts
@@ -343,7 +342,7 @@ Nothing is required. To sign in without mail on previews, which the default (`"s
 
 ### Order
 
-Run the upgrade, then `stack db:upgrade`, then `stack sync`, as `copier update` does: the upgrade exports `assumeEvent` from the schema, which `stack db:upgrade` needs to generate the table, and `stack sync` writes `src/lib/assume.ts`, which `src/lib/auth.ts` now imports. Then make the edits above, and run `stack check`, `stack doctor` and `pnpm typecheck` before merging.
+Run the upgrade, then `stack db:upgrade`, then `stack sync`, as `copier update` does: the upgrade exports `assumeEvent` from the schema, which `stack db:upgrade` needs to generate the table, and `stack sync` writes `src/stack/settings.ts`, which `src/lib/auth.ts` now imports. Then make the edits above, and run `stack check`, `stack doctor` and `pnpm typecheck` before merging.
 
 ## 0.16: sign-up, where the app opens it
 
@@ -433,10 +432,10 @@ With sign-up open anyone can hold a session, so a session says who someone is an
 
    ```ts
    it("mails an address with no account one link, and creates no user until it is opened", async () => {
-     const { sink, actions } = await load();
+     const { sink, actions, auth } = await load();
 
      expect(await submit(() => actions.requestMagicLink(form("nobody@example.com")))).toBe(
-       "redirect:/sign-in?sent=1&next=%2F",
+       `redirect:${auth.signInPath}?sent=1&next=%2F`,
      );
      expect(readFileSync(sink, "utf8").trim().split("\n")).toHaveLength(1);
      expect(await database.db.select().from(schema.appUser)).toEqual([]);
@@ -446,3 +445,66 @@ With sign-up open anyone can hold a session, so a session says who someone is an
 Opening sign-up also means setting its answer to true in `.copier-answers.yml` (`sign_up: true`), as the runbook says of a package's answer when the app drops the package.
 
 Before deploying, read the runbook's "Open sign-up": set `linksPerDay` below the mail plan's daily quota, and make sure the app's tests sign no one address in by mailed link more often than `linksPerAddress` (default 3) in a link's lifetime: past it, that address is mailed nothing.
+
+## 0.17: settings that reach the running app
+
+**An app that sets a `Content-Security-Policy` itself has an edit to make by hand, and its upgrade PR fails CI until it is made.** The policy is the stack's alone, and an app adds the origins it needs to it in `stack.config.ts`. Each failure names the file and says where the origins go:
+
+- **the build, and `pnpm dev`,** for a policy in `next.config.app.ts`'s `headers()`;
+- **`stack check`,** for one in `vercel.json`'s `headers`, or for the header's name as a string in the app's source under `src/`: a request hook, a route handler, a page's `<meta httpEquiv>`.
+
+`next.config.ts` is the stack's file, and `stack sync` writes over what an app adds to it, with no message about a policy: copy the origins out of one there before the upgrade. In an app from before 0.11 whose `next.config.ts` does not carry the stack's mark, the file is left alone and the upgrade prints `next.config.ts:1: stack sync writes this file: move your code out of it or delete it, then run stack sync`.
+
+Move the policy in three steps:
+
+1. **List its origins in `stack.config.ts`,** by kind (`img-src` is `images`, `script-src` `scripts`, `connect-src` `connect`, …; the table is in [`@wwchen/stack`'s README](../packages/stack/README.md#other-origins)), and run `pnpm exec stack sync`. Leave out what the stack's policy already allows: the app's own origin, inline scripts and styles, and `data:` images. List an origin under `scripts` only if you trust every script it serves: any of them runs in the app with the rights of the person on the page.
+
+   ```ts
+   coreSettings({
+     allowedOrigins: {
+       images: ["https://images.example.com"],
+       frames: ["https://player.example.com"],
+     },
+   }),
+   ```
+
+2. **Delete the header** from the file the message names.
+3. **Open the pages on the PR's preview,** or locally after `pnpm build && pnpm start`. `pnpm dev` sends no policy, so a page that works there may still be missing an origin; the browser's console names what the policy refused.
+
+An entry is an exact origin, so a wildcard host, a whole scheme (`https:`, `blob:`) and a stricter policy for one route have no setting: ask for them upstream. An app that reports without refusing keeps its `Content-Security-Policy-Report-Only`.
+
+Every other app has nothing to do by hand unless the upgrade leaves it a line, below. 0.17 lets an app list the other origins its pages load from, `coreSettings({ allowedOrigins })`, and choose the sign-in page's address, `authSettings({ signInPath })`. `stack sync` writes what the running app needs of `stack.config.ts` into one generated module, `src/stack/settings.ts`, which `next.config.ts` imports, and with sign-in `src/proxy.ts` and the app's `src/lib/auth.ts`. With neither set, the policy and the address are 0.16's. No table and no environment variable changes. The codemod runs in each app's upgrade PR: Copier's task runs `@wwchen/stack-upgrade@0.17.0`, which makes the edits below and leaves a list of what it could not.
+
+### What the upgrade rewrites
+
+- **`stack.config.ts`:** an app that has none gets the template's: `coreSettings({ allowedOrigins: {} })` and, with sign-in, `authSettings({ auth: … })`. One the app has is left as it is, and needs no edit: `coreSettings` is optional.
+- **`src/lib/auth.ts`:** `createAuth` takes `config: authConfig`, imported from `../stack/settings.ts`, in place of the `assume` it took from the stack's `src/lib/assume.ts`, or added where a call has neither. The stack's own comment on `assume` becomes the template's on `config`; a comment of the app's own stays.
+
+`stack sync` then writes `src/stack/settings.ts`, `next.config.ts` and `src/proxy.ts`, and deletes the `src/lib/assume.ts` it wrote. A file of the app's own at that path, one `stack.files.json` does not record, stays, with what imports it.
+
+### The lines it leaves to change by hand
+
+Each line reads `<file>:<line>: <what to change by hand>`, listed in the PR's description. Typecheck fails until each is done. Among them:
+
+- ``createAuth's assume is not the settings `stack sync` wrote: …``: the app passes an `assume` of its own. Move it to `authSettings({ assume })` in `stack.config.ts`, run `stack sync`, and pass `config: authConfig` in its place. Passing `config` alone puts the defaults in force, with which an admin may write as anyone on a preview and read as anyone in production.
+- `createAuth's options are not an object the upgrade can read: …`: the options are a variable from elsewhere, a call's result, or hold a spread that may carry an `assume`. Move an `assume` in them to `stack.config.ts` in the same way, then pass `config: authConfig`.
+- ``pass createAuth `config: authConfig`, …``: the options are laid out in a way the upgrade does not add to.
+- ``the file already names something `authConfig`; …``: import the settings under another name (`import { authConfig as signInConfig } from "../stack/settings.ts"`) and pass `config: signInConfig`.
+- ``src/lib/assume.ts goes: take `authConfig.assume` from "../stack/settings.ts"``: other code imports the file `stack sync` deletes.
+
+### Setting the sign-in page's address in an app made before 0.17
+
+`signInPath` is optional, and everything the stack writes follows it. Some of the app's own files, which neither the upgrade nor `copier update` changes, write `/sign-in` out. In this order:
+
+1. **Remove the app's own redirect from the address to `/sign-in`,** where it has one (in `next.config.app.ts`'s `redirects()` or `vercel.json`): the stack sends `/sign-in` to the address, so with both the two loop and no one can sign in.
+2. **Set it and run `stack sync`:** `authSettings({ auth: …, signInPath: "/login" })`. The page's file stays `src/app/(auth)/sign-in/page.tsx`; a page of the app's own at the address is hidden by it, so remove that too.
+3. **Take the address from `auth.signInPath` wherever the app's code or tests write `/sign-in` out.** A link to `/sign-in` still arrives, through one more redirect, but a test that compares the address fails. In an app as the template wrote it:
+   - `src/app/api/connections/[provider]/start/route.ts`, with `@wwchen/stack-connections`: `new URL(auth.signInPath, env.APP_URL)`;
+   - `tests/integration/routes.test.ts`: `` `redirect:${auth.signInPath}?sent=1&next=%2F` ``, with `auth` among what `load()` gives (`const { sink, actions, auth } = await load();`);
+   - `tests/integration/connections.test.ts`: import `authConfig` from `@/stack/settings`, give the mocked `auth` a `signInPath: authConfig.signInPath`, and expect that path in place of `"/sign-in"`.
+
+What an address may be is in [`@wwchen/stack-auth`'s README](../packages/auth/README.md#the-sign-in-pages-address-and-the-pages-anyone-may-see).
+
+### Order
+
+Run the upgrade, then `stack sync`, as `copier update` does: the upgrade writes the `stack.config.ts` that `stack sync` reads, and `stack sync` writes the `src/stack/settings.ts` that `src/lib/auth.ts` now imports. Then move a policy of the app's own and work through the lines above, and run `pnpm build`, `pnpm typecheck` and `stack check` before merging. After any later change to `stack.config.ts`, run `stack sync` again: `stack check` fails until you do.

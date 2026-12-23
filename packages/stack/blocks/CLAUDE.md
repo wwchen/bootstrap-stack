@@ -39,6 +39,7 @@ Next.js (App Router) · TypeScript · Vercel · `@wwchen/stack` for the shared c
 3. Mutations require JSON and same-origin.
 4. Previews get their own secrets and no production third-party keys.
 5. Never commit secrets, `.env` or build output. No deployment's domain or key in the repo: code, docs and this file name variables (`APP_URL`), never a value. `.env.example` is committed and stays in sync; `.env` never is.
+6. An origin other than the app's own that a page loads from (an image, a script, a frame, a `fetch`) goes in `coreSettings({ allowedOrigins })` in `stack.config.ts`, by kind; then run `stack sync`. No code sets `Content-Security-Policy`: the stack sends it, on a production build and on a preview but not under `pnpm dev`, so a page that works there and not on a preview is usually missing an origin. Any script from a `scripts` origin runs in the app with the signed-in person's rights: list one only where every script it serves is trusted, never a public package CDN.
 
 ## Non-negotiable
 
