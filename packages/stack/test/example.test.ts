@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { FILES_RECORD, GENERATED } from "../src/stack/contracts.ts";
 
 const examples = fileURLToPath(new URL("../../../examples/", import.meta.url));
 
@@ -69,6 +70,29 @@ describe("the example apps", () => {
     expect(auth).toContain("  config: authConfig,\n});");
     for (const name of ["basic", "minimal"]) {
       expect(existsSync(`${examples}${name}/src/lib/assume.ts`), name).toBe(false);
+    }
+  });
+
+  // Basic has sign-in's settings and minimal has none, and a file the stack owns follows neither: only the generated modules say what an app composes and sets.
+  it("have the same text in every owned file both record, but the generated modules", () => {
+    const owned = (name: string) =>
+      Object.keys(
+        (
+          JSON.parse(readFileSync(`${examples}${name}/${FILES_RECORD}`, "utf8")) as {
+            files: Record<string, string>;
+          }
+        ).files,
+      );
+    const generated: string[] = Object.values(GENERATED);
+    const minimal = owned("minimal");
+    const both = owned("basic").filter((path) => minimal.includes(path));
+    const shared = both.filter((path) => !generated.includes(path));
+    expect(shared).toContain("next.config.ts");
+    for (const path of shared) {
+      const [basic, bare] = ["basic", "minimal"].map((name) =>
+        readFileSync(`${examples}${name}/${path}`, "utf8"),
+      );
+      expect(basic, path).toBe(bare);
     }
   });
 
