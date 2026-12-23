@@ -206,13 +206,13 @@ The release is 0.17.0. The upgrade:
 
 - replaces `assume` with `config: authConfig` in the app's `createAuth` call, with its import, and the comment above it where it is the one the stack wrote;
 - writes `stack.config.ts` for an app that has none, with or without sign-in;
-- prints a line to do by hand for a `createAuth` call it cannot read, and for any other file that imports `src/lib/assume.ts`.
+- prints a line to do by hand for a `createAuth` call it cannot read, for any other file that imports `src/lib/assume.ts`, and for `cspConnectSrc` or a Content-Security-Policy in a file `stack sync` writes over.
 
 It brings an app from any release it already supports to the same result. `stack sync` then writes `src/stack/settings.ts`, `next.config.ts` and `src/proxy.ts`, and deletes `src/lib/assume.ts`, which it has recorded as the stack's.
 
 `docs/upgrading.md` says where there is work by hand:
 
-- **To upgrade:** only in an app that sets the policy itself. It moves its origins into `allowedOrigins` and deletes the header, and the build or `stack check` says so.
+- **To upgrade:** only in an app that sets the policy itself or passes `withStack` `cspConnectSrc`. It moves its origins into `allowedOrigins` and deletes the header, and the build or `stack check` says so, or the upgrade's line where `stack sync` writes over the file.
 - **To set `signInPath` in an app made before 0.17:** its tests and its connect route are its own, so the upgrade leaves them. Tests that expect `/sign-in` take `auth.signInPath` instead. A redirect of the app's own from the new address to `/sign-in`, in `next.config.app.ts` or `vercel.json`, has to go first: with the setting, the two send the browser round in a loop. A link or redirect that spells out `/sign-in` keeps arriving, through one more redirect, until the app changes it.
 
 ## What proves it
