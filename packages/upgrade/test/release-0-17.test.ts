@@ -329,6 +329,48 @@ describe("0.17's step", () => {
     expect((await upgrade(root)).out).toBe(lines.join("\n"));
   });
 
+  it("leaves an app's own src/lib/assume.ts, which stack.files.json does not record, and its imports", async () => {
+    const ASSUME = "src/lib/assume.ts";
+    const RECORD = "stack.files.json";
+    const shaped = join(fixtures, "template-0-16");
+    const { [ASSUME]: _, ...recorded } = JSON.parse(read(shaped, RECORD)).files;
+    const files = {
+      [AUTH]: authBefore,
+      [ASSUME]: "export const assume = { impersonate: { production: true } };\n",
+      "src/app/x.ts": 'import { assume } from "../lib/assume.ts";\n\nexport const x = assume;\n',
+    };
+    for (const root of [
+      app({ ...files, [RECORD]: `${JSON.stringify({ files: recorded }, null, 2)}\n` }),
+      // An app with no record.
+      bare(true, {
+        ...files,
+        [CONFIG]: read(shaped, CONFIG),
+        "src/db/schema.ts": read(shaped, "src/db/schema.ts"),
+      }),
+    ]) {
+      const line = `stack-upgrade: ${AUTH}:19: ${NOT_SYNCED}`;
+      expect((await upgrade(root)).out).toBe(line);
+      expect((await upgrade(root)).out).toBe(line);
+      // `stack sync` leaves the file, so what imports it still works.
+      stackSync(root);
+      expect((await upgrade(root)).out).toBe(line);
+      for (const [path, text] of Object.entries(files)) expect(read(root, path), path).toBe(text);
+    }
+  });
+
+  it("points out an import of src/lib/assume.ts in an app where the file is gone", async () => {
+    const x = 'import { assume } from "@/lib/assume";\n\nexport const x = assume;\n';
+    const root = bare(true, {
+      [CONFIG]: templateConfig("basic"),
+      [AUTH]: authAfter,
+      "src/app/x.ts": x,
+    });
+    const line = `stack-upgrade: src/app/x.ts:1: ${GOES}`;
+    expect((await upgrade(root)).out).toBe(line);
+    expect((await upgrade(root)).out).toBe(line);
+    expect(read(root, "src/app/x.ts")).toBe(x);
+  });
+
   it("keeps the import where the auth file uses assume elsewhere, and points it out", async () => {
     const root = app({ [AUTH]: `${authBefore}\nexport const acting = assume.impersonate;\n` });
     const { out } = await upgrade(root);
