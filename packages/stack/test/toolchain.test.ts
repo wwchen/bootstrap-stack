@@ -250,13 +250,13 @@ describe("toolchain", () => {
     });
   });
 
-  // The app's code reads the address as `auth.signInPath`, and its tests from the same setting: an app that chooses another address in `stack.config.ts` edits nothing else.
+  // The app's code reads the address as `auth.signInPath`, and its tests from the same setting: an app that chooses another address in `stack.config.ts` edits nothing else. A longer name, such as sign-in's component `sign-in-without-mail`, is not the address.
   it("no template file writes out the sign-in page's address", () => {
     const template = fileURLToPath(new URL("template/", repoRoot));
     const writingIt = readdirSync(template, { recursive: true, withFileTypes: true })
       .filter((entry) => entry.isFile())
       .map((entry) => `${entry.parentPath}/${entry.name}`)
-      .filter((path) => /\/sign-in(?=["'`?#])/.test(readFileSync(path, "utf8")))
+      .filter((path) => /\/sign-in(?![\w-])/.test(readFileSync(path, "utf8")))
       .map((path) => relative(template, path));
     expect(writingIt).toEqual([]);
   });

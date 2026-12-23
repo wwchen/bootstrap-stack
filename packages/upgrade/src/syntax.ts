@@ -84,8 +84,10 @@ export function readsBinding(ts: Ts, id: TS.Identifier): boolean {
 
 /** Whether the file declares `name` as a value besides importing it: a parameter, a variable, a function or a class of that name hides the import wherever it is in scope. A name inside a type hides nothing. */
 export function declaresValue(ts: Ts, sf: TS.SourceFile, name: string): boolean {
+  // TypeScript counts what a class extends as a type, though it is a value, which may hold a function of its own.
+  const isType = (node: TS.Node) => ts.isTypeNode(node) && !ts.isExpressionWithTypeArguments(node);
   const visit = (node: TS.Node): boolean => {
-    if (ts.isImportDeclaration(node) || ts.isTypeNode(node) || ts.isInterfaceDeclaration(node)) {
+    if (ts.isImportDeclaration(node) || isType(node) || ts.isInterfaceDeclaration(node)) {
       return false;
     }
     const declares =

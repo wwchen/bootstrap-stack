@@ -317,6 +317,8 @@ describe("0.17's step", () => {
         "(stack: Settings) => createAuth({ provider, assume: stack.assume })",
         'import * as stack from "./assume.ts";',
       ],
+      // A class's `extends` clause holds a value, though TypeScript counts it as a type.
+      ["class extends mix((assume: Assume) => createAuth({ provider, assume })) {}", undefined],
     ] as const) {
       const text = withCall(call, imported);
       const root = withAuth(text);
