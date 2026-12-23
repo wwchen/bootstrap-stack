@@ -14,7 +14,7 @@ export async function GET(
   const url = new URL(request.url);
   const session = await auth.getSession(request);
   if (!session) {
-    const signIn = new URL("/sign-in", env.APP_URL);
+    const signIn = new URL(auth.signInPath, env.APP_URL);
     signIn.searchParams.set("next", `${url.pathname}${url.search}`);
     return Response.redirect(signIn, 307);
   }

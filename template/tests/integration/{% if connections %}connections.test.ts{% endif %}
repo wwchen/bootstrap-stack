@@ -6,6 +6,7 @@ import { startTestDatabase, type TestDatabase } from "@wwchen/stack-db/testing";
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as schema from "@/db/schema";
+import { authConfig } from "@/stack/settings";
 
 /**
  * The connect routes over the app's own migrations, with a fake provider, a fake session and a key of the test's own: `TOKEN_ENCRYPTION_KEY` has no test value, so `connectionsFor` takes it here.
@@ -30,6 +31,7 @@ let acting = false;
 vi.mock("@/lib/db", () => ({ db: database.db }));
 vi.mock("@/lib/auth", () => ({
   auth: {
+    signInPath: authConfig.signInPath,
     getSession: async () =>
       userId ? { user: { id: userId }, ...(acting ? { acting: { mode: "act" } } : {}) } : null,
   },
@@ -80,7 +82,7 @@ describe("GET /api/connections/[provider]/start", () => {
 
     expect(response.status).toBe(307);
     const location = new URL(response.headers.get("location") ?? "");
-    expect(location.pathname).toBe("/sign-in");
+    expect(location.pathname).toBe(authConfig.signInPath);
     expect(location.searchParams.get("next")).toBe("/api/connections/fake/start?next=/settings");
   });
 

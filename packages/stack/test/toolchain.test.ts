@@ -250,6 +250,17 @@ describe("toolchain", () => {
     });
   });
 
+  // The app's code reads the address as `auth.signInPath`, and its tests from the same setting: an app that chooses another address in `stack.config.ts` edits nothing else.
+  it("no template file writes out the sign-in page's address", () => {
+    const template = fileURLToPath(new URL("template/", repoRoot));
+    const writingIt = readdirSync(template, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => `${entry.parentPath}/${entry.name}`)
+      .filter((path) => /\/sign-in(?=["'`?#])/.test(readFileSync(path, "utf8")))
+      .map((path) => relative(template, path));
+    expect(writingIt).toEqual([]);
+  });
+
   // The template's env gives `defineEnv` the generated fragments (every composed package's variables), so adding a package adds its variables with no edit here; the database's own opt-ins are in its fragment.
   it("the template's env takes its fragments from the generated module and declares none of the database's variables", () => {
     const env = read("template/src/lib/env.ts");

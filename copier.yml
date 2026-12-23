@@ -12,7 +12,7 @@
 _min_copier_version: "9.19.1"
 # Copier's own excludes, plus on update: the example component and its story, which are for a new app (an existing app may not have Storybook's packages yet); `stack.config.ts`, the settings the app gives its packages; and `drizzle/`, the app's own migration history, which an update never writes into (`stack db:upgrade` generates a stack table's change there instead).
 #
-# Without sign-in: `stack.config.ts`, whose only settings are sign-in's, and `drizzle/`'s migrations and snapshots, which are sign-in's tables (an app with a database and no sign-in starts from the empty journal `drizzle/meta/_journal.json.jinja` renders, where `db:generate` writes its first). Without a database: `drizzle/`. Every other file a package brings is named for its answer in `template/`.
+# Without sign-in: `drizzle/`'s migrations and snapshots, which are sign-in's tables (an app with a database and no sign-in starts from the empty journal `drizzle/meta/_journal.json.jinja` renders, where `db:generate` writes its first). Without a database: `drizzle/`. Every other file a package brings is named for its answer in `template/`.
 _exclude:
   - copier.yaml
   - copier.yml
@@ -27,7 +27,6 @@ _exclude:
   - "{% if _copier_operation == 'update' %}stack.config.ts{% endif %}"
   - "{% if _copier_operation == 'update' %}drizzle{% endif %}"
   - "{% if _copier_operation == 'update' %}drizzle/**{% endif %}"
-  - "{% if not sign_in %}stack.config.ts{% endif %}"
   - "{% if not sign_in %}drizzle/*.sql{% endif %}"
   - "{% if not sign_in %}drizzle/meta/*_snapshot.json{% endif %}"
   - "{% if not database %}drizzle{% endif %}"
@@ -126,7 +125,7 @@ database:
 # Sign-in keeps its users in the database and mails their links: asked only with a database, and it brings mail. The validators refuse `--data` that says otherwise.
 sign_in:
   type: bool
-  help: Sign-in by emailed link (@wwchen/stack-auth; src/lib/auth.ts, the sign-in page, stack.config.ts, its tables' migrations in drizzle/; brings mail)
+  help: Sign-in by emailed link (@wwchen/stack-auth; src/lib/auth.ts, the sign-in page, its tables' migrations in drizzle/; brings mail)
   when: "{{ database }}"
   default: "{{ database }}"
   validator: >-
