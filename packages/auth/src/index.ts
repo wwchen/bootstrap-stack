@@ -520,7 +520,7 @@ async function withBoundedBody(req: Request): Promise<Request | null> {
 }
 
 /**
- * The request's path in one canonical spelling: percent-decoded, lower-cased, without repeated or trailing slashes. Better Auth routes none of the other spellings, so this is a backstop: if a router ever does, `/api/auth/sign-in/%65mail/` is still a path that is not served.
+ * The request's path in one canonical spelling: percent-decoded, lower-cased, without repeated or trailing slashes. Better Auth serves a path with a trailing slash too, so what is refused is refused in both spellings. It routes none of the others, where this is a backstop: if a router ever does, `/api/auth/sign-in/%65mail/` is still a path that is not served.
  */
 function routePath(req: Request): string {
   const raw = new URL(req.url).pathname;

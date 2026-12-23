@@ -505,20 +505,23 @@ describe("while acting", () => {
     const { admin, target, cookie } = await adminAndTarget();
     await asAction(() => auth.assume.impersonate(target.email), { cookie });
 
-    const update = await auth.handler(
-      new Request(`${BASE_URL}/api/auth/update-user`, {
-        method: "POST",
-        headers: { "content-type": "application/json", origin: BASE_URL, cookie },
-        body: JSON.stringify({ name: "Changed" }),
-      }),
-    );
-    expect(update.status).toBe(404);
-    expect((await h.provider.assume.userById(admin.id))?.name).toBe(admin.name);
+    // With and without the trailing slash an app may have Next add.
+    for (const slash of ["", "/"]) {
+      const update = await auth.handler(
+        new Request(`${BASE_URL}/api/auth/update-user${slash}`, {
+          method: "POST",
+          headers: { "content-type": "application/json", origin: BASE_URL, cookie },
+          body: JSON.stringify({ name: "Changed" }),
+        }),
+      );
+      expect(update.status, slash).toBe(404);
+      expect((await h.provider.assume.userById(admin.id))?.name).toBe(admin.name);
 
-    const read = await auth.handler(
-      new Request(`${BASE_URL}/api/auth/get-session`, { headers: { cookie } }),
-    );
-    expect(read.status).toBe(200);
+      const read = await auth.handler(
+        new Request(`${BASE_URL}/api/auth/get-session${slash}`, { headers: { cookie } }),
+      );
+      expect(read.status, slash).toBe(200);
+    }
   });
 
   it("serves sign-out while acting", async () => {
