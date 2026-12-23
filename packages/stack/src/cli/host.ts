@@ -6,6 +6,7 @@ import {
   BUILTIN_PACKAGE,
   CORE_PACKAGE,
   type CommandContext,
+  defineStack,
   type PackageSettings,
   STACK_CONFIG_FILE,
   type StackPackage,
@@ -55,6 +56,8 @@ async function readSettings(cli: Cli): Promise<Map<string, unknown>> {
         : `${STACK_CONFIG_FILE}: its default export is not a composition: export \`defineStack({ settings })\` as its default.`,
     );
   }
+  // Two settings for one package are refused in a config that exports a bare object too: of the two, the later would win.
+  defineStack({ settings: given });
   const problems: string[] = [];
   given.forEach((entry: Partial<PackageSettings> | null, index) => {
     if (typeof entry?.package === "string" && entry.package !== "") {

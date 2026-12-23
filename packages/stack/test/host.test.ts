@@ -425,6 +425,20 @@ describe("the stack CLI host", () => {
     expect(t.err).toEqual(["stack.config.ts: two settings for a"]);
   });
 
+  it("refuses two settings for one package in a config that defineStack did not make", async () => {
+    const settings = [
+      { package: "@scope/a", settings: 1 },
+      { package: "@scope/a", settings: 2 },
+    ];
+    const t = composing(
+      { "@scope/a": factoryOf({ name: "@scope/a" }) },
+      { config: () => ({ default: { settings } }) },
+    );
+    expect(await runCli(["sync"], t.deps)).toBe(1);
+    expect(t.err).toEqual(["stack.config.ts: two settings for @scope/a"]);
+    expect(t.out).toEqual([]);
+  });
+
   it("loads a command's module only when that command runs", async () => {
     const loaded: string[] = [];
     const t = composing({
