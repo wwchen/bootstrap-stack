@@ -56,7 +56,7 @@ function contentSecurityPolicy({ allowedOrigins }: CoreConfig): string {
     directive("styles", "'self'", "'unsafe-inline'"),
     // `data:` is for the favicon and inline icons.
     directive("images", "'self'", "data:"),
-    // `next/font` downloads fonts AT BUILD TIME and serves them from /_next/static, so an app that uses it lists no font CDN here.
+    // `next/font` downloads fonts AT BUILD TIME and serves them from /_next/static, so an app that uses it lists no font CDN in `allowedOrigins.fonts`.
     directive("fonts", "'self'"),
     ...listed("frames"),
     ...listed("media"),
@@ -80,12 +80,13 @@ export type WithStackOptions = {
   tracing?: Record<string, string[]>;
 };
 
-/** The app's own header rules. Throws on one that sets the policy, in development too, where the stack sends none: the app's would replace the stack's in production. */
+/** The app's own header rules. Throws on one that sets the policy, in development too, where the stack sends none: the app's would replace the stack's in production. A malformed rule or header passes as it is: Next checks the rules afterwards and names what is wrong. */
 async function appHeaders(appConfig: NextConfig) {
   const rules = (await appConfig.headers?.()) ?? [];
-  for (const { source, headers } of rules) {
-    if (headers.some(({ key }) => isPolicyHeader(key))) {
-      throw new Error(`next.config.app.ts: headers() for ${source}: ${POLICY_ADVICE}`);
+  for (const rule of rules) {
+    const headers = Array.isArray(rule?.headers) ? rule.headers : [];
+    if (headers.some((header) => typeof header?.key === "string" && isPolicyHeader(header.key))) {
+      throw new Error(`next.config.app.ts: headers() for ${rule.source}: ${POLICY_ADVICE}`);
     }
   }
   return rules;

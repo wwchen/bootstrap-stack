@@ -1,3 +1,4 @@
+import type { NextConfig } from "next";
 import { describe, expect, it } from "vitest";
 import { isProductionEnv } from "../src/env/index.ts";
 import { withStack } from "../src/next/index.ts";
@@ -85,6 +86,18 @@ describe("withStack", () => {
       }
     },
   );
+
+  it("leaves a malformed rule to Next, which names the problem", async () => {
+    const own = () =>
+      [
+        { source: "/x" },
+        { source: "/y", headers: [{ value: "1" }, { key: 2, value: "1" }, null] },
+        null,
+      ] as unknown as Awaited<ReturnType<NonNullable<NextConfig["headers"]>>>;
+    const config = withStack({ headers: async () => own() }, { isProduction: true });
+    const rules = (await config.headers?.()) ?? [];
+    expect(rules.slice(1)).toEqual(own());
+  });
 
   it("leaves the app its report-only policy and the other security headers", async () => {
     const own = () => [

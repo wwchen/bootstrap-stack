@@ -60,7 +60,7 @@ type Kind = keyof typeof ORIGIN_DIRECTIVES;
 const KINDS = Object.keys(ORIGIN_DIRECTIVES) as Kind[];
 const THE_KINDS = `the kinds are ${KINDS.slice(0, -1).join(", ")} and ${KINDS.at(-1)}.`;
 
-// A host is labels joined by single dots. A browser ignores a source with an empty label, so one would allow nothing and say nothing about it.
+// A host is labels joined by single dots. A browser ignores a source with an empty label inside its host, and says so only in its console. It honours a trailing dot, which is refused so that an origin has one written form.
 const HTTPS_ORIGIN = /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::[0-9]+)?$/;
 const CONNECT_ORIGIN = /^(?:https|wss):\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::[0-9]+)?$/;
 
