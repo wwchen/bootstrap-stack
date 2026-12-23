@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.17.0](https://github.com/wwchen/bootstrap-stack/compare/v0.16.0...v0.17.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* **stack:** settings that reach the running app ([#78](https://github.com/wwchen/bootstrap-stack/issues/78))
+
+### Features
+
+* **stack:** settings that reach the running app ([#78](https://github.com/wwchen/bootstrap-stack/issues/78)) ([7e64a35](https://github.com/wwchen/bootstrap-stack/commit/7e64a3537b62cd26925bd8c391c895f1feb85c8e))
+
+
+### Bug Fixes
+
+* **db:** let the socket server finish a closed connection before PGlite closes ([#75](https://github.com/wwchen/bootstrap-stack/issues/75)) ([dbc334d](https://github.com/wwchen/bootstrap-stack/commit/dbc334dc045b800a1ba446263bda2777f2f522e3))
+
 ## [0.16.0](https://github.com/wwchen/bootstrap-stack/compare/v0.15.0...v0.16.0) (2026-12-22)
 
 
