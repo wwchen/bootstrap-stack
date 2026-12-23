@@ -181,6 +181,12 @@ function mayWrite(headers: Headers): boolean {
 
 export function createAuth(opts: CreateAuthOptions): StackAuth {
   const { provider, config } = opts;
+  // Typecheck refuses a call without it, and the `stack` CLI loads the app's auth object without a typecheck.
+  if (!config) {
+    throw new Error(
+      "createAuth needs its config: pass `config: authConfig`, imported from src/stack/settings.ts, which `stack sync` writes",
+    );
+  }
   const { assume } = config;
   const env = opts.env ?? processEnv();
   const resetWindowMs = (opts.passwordResetWindowSeconds ?? 15 * 60) * 1000;

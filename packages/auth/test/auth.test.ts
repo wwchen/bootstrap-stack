@@ -399,6 +399,17 @@ describe("sessions", () => {
   });
 });
 
+describe("config", () => {
+  it("is refused when it is missing, saying what to pass", () => {
+    // An app that passes 0.16's `assume` alone: the `stack` CLI loads its auth object without a typecheck.
+    const options = { provider: recordingProvider(), assume: authConfig().assume };
+    // @ts-expect-error config is required
+    expect(() => createAuth(options)).toThrow(
+      "createAuth needs its config: pass `config: authConfig`, imported from src/stack/settings.ts, which `stack sync` writes",
+    );
+  });
+});
+
 describe("users", () => {
   it("is the provider's user management", () => {
     const provider = recordingProvider();
