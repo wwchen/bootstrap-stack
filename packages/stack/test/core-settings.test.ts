@@ -92,6 +92,22 @@ describe("resolveCore", () => {
     );
   });
 
+  it.each([
+    ["images", "https://a..example"],
+    ["images", "https://."],
+    ["images", "https://a.example."],
+    ["connect", "https://a..example"],
+    ["connect", "https://a.example."],
+    ["connect", "wss://."],
+    ["connect", "wss://a..example"],
+    ["connect", "wss://a.example."],
+  ])("refuses a host with an empty label, %s %j", (kind, entry) => {
+    const schemes = kind === "connect" ? "https:// or wss://" : "https://";
+    expect(refusal({ [kind]: [entry] })).toBe(
+      `stack.config.ts: coreSettings allowedOrigins.${kind} ${JSON.stringify(entry)} is not an origin: write ${schemes} and a host in lower case, with a port only where it is not 443.`,
+    );
+  });
+
   it("says that a connect origin may be wss:// too", () => {
     expect(refusal({ connect: ["*"] })).toBe(
       'stack.config.ts: coreSettings allowedOrigins.connect "*" is not an origin: write https:// or wss:// and a host in lower case, with a port only where it is not 443.',
@@ -109,7 +125,7 @@ describe("resolveCore", () => {
   it("refuses a kind that is not a list", () => {
     for (const given of ["https://a.example", null, { 0: "https://a.example" }]) {
       expect(refusal({ images: given })).toBe(
-        "stack.config.ts: coreSettings allowedOrigins.images is not a list of origins.",
+        `stack.config.ts: coreSettings allowedOrigins.images ${JSON.stringify(given)} is not a list of origins.`,
       );
     }
   });
@@ -147,7 +163,7 @@ describe("resolveCore", () => {
       `stack.config.ts: coreSettings allowedOrigins.image is not a setting: ${KINDS}`,
       'stack.config.ts: coreSettings allowedOrigins.images "*" is not an origin: write https:// and a host in lower case, with a port only where it is not 443.',
       'stack.config.ts: coreSettings allowedOrigins.images "https://a.example/" is not an origin: write "https://a.example".',
-      "stack.config.ts: coreSettings allowedOrigins.fonts is not a list of origins.",
+      "stack.config.ts: coreSettings allowedOrigins.fonts 3 is not a list of origins.",
     ]);
   });
 });

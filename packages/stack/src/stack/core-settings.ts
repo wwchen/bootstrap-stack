@@ -57,8 +57,9 @@ type Kind = keyof typeof ORIGIN_DIRECTIVES;
 const KINDS = Object.keys(ORIGIN_DIRECTIVES) as Kind[];
 const THE_KINDS = `the kinds are ${KINDS.slice(0, -1).join(", ")} and ${KINDS.at(-1)}.`;
 
-const HTTPS_ORIGIN = /^https:\/\/[a-z0-9.-]+(?::[0-9]+)?$/;
-const CONNECT_ORIGIN = /^(?:https|wss):\/\/[a-z0-9.-]+(?::[0-9]+)?$/;
+// A host is labels joined by single dots. A browser ignores a source with an empty label, so one would allow nothing and say nothing about it.
+const HTTPS_ORIGIN = /^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::[0-9]+)?$/;
+const CONNECT_ORIGIN = /^(?:https|wss):\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::[0-9]+)?$/;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -117,7 +118,7 @@ export function resolveCore(settings: CoreSettings | undefined): CoreConfig {
     const entries = lists[kind];
     if (entries === undefined) continue;
     if (!Array.isArray(entries)) {
-      refuse(`allowedOrigins.${kind} is not a list of origins.`);
+      refuse(`allowedOrigins.${kind} ${JSON.stringify(entries)} is not a list of origins.`);
       continue;
     }
     for (const entry of entries as unknown[]) {

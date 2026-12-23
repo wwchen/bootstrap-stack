@@ -128,7 +128,7 @@ const isObject = (value: unknown): value is object => typeof value === "object" 
 /** A key as a literal writes it: quoted unless it is an identifier. */
 const literalKey = (key: string) => (/^[A-Za-z_$][\w$]*$/.test(key) ? key : JSON.stringify(key));
 
-/** Plain data as a literal on one line; undefined where it is, or its list holds, an object with an object or a list inside, which has one key a line at any length. */
+/** Plain data as a literal on one line. Gives undefined for an object with an object or a list inside, and for a list that holds such an object, because those take one key a line at any length. */
 function inlineLiteral(value: unknown): string | undefined {
   if (!isObject(value)) return JSON.stringify(value);
   if (Array.isArray(value)) {
