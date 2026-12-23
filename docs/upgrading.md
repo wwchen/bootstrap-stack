@@ -448,28 +448,38 @@ Before deploying, read the runbook's "Open sign-up": set `linksPerDay` below the
 
 ## 0.17: settings that reach the running app
 
-**An app that sets a `Content-Security-Policy` itself has an edit to make by hand, and its upgrade PR fails CI until it is made.** The policy is the stack's alone, and an app adds the origins it needs to it in `stack.config.ts`. Each failure names the file and says where the origins go:
+**An app that sets a `Content-Security-Policy` itself has an edit to make by hand.** The policy is the stack's alone, and an app adds the origins it needs to it in `stack.config.ts`. An origin left out is refused in production and on previews, whatever the app's own policy allowed. Which file holds the policy decides whether anything says so.
+
+**In a file the stack writes, nothing does, and the PR can be green: copy the origins out before the upgrade.** These files are `next.config.ts` in every app and `src/proxy.ts` in an app with sign-in, with any other that `stack.files.json` lists. `stack sync` writes over what an app added to one, the upgrade's own `stack sync` included, and `stack check` then passes. Before the upgrade, `stack check` in an app on 0.11 or later already names a file that holds an edit, though not the policy in it: ``stale stack files: src/proxy.ts. Run `stack sync`.`` In an app from before 0.11, a file without the stack's mark is left alone, and the upgrade prints `<file>:1: stack sync writes this file: move your code out of it or delete it, then run stack sync`: take the origins with you.
+
+**In a file of the app's own, CI fails until the policy is moved,** and the message names the file and says where the origins go:
 
 - **the build, and `pnpm dev`,** for a policy in `next.config.app.ts`'s `headers()`;
-- **`stack check`,** for one in `vercel.json`'s `headers`, or for the header's name as a string in the app's source under `src/`: a request hook, a route handler, a page's `<meta httpEquiv>`.
-
-`next.config.ts` is the stack's file, and `stack sync` writes over what an app adds to it, with no message about a policy: copy the origins out of one there before the upgrade. In an app from before 0.11 whose `next.config.ts` does not carry the stack's mark, the file is left alone and the upgrade prints `next.config.ts:1: stack sync writes this file: move your code out of it or delete it, then run stack sync`.
+- **`stack check`,** for one in `vercel.json`'s `headers`, or for the header's name as a string in the app's own source under `src/`: a route handler, a page's `<meta httpEquiv>`, or a request hook of the app's own (`src/middleware.ts`, or `src/proxy.ts` in an app without sign-in).
 
 Move the policy in three steps:
 
-1. **List its origins in `stack.config.ts`,** by kind (`img-src` is `images`, `script-src` `scripts`, `connect-src` `connect`, …; the table is in [`@wwchen/stack`'s README](../packages/stack/README.md#other-origins)), and run `pnpm exec stack sync`. Leave out what the stack's policy already allows: the app's own origin, inline scripts and styles, and `data:` images. List an origin under `scripts` only if you trust every script it serves: any of them runs in the app with the rights of the person on the page.
+1. **List its origins in `stack.config.ts`,** by kind (`img-src` is `images`, `script-src` `scripts`, `connect-src` `connect`, …; the table is in [`@wwchen/stack`'s README](../packages/stack/README.md#other-origins)), and run `pnpm exec stack sync`. `coreSettings` is imported from `@wwchen/stack`, beside `defineStack`, and goes in the `settings` list; an app with sign-in made before 0.17 has neither the import nor the entry, and its file then reads as below. Leave out what the stack's policy already allows: the app's own origin, inline scripts and styles, and `data:` images. List an origin under `scripts` only if you trust every script it serves: any of them runs in the app with the rights of the person on the page.
 
    ```ts
-   coreSettings({
-     allowedOrigins: {
-       images: ["https://images.example.com"],
-       frames: ["https://player.example.com"],
-     },
-   }),
+   import { coreSettings, defineStack } from "@wwchen/stack";
+   import { authSettings } from "@wwchen/stack-auth/stack";
+
+   export default defineStack({
+     settings: [
+       coreSettings({
+         allowedOrigins: {
+           images: ["https://images.example.com"],
+           frames: ["https://player.example.com"],
+         },
+       }),
+       authSettings({ auth: () => import("./src/lib/auth.ts").then((m) => m.auth) }),
+     ],
+   });
    ```
 
-2. **Delete the header** from the file the message names.
-3. **Open the pages on the PR's preview,** or locally after `pnpm build && pnpm start`. `pnpm dev` sends no policy, so a page that works there may still be missing an origin; the browser's console names what the policy refused.
+2. **Delete the header** from the file that sets it.
+3. **Open the pages on the PR's preview,** or locally after `pnpm build && pnpm start`. `pnpm dev` sends no policy, so a page that works there may still be missing an origin; the browser's console names what the policy refused. On a preview that includes Vercel's toolbar, which loads from `https://vercel.live` and is not the app's: do not list it.
 
 An entry is an exact origin, so a wildcard host, a whole scheme (`https:`, `blob:`) and a stricter policy for one route have no setting: ask for them upstream. An app that reports without refusing keeps its `Content-Security-Policy-Report-Only`.
 
@@ -484,20 +494,20 @@ Every other app has nothing to do by hand unless the upgrade leaves it a line, b
 
 ### The lines it leaves to change by hand
 
-Each line reads `<file>:<line>: <what to change by hand>`, listed in the PR's description. Typecheck fails until each is done. Among them:
+Each line reads `<file>:<line>: <what to change by hand>`, listed in the PR's description. Typecheck fails until each is done, except for a test's mock, under the last one. Among them:
 
 - ``createAuth's assume is not the settings `stack sync` wrote: …``: the app passes an `assume` of its own. Move it to `authSettings({ assume })` in `stack.config.ts`, run `stack sync`, and pass `config: authConfig` in its place. Passing `config` alone puts the defaults in force, with which an admin may write as anyone on a preview and read as anyone in production.
 - `createAuth's options are not an object the upgrade can read: …`: the options are a variable from elsewhere, a call's result, or hold a spread that may carry an `assume`. Move an `assume` in them to `stack.config.ts` in the same way, then pass `config: authConfig`.
 - ``pass createAuth `config: authConfig`, …``: the options are laid out in a way the upgrade does not add to.
 - ``the file already names something `authConfig`; …``: import the settings under another name (`import { authConfig as signInConfig } from "../stack/settings.ts"`) and pass `config: signInConfig`.
-- ``src/lib/assume.ts goes: take `authConfig.assume` from "../stack/settings.ts"``: other code imports the file `stack sync` deletes.
+- ``src/lib/assume.ts goes: take `authConfig.assume` from "../stack/settings.ts"``: other code imports the file `stack sync` deletes. A test's mock of it (`vi.mock("@/lib/assume", …)`) gets the line too, and moves to `@/stack/settings`, giving `authConfig` whole, with the test's `assume` in it. Left as it is, it passes typecheck and does not reach the auth object, so the test runs with the app's real settings.
 
 ### Setting the sign-in page's address in an app made before 0.17
 
 `signInPath` is optional, and everything the stack writes follows it. Some of the app's own files, which neither the upgrade nor `copier update` changes, write `/sign-in` out. In this order:
 
-1. **Remove the app's own redirect from the address to `/sign-in`,** where it has one (in `next.config.app.ts`'s `redirects()` or `vercel.json`): the stack sends `/sign-in` to the address, so with both the two loop and no one can sign in.
-2. **Set it and run `stack sync`:** `authSettings({ auth: …, signInPath: "/login" })`. The page's file stays `src/app/(auth)/sign-in/page.tsx`; a page of the app's own at the address is hidden by it, so remove that too.
+1. **Remove the app's own redirect from the address to `/sign-in`,** where it has one (in `next.config.app.ts`'s `redirects()` or `vercel.json`): the stack sends `/sign-in` to the address, so with both the two loop and no one can sign in. Where that redirect was permanent (`permanent: true`, or a `vercel.json` redirect that does not say `permanent: false`), choose another address: a browser that followed it may keep it, and loops however the app is changed.
+2. **Set it and run `stack sync`:** `authSettings({ auth: …, signInPath: "/login" })`. The page's file stays `src/app/(auth)/sign-in/page.tsx`; a page of the app's own at the address is hidden by it, so move what it needs into the sign-in page's file first, then remove it.
 3. **Take the address from `auth.signInPath` wherever the app's code or tests write `/sign-in` out.** A link to `/sign-in` still arrives, through one more redirect, but a test that compares the address fails. In an app as the template wrote it:
    - `src/app/api/connections/[provider]/start/route.ts`, with `@wwchen/stack-connections`: `new URL(auth.signInPath, env.APP_URL)`;
    - `tests/integration/routes.test.ts`: `` `redirect:${auth.signInPath}?sent=1&next=%2F` ``, with `auth` among what `load()` gives (`const { sink, actions, auth } = await load();`);
