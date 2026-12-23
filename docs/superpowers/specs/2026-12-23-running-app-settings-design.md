@@ -100,11 +100,13 @@ A mistake in either is refused by every `stack` command, naming the setting and 
 | `frames` | `frame-src` | `<iframe>` |
 | `media` | `media-src` | `<video>`, `<audio>` |
 | `connect` | `connect-src` | `fetch`, `EventSource`, `WebSocket` |
-| `forms` | `form-action` | where a form posts |
+| `forms` | `form-action` | where a form posts, and where the answer to a form redirects |
 
 - An entry is added after what the directive already allows. `frame-src` and `media-src` are not in the policy at 0.16.0; each appears, starting with `'self'`, only when its key has an entry. With nothing set, the header is byte for byte the one 0.16.0 sends.
 - An entry is a scheme, a host and optionally a port. The scheme is `https:`, or also `wss:` in `connect`. The host is letters, digits, hyphens and dots, written in lower case. A path, a trailing slash, a wildcard, credentials and a default port are refused, and where the entry has an evident plain form the message gives it (`https://images.example.com/a.png` → `https://images.example.com`). Parsing as a URL is not enough of a check: `https://a.example;script-src` parses and is its own origin.
 - An unknown key is refused. An origin listed twice under a key counts once.
+- `connect` takes the place of `withStack`'s `cspConnectSrc` option, which goes: no app can reach it, because the stack owns `next.config.ts`.
+- A redirect counts against `forms` because browsers check it. Tried on 0.16.0 in Chromium: a form posted to a route that redirects to another site is refused. A server action's redirect works with JavaScript and is refused without it, so "Continue with Google" needs JavaScript on a production build. This design leaves that as it is; connecting an account is a link, which the policy does not check.
 - `scripts` carries a warning where it is documented: any script from that origin runs with the page's own rights, and a public package CDN serves anyone's.
 
 ### `signInPath`
@@ -179,8 +181,10 @@ The rule reads text, so a header name put together at run time gets past it. It 
 
 With `signInPath` set to something other than `/sign-in`, the request hook does two more things, both before it asks whether anyone is signed in:
 
-- A request for the address, or anything under it, is served from `/sign-in` and what is under that. The browser keeps the address.
-- A request for `/sign-in`, or anything under it, is redirected to the same place under the address, with its query and its method.
+- A request for the address is served from `/sign-in`. The browser keeps the address.
+- A request for `/sign-in` is redirected to the address, with its query and its method.
+
+Both mean that one path and nothing under it, with or without a trailing slash (an app may set Next's `trailingSlash`). The address opens nothing else: with `/account` as the address, `/account/settings` is the app's own page and asks for a session like any other. The hook at 0.16.0 would open it, because it treats its `signInPath` as it treats a public path, which covers everything under it. What is under `/sign-in` stays where it is and open, as at 0.16.0, whatever the address.
 
 So a bookmark, a link mailed before the change and a `/sign-in` written in the app's own code all still arrive.
 
@@ -209,7 +213,7 @@ It brings an app from any release it already supports to the same result. `stack
 `docs/upgrading.md` says where there is work by hand:
 
 - **To upgrade:** only in an app that sets the policy itself. It moves its origins into `allowedOrigins` and deletes the header, and the build or `stack check` says so.
-- **To set `signInPath` in an app made before 0.17:** its tests and its connect route are its own, so the upgrade leaves them. Tests that expect `/sign-in` take `auth.signInPath` instead. A link or redirect that spells out `/sign-in` keeps arriving, through one more redirect, until the app changes it.
+- **To set `signInPath` in an app made before 0.17:** its tests and its connect route are its own, so the upgrade leaves them. Tests that expect `/sign-in` take `auth.signInPath` instead. A redirect of the app's own from the new address to `/sign-in`, in `next.config.app.ts` or `vercel.json`, has to go first: with the setting, the two send the browser round in a loop. A link or redirect that spells out `/sign-in` keeps arriving, through one more redirect, until the app changes it.
 
 ## What proves it
 
@@ -218,13 +222,14 @@ It brings an app from any release it already supports to the same result. `stack
 - Every way of replacing the policy in the table above is refused, and `Content-Security-Policy-Report-Only` is not.
 - Every kind of entry the setting refuses, `;` among them.
 - With another address: an anonymous visit, asking for a link, opening it, reusing it, signing out and `/sign-in` itself all end where they should, with and without JavaScript, and a new app's own tests pass with the address set.
+- With `/account` as the address, a page at `/account/settings` is served to someone signed in and sends anyone else to sign in, with `trailingSlash` on and off.
 - An app on 0.16 with `publicPaths` and `assume` set goes through the upgrade and `stack sync` with nothing left to do by hand, and passes its gate.
 - The owned files are the same text in the example with sign-in settings and in one without.
 - The roadmap's three apps, created again, with its table filled in.
 
 ## Documentation
 
-The READMEs of `@wwchen/stack` and `@wwchen/stack-auth`, the runbook, `docs/upgrading.md`, and the blocks the stack writes into every app's `AGENTS.md` and `CLAUDE.md`: another origin goes in `allowedOrigins`, and no code sets the policy.
+The READMEs of `@wwchen/stack` and `@wwchen/stack-auth`, the runbook, `docs/upgrading.md`, and the blocks the stack writes into every app's `AGENTS.md` and `CLAUDE.md`: another origin goes in `allowedOrigins`, and no code sets the policy. The comment in `withStack` that leaves a stricter policy for the app to make in `src/proxy.ts` says that it is added upstream.
 
 ## Left to the builder
 
