@@ -1,5 +1,7 @@
 import { createRequire } from "node:module";
 import { join } from "node:path";
+// The real `setImmediate`, bound as this module loads: a test's fake timers replace the global one, and a wait on that never ends.
+import { setImmediate } from "node:timers";
 
 /**
  * PGlite served over the Postgres wire protocol, so the app's `pg` pool talks to it like any other Postgres. Used by the test helper and a template's dev server.
@@ -74,6 +76,8 @@ export async function startPgliteServer(
     port,
     stop: async () => {
       await server.stop();
+      // pglite-socket handles a closed connection one tick later, and that cleanup reads the PGlite it was given: a PGlite already closed throws there, where nothing catches it. A tick queued once the server has stopped runs after any such cleanup.
+      await new Promise((resolve) => setImmediate(resolve));
       await db.close();
     },
   };

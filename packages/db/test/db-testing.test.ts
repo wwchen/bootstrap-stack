@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { startTestDatabase } from "../src/testing/index.ts";
 import { startPgliteServer } from "../src/testing/pglite.ts";
 import * as schema from "./fixtures/schema.ts";
@@ -72,9 +72,20 @@ describe("startTestDatabase", () => {
 });
 
 describe("startPgliteServer", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("serves a loopback URL on the requested port and stops", async () => {
     const server = await startPgliteServer({ port: 0 });
     expect(new URL(server.url).hostname).toBe("127.0.0.1");
     await server.stop();
   });
+
+  // Fake timers replace the global `setImmediate`, among the rest: a stop that waited on it would never end.
+  it("stops while the test's timers are faked", async () => {
+    const server = await startPgliteServer({ port: 0 });
+    vi.useFakeTimers();
+    await server.stop();
+  }, 10_000);
 });

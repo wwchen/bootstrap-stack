@@ -1,0 +1,4 @@
+{
+  "name": "@electric-sql/pglite-socket",
+  "main": "index.cjs"
+}
