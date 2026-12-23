@@ -22,7 +22,6 @@ import {
   filesIn,
   installModules,
   read,
-  repo,
   snapshot,
   stackVersion,
   tempDir,
@@ -159,7 +158,7 @@ describe("this release's edits", () => {
 
   it("leaves the template-shaped app as the template renders it, but for comments", () => {
     const expected = join(fixtures, "expected", "template-shaped");
-    expect(read(expected, "stack.config.ts")).toBe(read(join(repo, "template"), "stack.config.ts"));
+    expect(read(expected, "stack.config.ts")).toBe(read(example, "stack.config.ts"));
     for (const path of filesIn(expected).filter((path) => /\.tsx?$/.test(path))) {
       // The upgrade moves a test's imports; what a template test checks arrives with `copier update`. The greeting and its story are the app's own once written (Copier skips them on update), so the upgrade owns only their imports; the fixture's greeting is 0.9's, which takes `email` and `admin`. Where the app places the assume components by hand, the upgrade owns the file but for them.
       const own = ASSUME_BY_HAND.includes(path)

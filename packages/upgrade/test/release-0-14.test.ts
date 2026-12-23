@@ -10,6 +10,7 @@ import {
   snapshot,
   stackVersion,
   tempDir,
+  templateConfig,
   upgrade,
 } from "./helpers/app.ts";
 
@@ -18,8 +19,9 @@ const fixtures = fileURLToPath(new URL("./fixtures/release-0-14/", import.meta.u
 /** A fixture app on 0.13, with `extra` files over it. */
 const app = (fixture: string, extra: Record<string, string> = {}) =>
   appFrom(join(fixtures, fixture), { extra });
-/** An app of only `files`. */
-const bare = (files: Record<string, string>) => appFrom(tempDir(), { extra: files });
+/** An app of only `files`, with the template's stack.config.ts unless they hold one. */
+const bare = (files: Record<string, string>) =>
+  appFrom(tempDir(), { extra: { "stack.config.ts": templateConfig("minimal"), ...files } });
 /** A package.json on 0.13's packages, sign-in's among them when `signIn`. */
 const pkg = (signIn: boolean) =>
   `${JSON.stringify(
@@ -47,7 +49,7 @@ const AUTH = "src/lib/auth.ts";
 const template = (path: string) => read(join(fixtures, "template-0-13"), path);
 
 describe("0.14's step", () => {
-  it("adds assumeEvent and assume", async () => {
+  it("adds assumeEvent, and the config createAuth takes", async () => {
     const root = app("template-0-13");
     const before = snapshot(root);
     const { code, out, err } = await upgrade(root);
@@ -77,7 +79,7 @@ describe("0.14's step", () => {
     expect(second.pnpm).toEqual([]);
   });
 
-  it("imports assume relative to the file, and the table under the name the file gives the others", async () => {
+  it("imports the config relative to the file, and the table under the name the file gives the others", async () => {
     const auth = [
       'import { createAuth } from "@wwchen/stack-auth";',
       'import { betterAuthProvider } from "@wwchen/stack-auth/better-auth";',
@@ -114,13 +116,13 @@ describe("0.14's step", () => {
     );
     const after = read(root, "src/server/auth.ts");
     expect(after).toContain(
-      'import { account, assumeEvent, session, user, verification } from "../db/schema.ts";\nimport { assume } from "../lib/assume.ts";\nimport { db } from "./db.ts";',
+      'import { account, assumeEvent, session, user, verification } from "../db/schema.ts";\nimport { authConfig } from "../stack/settings.ts";\nimport { db } from "./db.ts";',
     );
     expect(after).toContain(
       "    tables: { appUser: user, session, account, verification, assumeEvent },",
     );
-    expect(after).toContain("  }),\n  // Who may view the app as a user");
-    expect(after).toContain("\n  assume,\n});");
+    expect(after).toContain("  }),\n  // `stack.config.ts`'s settings for sign-in");
+    expect(after).toContain("\n  config: authConfig,\n});");
   });
 
   it("adds the table on a line of its own where the schema names one table a line", async () => {
@@ -166,9 +168,9 @@ describe("0.14's step", () => {
     expect(said).toEqual([
       `stack-upgrade: ${AUTH}:14: betterAuthProvider's tables is not an object the upgrade can read; add sign-in's assumeEvent table to it, which the app's schema exports with the others from authTables()`,
     ]);
-    // `assume` is added all the same.
-    expect(read(root, AUTH)).toContain("\n  assume,\n});");
-    expect(read(root, AUTH)).toContain('import { assume } from "./assume.ts";');
+    // `config` is added all the same.
+    expect(read(root, AUTH)).toContain("\n  config: authConfig,\n});");
+    expect(read(root, AUTH)).toContain('import { authConfig } from "../stack/settings.ts";');
   });
 
   it("says what to do with createAuth's options it cannot read", async () => {
@@ -187,7 +189,7 @@ describe("0.14's step", () => {
     const { code, out } = await upgrade(root);
     expect(code).toBe(0);
     expect(out.split("\n").filter((line) => line.includes(`${AUTH}:`))).toEqual([
-      `stack-upgrade: ${AUTH}:4: createAuth's options are not an object the upgrade can read; pass it \`assume\`, imported from "./assume.ts", which \`stack sync\` writes from stack.config.ts's settings`,
+      `stack-upgrade: ${AUTH}:4: createAuth's options are not an object the upgrade can read; pass it \`config: authConfig\`, imported from "../stack/settings.ts", which \`stack sync\` writes from stack.config.ts's settings`,
     ]);
     expect(read(root, AUTH)).toBe(auth);
   });

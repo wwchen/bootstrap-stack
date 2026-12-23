@@ -24,6 +24,10 @@ export const repo = fileURLToPath(new URL("../../../../", import.meta.url));
 export const example = join(repo, "examples", "basic");
 export const read = (root: string, path: string) => readFileSync(join(root, path), "utf8");
 
+/** The template's stack.config.ts, as it renders for an app with sign-in (`basic`) and for one without (`minimal`). */
+export const templateConfig = (example: "basic" | "minimal") =>
+  read(join(repo, "examples", example), "stack.config.ts");
+
 /** The stack's version in the workspace, the one the fixtures install. */
 export const stackVersion = (
   JSON.parse(read(repo, "packages/stack/package.json")) as { version: string }

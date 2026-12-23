@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// `stack-upgrade`: moves the app in the working directory onto this release of `@wwchen/stack`. Run as `pnpm dlx @wwchen/stack-upgrade@<version>` (Copier's task on `copier update`, or by hand), never installed in the app. It refuses unless the app has that version of the stack installed, then runs the suite move, 0.10's step, 0.11's, 0.12's, 0.13's and 0.14's, so an app on 0.9, 0.10, 0.11, 0.12 or 0.13 arrives in one run. Every edit is worked out, and every file it rewrites formatted, before any file is written; each edit is a no-op on an app already moved, and whatever it cannot rewrite is printed as `<file>:<line>: <what to do>`, with exit 0.
+// `stack-upgrade`: moves the app in the working directory onto this release of `@wwchen/stack`. Run as `pnpm dlx @wwchen/stack-upgrade@<version>` (Copier's task on `copier update`, or by hand), never installed in the app. It refuses unless the app has that version of the stack installed, then runs the suite move, 0.10's step, 0.11's, 0.12's, 0.13's, 0.14's and 0.17's, so an app on any release from 0.9 arrives in one run. Every edit is worked out, and every file it rewrites formatted, before any file is written; each edit is a no-op on an app already moved, and whatever it cannot rewrite is printed as `<file>:<line>: <what to do>`, with exit 0.
 import { spawn } from "node:child_process";
 import { appendFileSync, realpathSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -54,7 +54,8 @@ import {
   connectionsEnvEdit,
   connectionsImportsEdit,
 } from "./release-0-13/index.ts";
-import { authAssumeEdit, schemaAssumeEdit } from "./release-0-14/index.ts";
+import { authTablesEdit, schemaAssumeEdit } from "./release-0-14/index.ts";
+import { authConfigEdit } from "./release-0-17/index.ts";
 import { relocate } from "./relocate.ts";
 import {
   addPackages,
@@ -209,7 +210,8 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
         ...fileEdits0_11(lists, path),
         connectionsEnvEdit(lists),
         schemaAssumeEdit,
-        authAssumeEdit,
+        authTablesEdit,
+        authConfigEdit,
       ],
     );
     files.write(path, file.text);
@@ -235,8 +237,7 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
   if (moved.length > 0) lines.push(listed(moved, "imports moved to the suite's packages in"));
 
   const config = stackConfigStep(ts, (path) => files.read(path), lists);
-  if (config.text === null) files.delete(STACK_CONFIG);
-  else if (config.text !== undefined) files.write(STACK_CONFIG, config.text);
+  if (config.text !== undefined) files.write(STACK_CONFIG, config.text);
   if (config.said !== undefined) lines.push(config.said);
   // The Biome config Biome reads: `biome.jsonc` only where there is no `biome.json`.
   const biomeFile = [BIOME_CONFIG, BIOME_JSONC].find((path) => files.read(path) !== undefined);

@@ -1,4 +1,4 @@
-// `stack.config.ts` holds only the settings the app gives its packages, which package.json lists: 0.10's `defineStack({ packages: [...] })` becomes `defineStack({ settings: [...] })`, auth's `authCommands({ auth })` becoming `authSettings({ auth })` with its loader as it is, and the file goes when no package takes settings. An app that lists auth and has no config gets the template's, and one whose config names no `authCommands` gets the template's loader.
+// `stack.config.ts` holds only the settings the app gives its packages, which package.json lists. An app that has none gets the template's, with auth's settings when it lists auth. 0.10's `defineStack({ packages: [...] })` becomes the template's too where it holds nothing of the app's own; otherwise it becomes `defineStack({ settings: [...] })` in place, auth's `authCommands({ auth })` becoming `authSettings({ auth })` with its loader as it is. An app that lists auth and whose config names no `authCommands` gets the template's loader. A config of a later release is the app's own, and is left as it is.
 import type * as TS from "typescript";
 import { AUTH, STACK, stackEntry } from "../modules.ts";
 import { AUTH_FILE, STACK_CONFIG } from "../paths.ts";
@@ -19,27 +19,32 @@ import {
   unwrap,
 } from "../syntax.ts";
 
-/** The header 0.10's template wrote, and this release's. */
+/** The header 0.10's template wrote, and this release's template's. */
 const HEADER_010 =
   "// The packages this app composes, for the `stack` CLI: their commands, build steps and doctor checks, and the marked blocks `stack sync-blocks` writes into AGENTS.md, CLAUDE.md, .gitignore and .env.example. Scaffolded once; the app's own from then on.";
 const HEADER =
-  "// The settings this app gives the stack packages its package.json lists: the `stack` CLI finds the packages there, and `stack sync` writes their marked blocks into AGENTS.md, CLAUDE.md, .gitignore and .env.example. Scaffolded once; the app's own from then on.";
+  "// The settings this app gives the stack packages its package.json lists: the `stack` CLI finds the packages there, and `stack sync` writes their marked blocks into AGENTS.md, CLAUDE.md, .gitignore and .env.example, and what the running app reads of these settings into src/stack/settings.ts. Run it after a change here. Scaffolded once; the app's own from then on.";
 const AUTH_STACK = stackEntry(AUTH);
 const LOADER = `() => import("./${AUTH_FILE}").then((m) => m.auth)`;
-/** The config the template writes for an app with sign-in. */
-const TEMPLATE = `${HEADER}
-import { defineStack } from "${STACK}";
-import { authSettings } from "${AUTH_STACK}";
-
+const AUTH_SETTINGS = `authSettings({ auth: ${LOADER} })`;
+/** The config the template writes, for an app with sign-in or without. */
+const template = (signIn: boolean) => `${HEADER}
+import { coreSettings, defineStack } from "${STACK}";
+${signIn ? `import { authSettings } from "${AUTH_STACK}";\n` : ""}
 export default defineStack({
-  settings: [authSettings({ auth: ${LOADER} })],
+  settings: [
+    // Other origins this app's pages load from, by kind, as in \`images: ["https://images.example.com"]\`. A production build refuses every origin that is not here; \`pnpm dev\` does not.
+    coreSettings({ allowedOrigins: {} }),
+${signIn ? `    ${AUTH_SETTINGS},\n` : ""}  ],
 });
 `;
+/** What a config with no settings to give exports, worded for a line to do by hand. */
+const NO_SETTINGS = "defineStack({ settings: [] })";
 const SETTINGS_BY_HAND = `defineStack({ settings: [authSettings({ auth: () => import("<the file>").then((m) => m.<its auth object>) })] }), with authSettings from "${AUTH_STACK}"`;
 
 export type ConfigStep = {
-  /** The config's text as the step leaves it; null when the step deletes it. Undefined when it changes nothing. */
-  text?: string | null;
+  /** The config's text as the step leaves it. Undefined when it changes nothing. */
+  text?: string;
   /** What the step did, worded for the run's summary. */
   said?: string;
   todos: string[];
@@ -48,7 +53,7 @@ export type ConfigStep = {
 /** A `@wwchen/stack-*` package's `/stack` entry. */
 const isStackEntry = (specifier: string) => /^@wwchen\/stack-[\w-]+\/stack$/.test(specifier);
 
-/** The step for the app's stack.config.ts: rewritten, written, deleted, or left. Whatever it cannot rewrite leaves the file as it is and is a line to do by hand. */
+/** The step for the app's stack.config.ts: written, rewritten, or left. Whatever it cannot rewrite leaves the file as it is and is a line to do by hand. */
 export function stackConfigStep(
   ts: Ts,
   read: (path: string) => string | undefined,
@@ -56,7 +61,9 @@ export function stackConfigStep(
 ): ConfigStep {
   const text = read(STACK_CONFIG);
   if (text === undefined) {
-    if (!lists(AUTH)) return { todos: [] };
+    if (!lists(AUTH)) {
+      return { text: template(false), said: `${STACK_CONFIG}: written`, todos: [] };
+    }
     const missing = authMissing(ts, read);
     if (missing) {
       return {
@@ -65,7 +72,11 @@ export function stackConfigStep(
         ],
       };
     }
-    return { text: TEMPLATE, said: `${STACK_CONFIG}: written, with ${AUTH}'s settings`, todos: [] };
+    return {
+      text: template(true),
+      said: `${STACK_CONFIG}: written, with ${AUTH}'s settings`,
+      todos: [],
+    };
   }
   if (hasConflictMarkers(text)) {
     return { todos: [`${STACK_CONFIG}: resolve the merge conflict, then run the upgrade again`] };
@@ -107,7 +118,7 @@ export function stackConfigStep(
         (el) => !el.isTypeOnly && (el.propertyName ?? el.name).text !== "authSettings",
       ),
   );
-  const rewrite = `make its default export ${SETTINGS_BY_HAND} for each package that takes settings (sign-in alone in this release), and delete the file when none does: the packages come from package.json`;
+  const rewrite = `make its default export ${SETTINGS_BY_HAND}, or ${NO_SETTINGS} in an app without sign-in: the packages come from package.json`;
   if (!packages) {
     if (oldImports.length === 0) return { todos: [] };
     return todo(oldImports[0], `it imports 0.10's package factories by name; ${rewrite}`);
@@ -172,29 +183,26 @@ export function stackConfigStep(
         `the app lists ${AUTH}, and ${missing}; make its default export ${SETTINGS_BY_HAND}, or every \`stack\` command refuses to run`,
       );
     }
-    settings.push(`authSettings({ auth: ${LOADER} })`);
+    settings.push(AUTH_SETTINGS);
   }
+  const own = ownPosition(ts, sf, exported);
   if (settings.length === 0) {
-    const own = sf.statements.find(
-      (s) =>
-        s !== exported &&
-        !(
-          ts.isImportDeclaration(s) &&
-          ts.isStringLiteral(s.moduleSpecifier) &&
-          (s.moduleSpecifier.text === STACK || isStackEntry(s.moduleSpecifier.text))
-        ),
-    );
-    if (own) {
-      return todo(
-        own,
-        `no package the app lists takes settings, so the stack needs no ${STACK_CONFIG}; move the app's own code out of it, then delete it`,
-      );
+    if (own !== undefined) {
+      return {
+        todos: [
+          `${STACK_CONFIG}:${lineOf(text, own)}: the upgrade leaves a config that holds code or a comment of the app's own: make its default export \`${NO_SETTINGS}\` and remove the packages' imports; the packages come from package.json`,
+        ],
+      };
     }
     return {
-      text: null,
-      said: `${STACK_CONFIG}: deleted: the packages come from package.json, and none of them takes settings`,
+      text: template(false),
+      said: `${STACK_CONFIG}: rewritten as the template writes it; the packages come from package.json`,
       todos: [],
     };
+  }
+  const said = `${STACK_CONFIG}: rewritten to give ${AUTH} its settings; the packages come from package.json`;
+  if (own === undefined && settings.join() === AUTH_SETTINGS) {
+    return { text: template(true), said, todos: [] };
   }
 
   const edits: Edit[] = [];
@@ -235,17 +243,35 @@ export function stackConfigStep(
       text: `\nimport { authSettings } from ${quote}${AUTH_STACK}${quote};`,
     });
   }
-  // The template's header says the file lists the packages; this release's says it gives their settings.
+  // 0.10's header says the file lists the packages; this release's says it gives their settings.
   for (const range of ts.getLeadingCommentRanges(text, 0) ?? []) {
     if (text.slice(range.pos, range.end) === HEADER_010) {
       edits.push({ start: range.pos, end: range.end, text: HEADER });
     }
   }
-  return {
-    text: applyEdits(text, edits),
-    said: `${STACK_CONFIG}: rewritten to give ${AUTH} its settings; the packages come from package.json`,
-    todos: [],
-  };
+  return { text: applyEdits(text, edits), said, todos: [] };
+}
+
+/** Where 0.10's config holds something of the app's own: a statement besides the stack's imports and the default export, or a comment besides the template's header. Undefined where it holds neither. */
+function ownPosition(
+  ts: Ts,
+  sf: TS.SourceFile,
+  exported: TS.ExportAssignment | undefined,
+): number | undefined {
+  const statement = sf.statements.find(
+    (s) =>
+      s !== exported &&
+      !(
+        ts.isImportDeclaration(s) &&
+        ts.isStringLiteral(s.moduleSpecifier) &&
+        (s.moduleSpecifier.text === STACK || isStackEntry(s.moduleSpecifier.text))
+      ),
+  );
+  if (statement) return statement.getStart(sf);
+  const comment = sf.text
+    .replace(HEADER_010, (header) => " ".repeat(header.length))
+    .search(/\/[/*]/);
+  return comment === -1 ? undefined : comment;
 }
 
 /** Why the app's auth object cannot be loaded from `src/lib/auth.ts`, or undefined when it can. */

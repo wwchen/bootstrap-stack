@@ -1,4 +1,5 @@
 // The syntax-tree helpers every edit shares. A change is a text splice at a node's position; the upgrade then formats each file it wrote with the app's Biome, when the app has one.
+import { posix } from "node:path";
 import type * as TS from "typescript";
 import { STACK } from "./modules.ts";
 
@@ -166,6 +167,20 @@ export function movePaths(ts: Ts, sf: TS.SourceFile, path: string, move: PathMov
   return { edits, todos };
 }
 
+/** The app's file `target` as a relative import from a file at `path`, with its `.ts` extension: the CLI loads the app's modules with Node's type stripping. */
+export function relativeImport(path: string, target: string): string {
+  const to = posix.relative(posix.dirname(path), target);
+  return to.startsWith("../") ? to : `./${to}`;
+}
+
+/** Whether a specifier in a file at `path` names the app's file `target`: relative, or through the `@/` alias, with its extension or without. */
+export function namesModule(path: string, specifier: string, target: string): boolean {
+  const module = target.replace(/\.ts$/, "");
+  const bare = specifier.replace(/\.[jt]s$/, "");
+  if (bare.startsWith("@/")) return `src/${bare.slice(2)}` === module;
+  return bare.startsWith(".") && posix.join(posix.dirname(path), bare) === module;
+}
+
 /** The static import declarations of `module`. */
 export const importsOf = (ts: Ts, sf: TS.SourceFile, module: string): TS.ImportDeclaration[] =>
   sf.statements.filter(
@@ -212,6 +227,22 @@ export function calls(
     bindings.namespaces.has(callee.expression.text) &&
     callee.name.text === name
   );
+}
+
+/** Every call in the file of one of `name`'s bindings. */
+export function callsOf(
+  ts: Ts,
+  sf: TS.SourceFile,
+  name: string,
+  bindings: { locals: Set<string>; namespaces: Set<string> },
+): TS.CallExpression[] {
+  const found: TS.CallExpression[] = [];
+  const visit = (node: TS.Node): void => {
+    if (ts.isCallExpression(node) && calls(ts, node, name, bindings)) found.push(node);
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return found;
 }
 
 /** A property's name, when it is an identifier or a string. */

@@ -11,6 +11,7 @@ import {
   snapshot,
   stackVersion,
   tempDir,
+  templateConfig,
   upgrade,
 } from "./helpers/app.ts";
 
@@ -23,8 +24,9 @@ const app = (fixture: string, extra: Record<string, string> = {}) =>
 /** The files of a fixture directory, path -> text. */
 const filesOf = (dir: string) =>
   Object.fromEntries(filesIn(dir).map((path) => [path, read(dir, path)]));
-/** An app of only `files`. */
-const bare = (files: Record<string, string>) => appFrom(tempDir(), { extra: files });
+/** An app of only `files` and the template's stack.config.ts. */
+const bare = (files: Record<string, string>) =>
+  appFrom(tempDir(), { extra: { "stack.config.ts": templateConfig("minimal"), ...files } });
 const pkg = (version: string, ...names: string[]) =>
   `${JSON.stringify(
     {

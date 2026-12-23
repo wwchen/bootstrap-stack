@@ -220,7 +220,7 @@ describe("the suite move: an app with the template's shape", () => {
 });
 
 describe("the suite move: an app with its own shape", () => {
-  it("moves the imports of the schema and auth, adds 0.14's table and settings under the app's names, and prints nothing to add by hand", async () => {
+  it("moves the imports of the schema and auth, adds 0.14's table and 0.17's config under the app's names, and prints nothing to add by hand", async () => {
     const root = app("custom-shaped");
     const before = snapshot(root);
     const { code, out } = await upgrade(root);
@@ -237,12 +237,12 @@ describe("the suite move: an app with its own shape", () => {
         .replace('"@wwchen/stack/auth/better-auth"', '"@wwchen/stack-auth/better-auth"')
         .replace(
           'import { account, session, user, verification } from "../db/schema.ts";',
-          'import { account, assumeEvent, session, user, verification } from "../db/schema.ts";\nimport { assume } from "./assume.ts";',
+          'import { account, assumeEvent, session, user, verification } from "../db/schema.ts";\nimport { authConfig } from "../stack/settings.ts";',
         )
         .replace("account, verification },", "account, verification, assumeEvent },")
         .replace(
           "  }),\n});",
-          "  }),\n  // Who may view the app as a user, impersonate someone and sign in without mail: `stack.config.ts`'s settings, which `stack sync` writes to `./assume.ts`.\n  assume,\n});",
+          "  }),\n  // `stack.config.ts`'s settings for sign-in, which `stack sync` writes to `../stack/settings.ts`: the sign-in page's address, the pages anyone may see, and who may view the app as a user, impersonate someone and sign in without mail.\n  config: authConfig,\n});",
         ),
     );
     expect(out).not.toContain("by hand");
