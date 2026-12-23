@@ -8,6 +8,7 @@ import {
   GENERATED,
   type OwnedFile,
   type PackageSettings,
+  type SettingsExport,
   type StackFactory,
   type StackPackage,
 } from "../src/stack/contracts.ts";
@@ -23,11 +24,12 @@ describe("contract types", () => {
     const check: Check = { name: "c", run: async () => {} };
     const file: OwnedFile = { path: "a/b.ts", source: new URL("file:///x") };
     const env: Export = { from: "@wwchen/stack-db/env", name: "dbEnv" };
+    const resolved: SettingsExport = { name: "pConfig", type: env, value: { a: 1 } };
     const pkg: StackPackage = {
       name: "p",
       checks: [check],
       files: [file],
-      runtime: { env, health: env, tracing: { "/api/x": ["a.sql"] } },
+      runtime: { env, health: env, tracing: { "/api/x": ["a.sql"] }, settings: resolved },
     };
     expect(pkg.runtime?.env?.name).toBe("dbEnv");
     const settings: PackageSettings<{ a: 1 }> = { package: "p", settings: { a: 1 } };
@@ -75,6 +77,7 @@ describe("constants", () => {
       env: "src/stack/env.ts",
       health: "src/stack/health.ts",
       next: "src/stack/next.ts",
+      settings: "src/stack/settings.ts",
     });
   });
 });

@@ -1,14 +1,16 @@
-// The `stack` CLI host: it composes the built-in package with the stack packages the app's package.json lists, each built by its `./stack` entry's factory from the settings `stack.config.ts` gives it, refuses a command two packages claim, and runs the one command asked for.
+// The `stack` CLI host: it composes the built-in package with the stack packages the app's package.json lists, each built from the settings `stack.config.ts` gives it (a listed one by its `./stack` entry's factory), refuses a command two packages claim, and runs the one command asked for.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   BUILTIN_PACKAGE,
+  CORE_PACKAGE,
   type CommandContext,
   type PackageSettings,
   STACK_CONFIG_FILE,
   type StackPackage,
 } from "../stack/contracts.ts";
+import type { CoreSettings } from "../stack/core-settings.ts";
 import { builtinPackage, SYNC_SECOND_NAME } from "./builtin.ts";
 import { type Cli, CliError, importApp, STACK_PACKAGE } from "./context.ts";
 import { discover } from "./discover.ts";
@@ -80,15 +82,20 @@ function notThePackage(name: string, built: unknown): string | undefined {
 }
 
 /**
- * The built-in package, then each stack package the app's package.json lists (`discover` orders them), built by calling its `./stack` entry's default export with the settings `stack.config.ts` gives it, or undefined. Refuses with every problem found, then `Nothing was run.`
+ * The built-in package, built from the settings `stack.config.ts` gives `@wwchen/stack`, then each stack package the app's package.json lists (`discover` orders them), built by calling its `./stack` entry's default export with the settings `stack.config.ts` gives it, or undefined. Refuses with every problem found, then `Nothing was run.`
  */
 export async function loadPackages(cli: Cli): Promise<StackPackage[]> {
   const installed = discover(cli.cwd, STACK_PACKAGE.version);
   const settings = await readSettings(cli);
   const problems = [...settings.keys()]
-    .filter((name) => !installed.some((p) => p.name === name))
+    .filter((name) => name !== CORE_PACKAGE && !installed.some((p) => p.name === name))
     .map((name) => `${STACK_CONFIG_FILE}: settings for ${name}, which package.json does not list.`);
-  const packages: StackPackage[] = [builtinPackage()];
+  const packages: StackPackage[] = [];
+  try {
+    packages.push(builtinPackage(settings.get(CORE_PACKAGE) as CoreSettings | undefined));
+  } catch (error) {
+    problems.push(`${CORE_PACKAGE}: ${messageOf(error)}`);
+  }
   for (const { name, entry } of installed) {
     try {
       const factory = (await cli.importModule(pathToFileURL(entry).href)).default;

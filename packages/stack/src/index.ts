@@ -20,6 +20,7 @@ export type {
   NodeEnv,
   OwnedFile,
   PackageSettings,
+  SettingsExport,
   Severity,
   StackConfig,
   StackFactory,
@@ -41,3 +42,5 @@ export {
   starterFileChecks,
   VERCEL_TARGET,
 } from "./stack/contracts.ts";
+export type { AllowedOrigins, CoreConfig, CoreSettings } from "./stack/core-settings.ts";
+export { coreSettings } from "./stack/core-settings.ts";

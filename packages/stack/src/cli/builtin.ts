@@ -9,6 +9,7 @@ import {
   starterFileChecks,
   type VariableOf,
 } from "../stack/contracts.ts";
+import { type CoreSettings, resolveCore } from "../stack/core-settings.ts";
 
 /** The package's `blocks/`, beside `src/` and `dist/`, so one relative path serves both and an installed package. */
 const BLOCKS = new URL("../../blocks/", import.meta.url);
@@ -36,9 +37,9 @@ const STARTER_FILES = ["src/lib/env.ts", "next.config.app.ts"] as const;
 const STARTER_SECTION = "Files the app writes";
 
 /**
- * The core's own commands, checks, doctor check, blocks and files, as the package the host always runs first: `sync` (also run as `sync-blocks`), which loads its module when it runs and writes every composed package's blocks, files and generated modules; `check`, which loads its module when it runs, checks that sync is current and runs every package's checks; its checks that the app has the files its owned files import; the check of the core's secrets, which a hosting package's `stack doctor` runs; the core's blocks; `next.config.ts` and the health route, which it owns; and its env fragment, for the app's generated env module.
+ * The core's own commands, checks, doctor check, blocks and files, as the package the host always runs first: `sync` (also run as `sync-blocks`), which loads its module when it runs and writes every composed package's blocks, files and generated modules; `check`, which loads its module when it runs, checks that sync is current and runs every package's checks; its checks that the app has the files its owned files import; the check of the core's secrets, which a hosting package's `stack doctor` runs; the core's blocks; `next.config.ts` and the health route, which it owns; and its env fragment and resolved settings, for the app's generated modules. It refuses to build with settings that do not resolve.
  */
-export function builtinPackage(): StackPackage {
+export function builtinPackage(settings?: CoreSettings): StackPackage {
   return {
     name: BUILTIN_PACKAGE,
     commands: {
@@ -50,6 +51,13 @@ export function builtinPackage(): StackPackage {
     doctorChecks: [previewOwnSecrets],
     blocks: packageBlocks(BLOCKS, Object.values(BLOCK_FILES)),
     files: OWNED_FILES.map((path) => ({ path, source: new URL(path, FILES) })),
-    runtime: { env: { from: "@wwchen/stack/env", name: "coreEnv" } },
+    runtime: {
+      env: { from: "@wwchen/stack/env", name: "coreEnv" },
+      settings: {
+        name: "coreConfig",
+        type: { from: "@wwchen/stack", name: "CoreConfig" },
+        value: resolveCore(settings),
+      },
+    },
   };
 }

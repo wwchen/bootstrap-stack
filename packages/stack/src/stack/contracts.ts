@@ -14,6 +14,7 @@ export const GENERATED = {
   env: "src/stack/env.ts",
   health: "src/stack/health.ts",
   next: "src/stack/next.ts",
+  settings: "src/stack/settings.ts",
 } as const;
 
 /** The files `stack sync` writes packages' marked blocks into. */
@@ -132,6 +133,8 @@ export type StackPackage = {
     health?: Export;
     /** Files a route reads at run time, by route, for `src/stack/next.ts`. */
     tracing?: Record<string, string[]>;
+    /** The package's resolved settings, for `src/stack/settings.ts`. */
+    settings?: SettingsExport;
   };
 };
 
@@ -141,6 +144,8 @@ export type Check = { name: string; run(ctx: CommandContext): Promise<void> };
 export type OwnedFile = { path: string; source: URL; render?: (source: string) => string };
 /** An import specifier and an export name. */
 export type Export = { from: string; name: string };
+/** What a package's settings resolve to, defaults included, for the code that serves requests: the export's name in `src/stack/settings.ts` (`authConfig`), its type and its value. The value is plain data, which `stack sync` can write as JSON, and holds no secret: the module is committed, and a page may import it. */
+export type SettingsExport = { name: string; type: Export; value: object };
 
 /**
  * `stack check`'s checks that the app has each of `paths`: files of the app's own that a package's owned files or commands read, which `pkg`'s README shows under `section`. One check per file, named by its path, so each missing file fails on a line of its own with where to find it.

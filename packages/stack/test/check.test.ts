@@ -1,11 +1,16 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { builtinPackage } from "../src/cli/builtin.ts";
 import { checkCommand } from "../src/cli/check.ts";
 import { syncCommand } from "../src/cli/sync.ts";
-import type { Check, CommandContext, StackPackage } from "../src/stack/contracts.ts";
+import {
+  type Check,
+  type CommandContext,
+  GENERATED,
+  type StackPackage,
+} from "../src/stack/contracts.ts";
 
 let dir: string;
 beforeEach(() => {
@@ -28,7 +33,7 @@ const failing = (name: string, ran: string[], thrown: unknown): Check => ({
 });
 const pkg = (name: string, checks: Check[]): StackPackage => ({ name, checks });
 
-const context = (packages: StackPackage[]) => {
+const context = (packages: StackPackage[], core = builtinPackage()) => {
   const out: string[] = [];
   const err: string[] = [];
   const ctx: CommandContext = {
@@ -38,7 +43,7 @@ const context = (packages: StackPackage[]) => {
     log: (m) => out.push(m),
     error: (m) => err.push(m),
     importApp: async () => ({}),
-    packages: [builtinPackage(), ...packages],
+    packages: [core, ...packages],
   };
   return { ctx, out, err };
 };
@@ -81,6 +86,22 @@ describe("checkCommand", () => {
     expect(out).toEqual([]);
     expect(err).toContain("@wwchen/stack: sync --check: files are stale: run `stack sync`");
     expect(err.at(-1)).toBe("stack check: 1 failed");
+  });
+
+  test("fails once stack.config.ts changes, naming the settings module and leaving it as it was", async () => {
+    await synced([]);
+    const module = join(dir, GENERATED.settings);
+    const before = readFileSync(module, "utf8");
+    const changed = builtinPackage({ allowedOrigins: { images: ["https://a.example"] } });
+    const { ctx, out, err } = context([], changed);
+    expect(await checkCommand(ctx, [])).toBe(1);
+    expect(out).toEqual([]);
+    expect(err).toEqual([
+      "stale stack files: src/stack/settings.ts. Run `stack sync`.",
+      "@wwchen/stack: sync --check: files are stale: run `stack sync`",
+      "stack check: 1 failed",
+    ]);
+    expect(readFileSync(module, "utf8")).toBe(before);
   });
 
   test("a refusal from sync is a failure named by its message", async () => {
