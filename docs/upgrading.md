@@ -459,7 +459,7 @@ Before deploying, read the runbook's "Open sign-up": set `linksPerDay` below the
 
 Move the policy in three steps:
 
-1. **List its origins in `stack.config.ts`,** by kind (`img-src` is `images`, `script-src` `scripts`, `connect-src` `connect`, …; the table is in [`@wwchen/stack`'s README](../packages/stack/README.md#other-origins)), and run `pnpm exec stack sync`. `coreSettings` is imported from `@wwchen/stack`, beside `defineStack`, and goes in the `settings` list; an app with sign-in made before 0.17 has neither the import nor the entry, and its file then reads as below. Leave out what the stack's policy already allows: the app's own origin, inline scripts and styles, and `data:` images. List an origin under `scripts` only if you trust every script it serves: any of them runs in the app with the rights of the person on the page.
+1. **List its origins in `stack.config.ts`,** by kind (`img-src` is `images`, `script-src` `scripts`, `connect-src` `connect`, …; the table is in [`@wwchen/stack`'s README](../packages/stack/README.md#other-origins)), and run `pnpm exec stack sync`. `coreSettings` is imported from `@wwchen/stack`, beside `defineStack`, and goes in the `settings` list; an app with sign-in made before 0.17 has neither the import nor the entry, and its file then reads as below. Add the two to the file rather than paste this one over it: `authSettings` keeps whatever it already holds (`publicPaths`, `assume`), which decides the pages anyone may see and who may act as whom. Leave out what the stack's policy already allows: the app's own origin, inline scripts and styles, and `data:` images. List an origin under `scripts` only if you trust every script it serves: any of them runs in the app with the rights of the person on the page.
 
    ```ts
    import { coreSettings, defineStack } from "@wwchen/stack";
@@ -479,7 +479,7 @@ Move the policy in three steps:
    ```
 
 2. **Delete the header** from the file that sets it.
-3. **Open the pages on the PR's preview,** or locally after `pnpm build && pnpm start`. `pnpm dev` sends no policy, so a page that works there may still be missing an origin; the browser's console names what the policy refused. On a preview that includes Vercel's toolbar, which loads from `https://vercel.live` and is not the app's: do not list it.
+3. **Open the pages on the PR's preview,** or locally after `pnpm build && pnpm start`. `pnpm dev` sends no policy, so a page that works there may still be missing an origin; the browser's console names what the policy refused. On a preview the console also names Vercel's toolbar, which loads from `https://vercel.live`; it is not the app's, so leave it out.
 
 An entry is an exact origin, so a wildcard host, a whole scheme (`https:`, `blob:`) and a stricter policy for one route have no setting: ask for them upstream. An app that reports without refusing keeps its `Content-Security-Policy-Report-Only`.
 
@@ -517,4 +517,4 @@ What an address may be is in [`@wwchen/stack-auth`'s README](../packages/auth/RE
 
 ### Order
 
-Run the upgrade, then `stack sync`, as `copier update` does: the upgrade writes the `stack.config.ts` that `stack sync` reads, and `stack sync` writes the `src/stack/settings.ts` that `src/lib/auth.ts` now imports. Then move a policy of the app's own and work through the lines above, and run `pnpm build`, `pnpm typecheck` and `stack check` before merging. After any later change to `stack.config.ts`, run `stack sync` again: `stack check` fails until you do.
+Where a file the stack writes holds a policy, copy its origins out first: `stack sync` writes over it. Run the upgrade, then `stack sync`, as `copier update` does: the upgrade writes the `stack.config.ts` that `stack sync` reads, and `stack sync` writes the `src/stack/settings.ts` that `src/lib/auth.ts` now imports. Then list the origins you copied out, move a policy of the app's own, work through the lines above, and run `pnpm build`, `pnpm typecheck` and `stack check` before merging. After any later change to `stack.config.ts`, run `stack sync` again: `stack check` fails until you do.
