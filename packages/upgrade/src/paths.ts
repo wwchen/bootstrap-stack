@@ -18,6 +18,10 @@ export const GENERATED_SETTINGS = "src/stack/settings.ts";
 export const AUTH_FILE = "src/lib/auth.ts";
 /** Where `stack sync` of 0.14 to 0.16 wrote the `assume` settings: this release's deletes it. */
 export const ASSUME_FILE = "src/lib/assume.ts";
+/** The Next config the stack owns, which wraps the app's own `next.config.app.ts`. */
+export const NEXT_CONFIG = "next.config.ts";
+/** Next's request hook: sign-in's in an app with it, else the app's own. */
+export const PROXY = "src/proxy.ts";
 export const NODE_MODULES = "node_modules";
 
 /** The files the stack's marked blocks go in, as Copier renders them. */

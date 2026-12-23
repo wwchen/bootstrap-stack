@@ -448,18 +448,18 @@ Before deploying, read the runbook's "Open sign-up": set `linksPerDay` below the
 
 ## 0.17: settings that reach the running app
 
-**An app that sets a `Content-Security-Policy` itself has an edit to make by hand.** The policy is the stack's alone, and an app adds the origins it needs to it in `stack.config.ts`. An origin left out is refused in production and on previews, whatever the app's own policy allowed. Which file holds the policy decides whether anything says so.
+**An app that passes `withStack` the option `cspConnectSrc`, or sets a `Content-Security-Policy` itself, has an edit to make by hand.** The policy is the stack's alone, and an app adds the origins it needs to it in `stack.config.ts`. `withStack` no longer takes `cspConnectSrc`: its origins go in `coreSettings({ allowedOrigins: { connect: […] } })`. An origin left out is refused in production and on previews, whatever the app allowed before. Which file holds the origins decides what says so.
 
-**In a file the stack writes, nothing does, and the PR can be green: copy the origins out before the upgrade.** These files are `next.config.ts` in every app and `src/proxy.ts` in an app with sign-in, with any other that `stack.files.json` lists. `stack sync` writes over what an app added to one, the upgrade's own `stack sync` included, and `stack check` then passes. Before the upgrade, `stack check` in an app on 0.11 or later already names a file that holds an edit, though not the policy in it: ``stale stack files: src/proxy.ts. Run `stack sync`.`` In an app from before 0.11, a file without the stack's mark is left alone, and the upgrade prints `<file>:1: stack sync writes this file: move your code out of it or delete it, then run stack sync`: take the origins with you.
+**In a file the stack writes, only the upgrade does, and the PR can be green before anyone acts on its line.** `stack sync` writes over what an app added to `next.config.ts` or, in an app with sign-in, to `src/proxy.ts`, and it runs in the same `copier update`; typecheck and `stack check` then pass. The upgrade runs before it and leaves a line for `cspConnectSrc` in `next.config.ts` and for a `Content-Security-Policy` in either file (both are below, under "The lines it leaves to change by hand"). By the time you read the line the origins are out of the file: take them from the PR's diff of it. A policy added to any other file that `stack.files.json` lists goes with no line, though `stack check` in an app on 0.11 or later already calls that file stale before the upgrade. A file without the stack's mark, in an app from before 0.11, is left alone, and the upgrade prints `<file>:1: stack sync writes this file: move your code out of it or delete it, then run stack sync`: take the origins with you.
 
 **In a file of the app's own, CI fails until the policy is moved,** and the message names the file and says where the origins go:
 
 - **the build, and `pnpm dev`,** for a policy in `next.config.app.ts`'s `headers()`;
 - **`stack check`,** for one in `vercel.json`'s `headers`, or for the header's name as a string in the app's own source under `src/`: a route handler, a page's `<meta httpEquiv>`, or a request hook of the app's own (`src/middleware.ts`, or `src/proxy.ts` in an app without sign-in).
 
-Move the policy in three steps:
+Move the origins in three steps:
 
-1. **List its origins in `stack.config.ts`,** by kind (`img-src` is `images`, `script-src` `scripts`, `connect-src` `connect`, …; the table is in [`@wwchen/stack`'s README](../packages/stack/README.md#other-origins)), and run `pnpm exec stack sync`. `coreSettings` is imported from `@wwchen/stack`, beside `defineStack`, and goes in the `settings` list; an app with sign-in made before 0.17 has neither the import nor the entry, and its file then reads as below. Add the two to the file rather than paste this one over it: `authSettings` keeps whatever it already holds (`publicPaths`, `assume`), which decides the pages anyone may see and who may act as whom. Leave out what the stack's policy already allows: the app's own origin, inline scripts and styles, and `data:` images. List an origin under `scripts` only if you trust every script it serves: any of them runs in the app with the rights of the person on the page.
+1. **List them in `stack.config.ts`,** by kind (`img-src` is `images`, `script-src` `scripts`, `connect-src` `connect`, …; the table is in [`@wwchen/stack`'s README](../packages/stack/README.md#other-origins)), and run `pnpm exec stack sync`. `coreSettings` is imported from `@wwchen/stack`, beside `defineStack`, and goes in the `settings` list; an app with sign-in made before 0.17 has neither the import nor the entry, and its file then reads as below. Add the two to the file rather than paste this one over it: `authSettings` keeps whatever it already holds (`publicPaths`, `assume`), which decides the pages anyone may see and who may act as whom. Leave out what the stack's policy already allows: the app's own origin, inline scripts and styles, and `data:` images. List an origin under `scripts` only if you trust every script it serves: any of them runs in the app with the rights of the person on the page.
 
    ```ts
    import { coreSettings, defineStack } from "@wwchen/stack";
@@ -478,7 +478,7 @@ Move the policy in three steps:
    });
    ```
 
-2. **Delete the header** from the file that sets it.
+2. **Delete the header** from the file that sets it, unless `stack sync` has written over it.
 3. **Open the pages on the PR's preview,** or locally after `pnpm build && pnpm start`. `pnpm dev` sends no policy, so a page that works there may still be missing an origin; the browser's console names what the policy refused. On a preview the console also names Vercel's toolbar, which loads from `https://vercel.live`; it is not the app's, so leave it out.
 
 An entry is an exact origin, so a wildcard host, a whole scheme (`https:`, `blob:`) and a stricter policy for one route have no setting: ask for them upstream. An app that reports without refusing keeps its `Content-Security-Policy-Report-Only`.
@@ -494,8 +494,10 @@ Every other app has nothing to do by hand unless the upgrade leaves it a line, b
 
 ### The lines it leaves to change by hand
 
-Each line reads `<file>:<line>: <what to change by hand>`, listed in the PR's description. Typecheck fails until each is done, except for a test's mock, under the last one. Among them:
+Each line reads `<file>:<line>: <what to change by hand>`, listed in the PR's description. Typecheck fails until each is done, except for the first two, which nothing else reports, and a test's mock, under the last one. Among them:
 
+- ``next.config.ts:<line>: stack sync writes over this file: list the origins in `cspConnectSrc` under `connect` in coreSettings({ allowedOrigins }) in stack.config.ts``: the app passed `withStack` origins of its own. The line is counted in the file as it was before `stack sync` wrote it, so read them in the PR's diff, and list them as step 1 above shows: `coreSettings({ allowedOrigins: { connect: ["https://api.example.com"] } })`.
+- `<file>:<line>: stack sync writes over this file, and the Content-Security-Policy in it goes: list its origins in coreSettings({ allowedOrigins }) in stack.config.ts`: `next.config.ts`, or sign-in's `src/proxy.ts`, set a policy of the app's own. Take its origins from the PR's diff in the same way, each under its directive's kind.
 - ``createAuth's assume is not the settings `stack sync` wrote: …``: the app passes an `assume` of its own. Move it to `authSettings({ assume })` in `stack.config.ts`, run `stack sync`, and pass `config: authConfig` in its place. Passing `config` alone puts the defaults in force, with which an admin may write as anyone on a preview and read as anyone in production.
 - `createAuth's options are not an object the upgrade can read: …`: the options are a variable from elsewhere, a call's result, or hold a spread that may carry an `assume`. Move an `assume` in them to `stack.config.ts` in the same way, then pass `config: authConfig`.
 - ``pass createAuth `config: authConfig`, …``: the options are laid out in a way the upgrade does not add to.
@@ -517,4 +519,4 @@ What an address may be is in [`@wwchen/stack-auth`'s README](../packages/auth/RE
 
 ### Order
 
-Where a file the stack writes holds a policy, copy its origins out first: `stack sync` writes over it. Run the upgrade, then `stack sync`, as `copier update` does: the upgrade writes the `stack.config.ts` that `stack sync` reads, and `stack sync` writes the `src/stack/settings.ts` that `src/lib/auth.ts` now imports. Then list the origins you copied out, move a policy of the app's own, work through the lines above, and run `pnpm build`, `pnpm typecheck` and `stack check` before merging. After any later change to `stack.config.ts`, run `stack sync` again: `stack check` fails until you do.
+Run the upgrade, then `stack sync`, as `copier update` does: the upgrade writes the `stack.config.ts` that `stack sync` reads, and `stack sync` writes the `src/stack/settings.ts` that `src/lib/auth.ts` now imports. Then move a policy of the app's own, work through the lines above, the origins `stack sync` wrote over among them, and run `pnpm build`, `pnpm typecheck` and `stack check` before merging. After any later change to `stack.config.ts`, run `stack sync` again: `stack check` fails until you do.

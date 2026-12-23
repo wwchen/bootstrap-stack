@@ -1,6 +1,6 @@
 // The files a package owns in this release, which `stack sync` writes whole: an app's file at such a path that the stack wrote (it says so, or a later release's step knows it by its content) is recorded in stack.files.json, so `stack sync` takes it over; any other is the app's code where `stack sync` refuses to write, and is a line to do by hand.
 import { AUTH, DB, STACK } from "../modules.ts";
-import { FILES_RECORD } from "../paths.ts";
+import { FILES_RECORD, NEXT_CONFIG, PROXY } from "../paths.ts";
 import { hasConflictMarkers } from "../syntax.ts";
 
 /** Owned paths, by the package that owns each, with how to tell a file there is the one the stack wrote: `recognise`, or else the stack's mark. */
@@ -12,9 +12,9 @@ export type OwnedPaths = readonly [
 
 /** 0.11's own paths, by the package that owns each: a later release's step lists the paths it adds. */
 const OWNED: OwnedPaths = [
-  [STACK, ["src/app/api/health/route.ts", "next.config.ts", ".claude/rules/stack-ui.md"]],
+  [STACK, ["src/app/api/health/route.ts", NEXT_CONFIG, ".claude/rules/stack-ui.md"]],
   [DB, [".claude/rules/stack-database.md"]],
-  [AUTH, ["src/proxy.ts", "src/app/api/auth/[...all]/route.ts", "src/app/(auth)/actions.ts"]],
+  [AUTH, [PROXY, "src/app/api/auth/[...all]/route.ts", "src/app/(auth)/actions.ts"]],
 ];
 
 /** The stack's mark in a file it wrote, in its first three lines: `// Owned by @wwchen/stack…` in code, `(owned by @wwchen/stack…)` in a rule's front matter. */

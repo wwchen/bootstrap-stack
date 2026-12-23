@@ -55,7 +55,7 @@ import {
   connectionsImportsEdit,
 } from "./release-0-13/index.ts";
 import { authTablesEdit, schemaAssumeEdit } from "./release-0-14/index.ts";
-import { authConfigEdit } from "./release-0-17/index.ts";
+import { authConfigEdit, policyTodos } from "./release-0-17/index.ts";
 import { relocate } from "./relocate.ts";
 import {
   addPackages,
@@ -277,6 +277,7 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
     ...config.todos,
     ...(biome.todo === undefined ? [] : [biome.todo]),
     ...owned.todos,
+    ...policyTodos(ts, (path) => files.read(path), owned.owned),
   ];
   if (unformatted.length > 0) {
     // Files Biome failed on for one reason (a config it cannot read fails them all) share it.

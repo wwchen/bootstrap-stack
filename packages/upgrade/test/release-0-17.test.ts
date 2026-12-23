@@ -576,4 +576,130 @@ describe("0.17's step", () => {
       expect(read(root, CONFIG)).toBe(own);
     }
   });
+
+  const NEXT_CONFIG = "next.config.ts";
+  const PROXY = "src/proxy.ts";
+  const OPTION =
+    "stack sync writes over this file: list the origins in `cspConnectSrc` under `connect` in coreSettings({ allowedOrigins }) in stack.config.ts";
+  const POLICY =
+    "stack sync writes over this file, and the Content-Security-Policy in it goes: list its origins in coreSettings({ allowedOrigins }) in stack.config.ts";
+  const MARK = "// Owned by @wwchen/stack: `stack sync` writes this file.\n";
+  /** An owned `next.config.ts` without the stack's mark, `withStack`'s options being `options`. */
+  const nextConfig = (options: string) =>
+    [
+      'import { withStack } from "@wwchen/stack/next";',
+      'import appConfig from "./next.config.app.ts";',
+      "",
+      `export default withStack(appConfig, ${options});`,
+      "",
+    ].join("\n");
+  /** Sign-in's `src/proxy.ts` without the stack's mark, with `lines` run on each answer. */
+  const proxy = (...lines: string[]) =>
+    [
+      'import { sessionProxy } from "@wwchen/stack-auth/proxy";',
+      'import type { NextRequest } from "next/server";',
+      "",
+      "const session = sessionProxy();",
+      "export function proxy(request: NextRequest) {",
+      "  const response = session(request);",
+      ...lines.map((line) => `  ${line}`),
+      "  return response;",
+      "}",
+      "",
+    ].join("\n");
+  const HEADER = `response.headers.set("Content-Security-Policy", "img-src https://images.example.com");`;
+  /** The lines of a run's output about the file at `path`. */
+  const about = (out: string, path: string) =>
+    out.split("\n").filter((line) => line.startsWith(`stack-upgrade: ${path}:`));
+
+  it("says where cspConnectSrc's origins go, in an app from 0.10 and in one with a record", async () => {
+    const text = nextConfig('{ cspConnectSrc: ["https://api.example.com"] }');
+    for (const [root, line, before] of [
+      // The stack's mark says that it wrote the file, or the record does.
+      [
+        appFrom(join(fixtures, "..", "release-0-11", "template-shaped"), {
+          extra: { [NEXT_CONFIG]: MARK + text },
+        }),
+        5,
+        MARK + text,
+      ],
+      [app({ [NEXT_CONFIG]: text }), 4, text],
+    ] as const) {
+      const said = [`stack-upgrade: ${NEXT_CONFIG}:${line}: ${OPTION}`];
+      const { code, out } = await upgrade(root);
+      expect(code).toBe(0);
+      expect(about(out, NEXT_CONFIG)).toEqual(said);
+      expect(read(root, NEXT_CONFIG)).toBe(before);
+      // Said on every run until `stack sync` has written the file.
+      expect(about((await upgrade(root)).out, NEXT_CONFIG)).toEqual(said);
+      stackSync(root);
+      expect(read(root, NEXT_CONFIG)).not.toContain("api.example.com");
+      expect(about((await upgrade(root)).out, NEXT_CONFIG)).toEqual([]);
+    }
+  });
+
+  it("says where the origins go of a policy written into a file stack sync writes over", async () => {
+    const headers = (name: string) =>
+      nextConfig("{}").replace(
+        "withStack(appConfig, {})",
+        `{\n  ...withStack(appConfig),\n  headers: async () => [{ source: "/", headers: [{ key: ${name}, value: "" }] }],\n}`,
+      );
+    for (const [path, text, line] of [
+      [NEXT_CONFIG, headers('"Content-Security-Policy"'), 6],
+      [NEXT_CONFIG, headers("'content-security-policy'"), 6],
+      [NEXT_CONFIG, headers("`CONTENT-SECURITY-POLICY`"), 6],
+      [PROXY, proxy(HEADER), 7],
+      [PROXY, proxy('const headers = { "Content-Security-Policy": "" };'), 7],
+    ] as const) {
+      const root = app({ [path]: text });
+      const said = `stack-upgrade: ${path}:${line}: ${POLICY}`;
+      expect((await upgrade(root)).out, text).toBe(`${REWRITTEN}\n${said}`);
+      expect(read(root, path)).toBe(text);
+      stackSync(root);
+      expect((await upgrade(root)).out, text).toBe("stack-upgrade: nothing to change");
+    }
+  });
+
+  it("says each once a file, at the first place", async () => {
+    const root = app({
+      [NEXT_CONFIG]: `const cspConnectSrc = ["https://api.example.com"];\nconst policy = "Content-Security-Policy";\n${nextConfig('{ cspConnectSrc, header: "Content-Security-Policy" }')}`,
+      [PROXY]: proxy(HEADER, HEADER),
+    });
+    expect((await upgrade(root)).out).toBe(
+      [
+        REWRITTEN,
+        `stack-upgrade: ${NEXT_CONFIG}:1: ${OPTION}`,
+        `stack-upgrade: ${NEXT_CONFIG}:2: ${POLICY}`,
+        `stack-upgrade: ${PROXY}:7: ${POLICY}`,
+      ].join("\n"),
+    );
+  });
+
+  it("says nothing of a comment, a report-only policy or a string that mentions the header", async () => {
+    const comments =
+      '// `cspConnectSrc` and "Content-Security-Policy".\n/** {@link cspConnectSrc} "Content-Security-Policy" */\n';
+    const root = app({
+      [NEXT_CONFIG]: `${comments}${nextConfig('{ tracing: {}, note: "Content-Security-Policy: none" }')}`,
+      [PROXY]: `${comments}${proxy(HEADER.replace("-Policy", "-Policy-Report-Only"))}`,
+    });
+    expect((await upgrade(root)).out).toBe(REWRITTEN);
+  });
+
+  it("leaves a file the stack did not write to the line it has already", async () => {
+    const files = {
+      [CONFIG]: templateConfig("basic"),
+      [AUTH]: authAfter,
+      [NEXT_CONFIG]: nextConfig('{ cspConnectSrc: ["https://api.example.com"] }'),
+      [PROXY]: proxy(HEADER),
+    };
+    const move =
+      "stack sync writes this file: move your code out of it or delete it, then run stack sync";
+    expect((await upgrade(bare(true, files))).out).toBe(
+      [`stack-upgrade: ${NEXT_CONFIG}:1: ${move}`, `stack-upgrade: ${PROXY}:1: ${move}`].join("\n"),
+    );
+
+    // Without sign-in `src/proxy.ts` is the app's own, and `stack sync` leaves it.
+    const own = { [CONFIG]: templateConfig("minimal"), [PROXY]: MARK + proxy(HEADER) };
+    expect((await upgrade(bare(false, own))).out).toBe("stack-upgrade: nothing to change");
+  });
 });
