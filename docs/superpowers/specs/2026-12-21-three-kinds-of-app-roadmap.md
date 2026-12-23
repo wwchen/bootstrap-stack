@@ -12,15 +12,15 @@ The stack is measured by how little it takes to create an app of each kind below
 | A members' site: anyone signs up, signs in and sees their own content | `database`, `sign_in`, `mail` | db, auth, notify |
 | A scheduled app: it calls other services' APIs, some of them on a schedule | `database`, `cron_route`; `sign_in` and `connections` where a person connects their own account | db; auth, notify and connections with those answers |
 
-## Where 0.16.0 stands
+## Where the stack stands with settings that reach the running app
 
-Each kind, created from the template at v0.16.0 with `copier copy --defaults` and its answers, then run locally.
+Each kind, created with `copier copy --defaults` and its answers, then run locally. The template and the packages are project 2's, which no release has yet.
 
 | | Site | Members' site | Scheduled app |
 |---|---|---|---|
 | Typecheck, lint, tests, `stack check` and build pass as created | yes | yes | yes |
 | Runs on a laptop with no account anywhere | yes | yes, on PGlite; a new person signs up through the local mail file | yes, on PGlite; its job route answers with the secret |
-| What stops it | A page that loads anything from another origin: the Content-Security-Policy is fixed, and no setting reaches it | Nothing outright | A schedule more often than daily: it needs a monitor outside the stack, set up by hand |
+| What stops it | Nothing outright: a page loads from the origins `stack.config.ts` lists. A wildcard host or a whole scheme (`https:`, `blob:`) has no setting | Nothing outright | A schedule more often than daily: it needs a monitor outside the stack, set up by hand |
 | Steps by hand to a live URL | about six | about fifteen | about fifteen |
 | Steps by hand to take a release without `STACK_BOT_TOKEN` | about six | about six | about six |
 
