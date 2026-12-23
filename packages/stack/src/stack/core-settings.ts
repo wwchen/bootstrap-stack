@@ -53,6 +53,9 @@ export const POLICY_HEADER = "Content-Security-Policy";
 export const isPolicyHeader = (name: string): boolean =>
   name.toLowerCase() === POLICY_HEADER.toLowerCase();
 
+/** The end of every message about a policy of the app's own, after the file it was found in: whose the header is, and what to do instead. */
+export const POLICY_ADVICE = `${POLICY_HEADER} is the stack's to set. List the origins the app needs in coreSettings({ allowedOrigins }) in ${STACK_CONFIG_FILE}, and delete the header here.`;
+
 type Kind = keyof typeof ORIGIN_DIRECTIVES;
 const KINDS = Object.keys(ORIGIN_DIRECTIVES) as Kind[];
 const THE_KINDS = `the kinds are ${KINDS.slice(0, -1).join(", ")} and ${KINDS.at(-1)}.`;
