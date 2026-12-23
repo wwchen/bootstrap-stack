@@ -177,6 +177,7 @@ In `contracts.test.ts`, `GENERATED` gains `settings`. In `boundary.test.ts`, the
 - [ ] **Step 3: Run them to see them fail**
 
 Run: `pnpm --filter @wwchen/stack exec vitest run core-settings generate contracts boundary host sync check`
+
 Expected: FAIL, `core-settings.ts` not found and no `settings` module.
 
 - [ ] **Step 4: Implement `core-settings.ts`**
@@ -190,6 +191,7 @@ Layout: an object that holds an object or an array goes one key a line; any othe
 - [ ] **Step 6: Run the package's tests**
 
 Run: `export PATH=$HOME/.local/bin:$PATH; pnpm example && pnpm --filter @wwchen/stack test && pnpm --filter @wwchen/stack typecheck`
+
 Expected: PASS.
 
 - [ ] **Step 7: Commit**
@@ -263,6 +265,7 @@ with its first line saying that other origins are `coreSettings({ allowedOrigins
 - [ ] **Step 2: Run them to see them fail**
 
 Run: `pnpm --filter @wwchen/stack exec vitest run next-config generate`
+
 Expected: FAIL on the listed origins, the refusal and the owned file's text.
 
 - [ ] **Step 3: Implement**
@@ -272,6 +275,7 @@ Expected: FAIL on the listed origins, the refusal and the owned file's text.
 - [ ] **Step 4: Run the package's tests, then commit**
 
 Run: `export PATH=$HOME/.local/bin:$PATH; pnpm example && pnpm --filter @wwchen/stack test && pnpm --filter @wwchen/stack typecheck`
+
 Expected: PASS.
 
 ```bash
@@ -332,6 +336,7 @@ Also: a string after a URL string on one line (`const u = "https://a.example"; h
 - [ ] **Step 2: Run them to see them fail**
 
 Run: `pnpm --filter @wwchen/stack exec vitest run policy check`
+
 Expected: FAIL, `policy.ts` not found.
 
 - [ ] **Step 3: Implement**
@@ -347,6 +352,7 @@ In `vercel.json`, a `headers[].headers[].key` that is the name counts. The modul
 - [ ] **Step 4: Run the package's tests, then commit**
 
 Run: `export PATH=$HOME/.local/bin:$PATH; pnpm example && pnpm --filter @wwchen/stack test && pnpm --filter @wwchen/stack typecheck`
+
 Expected: PASS.
 
 ```bash
@@ -409,6 +415,7 @@ Every existing test that expects `/sign-in` stays as it is, with `authConfig()`.
 - [ ] **Step 3: Run them to see them fail**
 
 Run: `pnpm --filter @wwchen/stack-auth exec vitest run config stack auth better-auth without-mail sign-in-actions`
+
 Expected: FAIL, `config.ts` not found.
 
 - [ ] **Step 4: Implement**
@@ -430,6 +437,7 @@ Each `createAuth({ provider, assume: X })` in `packages/auth/test` becomes `conf
 - [ ] **Step 6: Run the tests**
 
 Run: `export PATH=$HOME/.local/bin:$PATH; pnpm example && pnpm typecheck && pnpm --filter @wwchen/stack-auth test && pnpm --filter @wwchen/stack test`
+
 Expected: PASS.
 
 - [ ] **Step 7: Commit**
@@ -496,6 +504,7 @@ In `stack.test.ts`, `ships each owned file as it is written, whatever the settin
 - [ ] **Step 2: Run them to see them fail**
 
 Run: `pnpm --filter @wwchen/stack-auth exec vitest run proxy stack`
+
 Expected: FAIL, `/account` is let through and `/account/settings` too.
 
 - [ ] **Step 3: Implement**
@@ -514,6 +523,7 @@ with the new matcher written out and its header comment naming `signInPath` and 
 - [ ] **Step 4: Run the tests**
 
 Run: `export PATH=$HOME/.local/bin:$PATH; pnpm example && pnpm typecheck && pnpm --filter @wwchen/stack-auth test && pnpm --filter @wwchen/stack test && pnpm --dir examples/basic test`
+
 Expected: PASS.
 
 - [ ] **Step 5: Commit**
@@ -544,6 +554,7 @@ git add packages/auth packages/stack && git commit -m "feat(auth): serve the sig
 - [ ] **Step 2: Run them to see them fail**
 
 Run: `export PATH=$HOME/.local/bin:$PATH; pnpm --filter @wwchen/stack exec vitest run copier-tasks toolchain litmus`
+
 Expected: FAIL, an app without sign-in has no `stack.config.ts`, and three template files write out `/sign-in`.
 
 - [ ] **Step 3: Write the template's files**
@@ -571,6 +582,7 @@ The connect route builds its address from `auth.signInPath`. `routes.test.ts.jin
 - [ ] **Step 4: Run the tests**
 
 Run: `export PATH=$HOME/.local/bin:$PATH; pnpm example && pnpm lint && pnpm typecheck && pnpm --filter @wwchen/stack test && pnpm --dir examples/basic test && pnpm --dir examples/minimal test`
+
 Expected: PASS.
 
 - [ ] **Step 5: Commit**
@@ -613,6 +625,7 @@ In `release-0-11.test.ts`, `deletes stack.config.ts when no package needs settin
 - [ ] **Step 3: Run them to see them fail**
 
 Run: `pnpm --filter @wwchen/stack-upgrade test`
+
 Expected: FAIL, `assume` left in the auth object.
 
 - [ ] **Step 4: Implement**
@@ -622,6 +635,7 @@ For each `createAuth` call from `@wwchen/stack-auth`: with `config`, nothing. Wi
 - [ ] **Step 5: Run the tests**
 
 Run: `export PATH=$HOME/.local/bin:$PATH; pnpm --filter @wwchen/stack-upgrade test && pnpm typecheck`
+
 Expected: PASS, with every fixture's second run changing nothing and both examples unchanged.
 
 - [ ] **Step 6: Commit**
@@ -645,6 +659,7 @@ git add packages/upgrade && git commit -m "feat(upgrade): move an app onto src/s
 In `agent-rules.test.ts`: both of the core's blocks name `coreSettings({ allowedOrigins })` and say no code sets `Content-Security-Policy`; no file under `packages/*/blocks`, no package's README but the upgrade's, and not `docs/runbook.md` names `src/lib/assume.ts`.
 
 Run: `pnpm --filter @wwchen/stack exec vitest run agent-rules`
+
 Expected: FAIL.
 
 - [ ] **Step 2: Write each document**
@@ -661,6 +676,7 @@ Expected: FAIL.
 - [ ] **Step 3: Check and commit**
 
 Run: `export PATH=$HOME/.local/bin:$PATH; pnpm example && pnpm lint && pnpm --filter @wwchen/stack exec vitest run agent-rules`
+
 Expected: PASS.
 
 ```bash
@@ -695,6 +711,7 @@ Create the site, the members' site and the worker from this branch's template an
 - [ ] **Step 5: The gate**
 
 Run: `export PATH=$HOME/.local/bin:$PATH; pnpm example && pnpm lint && pnpm typecheck && pnpm test`
+
 Expected: exit 0.
 
 - [ ] **Step 6: Commit, push and describe the pull request**
