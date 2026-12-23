@@ -83,6 +83,17 @@ describe("policyCheck", () => {
     expect(await check({ "src/a.tsx": source })).toBe(`src/a.tsx: ${POLICY_ADVICE}`);
   });
 
+  it("finds the name after a template that opens with a backslash and a newline", async () => {
+    const source =
+      "const PAGE = `\\\n<!doctype html>`;\nh.set(\"Content-Security-Policy\", `default-src 'self'`);\n";
+    expect(await check({ "src/a.ts": source })).toBe(`src/a.ts: ${POLICY_ADVICE}`);
+  });
+
+  it("leaves a mention in a template that opens with a backslash and a newline", async () => {
+    const source = 'const HELP = `\\\nThe "Content-Security-Policy" header is the stack\'s.\n`;\n';
+    expect(await check({ "src/a.ts": source })).toBeNull();
+  });
+
   it("leaves a comment that names the header", async () => {
     expect(
       await check({

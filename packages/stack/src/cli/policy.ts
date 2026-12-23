@@ -9,9 +9,9 @@ const VERCEL_JSON = "vercel.json";
 
 const SOURCE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
 
-// A comment or a string, whichever starts first. The core has no TypeScript parser, and matching the two together keeps a `//` inside a string from starting a comment, and a quoted name inside a comment from counting.
+// A comment or a string, whichever starts first. The core has no TypeScript parser, and matching the two together keeps a `//` inside a string from starting a comment, and a quoted name inside a comment from counting. Reading text this way has limits: a quote or backtick in a regular expression or in JSX text can pair with a later one, a `//` that ends a regular expression hides the rest of its line, and JSX text that puts the name in quotes counts as a string.
 const TOKENS =
-  /\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g;
+  /\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:[^"\\\n]|\\[\s\S])*"|'(?:[^'\\\n]|\\[\s\S])*'|`(?:[^`\\]|\\[\s\S])*`/g;
 
 /** Whether `source` has a string that is exactly the header's name. A string that only mentions it sets nothing. */
 const namesHeader = (source: string) =>
