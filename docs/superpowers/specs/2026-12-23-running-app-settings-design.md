@@ -1,6 +1,6 @@
 # Settings that reach the running app
 
-Date: 2026-12-23 · Status: proposed
+Date: 2026-12-23 · Status: approved
 
 Project 2 of `2026-12-21-three-kinds-of-app-roadmap.md`: three things an app decides in `stack.config.ts`, and one way for a setting to reach the code that serves requests. It lives in `@wwchen/stack`, `@wwchen/stack-auth`, the template and the upgrade.
 
