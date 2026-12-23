@@ -26,6 +26,7 @@ import {
   namesModule,
   propertyName,
   propertyValue,
+  readsBinding,
   relativeImport,
   rewriteElements,
   type Todo,
@@ -255,7 +256,7 @@ export function unusedImportEdits(ts: Ts, sf: TS.SourceFile, removed: TS.Node[])
   const candidates = new Set<string>();
   const visit = (node: TS.Node): void => {
     if (ts.isImportDeclaration(node)) return;
-    if (ts.isIdentifier(node)) {
+    if (ts.isIdentifier(node) && readsBinding(ts, node)) {
       if (gone(node)) candidates.add(node.text);
       else uses.set(node.text, (uses.get(node.text) ?? 0) + 1);
     }
@@ -280,8 +281,8 @@ export function unusedImportEdits(ts: Ts, sf: TS.SourceFile, removed: TS.Node[])
       );
       continue;
     }
-    const end = sf.text[decl.end] === "\n" ? decl.end + 1 : decl.end;
-    edits.push({ start: decl.getStart(sf), end, text: "" });
+    const newline = /^\r?\n/.exec(sf.text.slice(decl.end, decl.end + 2))?.[0] ?? "";
+    edits.push({ start: decl.getStart(sf), end: decl.end + newline.length, text: "" });
   }
   return edits;
 }

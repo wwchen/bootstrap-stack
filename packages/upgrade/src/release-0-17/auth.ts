@@ -6,10 +6,12 @@ import { unusedImportEdits } from "../release-0-11/env.ts";
 import {
   bindingsOf,
   callsOf,
+  declaresValue,
   type Edit,
   type FileChange,
   findProperty,
   hasIdentifier,
+  lineEnd,
   moduleReferences,
   NO_CHANGE,
   namesModule,
@@ -33,13 +35,21 @@ const configComment = (from: string) =>
 const assumeComment = (from: string) =>
   `// Who may view the app as a user, impersonate someone and sign in without mail: \`stack.config.ts\`'s settings, which \`stack sync\` writes to \`${from}\`.`;
 
-/** The rewrite of each `createAuth` call from `@wwchen/stack-auth` without `config`. A call it cannot rewrite is a line to do by hand; in a file with none, so is an import of the stack's `src/lib/assume.ts` that is left. `read`: a file of the app's; `recorded`: the paths its stack.files.json names. */
+/** The files `@/lib/assume` can name: the stack's, or a module of the app's own. */
+const ASSUME_MODULES = ["src/lib/assume", "src/lib/assume/index"].flatMap((module) =>
+  [".ts", ".tsx", ".js", ".jsx"].map((extension) => `${module}${extension}`),
+);
+
+/** The rewrite of each `createAuth` call from `@wwchen/stack-auth` without `config`. A call it cannot rewrite is a line to do by hand; in a file with none, so is an import of the stack's `src/lib/assume.ts` that is left. `lists`: whether the app's package.json lists a package; `read`: a file of the app's; `recorded`: the paths its stack.files.json names. */
 export function authConfigEdit(
+  lists: (pkg: string) => boolean,
   read: (path: string) => string | undefined,
   recorded: ReadonlySet<string>,
 ) {
-  // `stack sync` deletes only a file it recorded: one its record does not name is the app's own, and stays. With no file there, an import names the stack's: the app has yet to run its first `stack sync`, or ran the one that deletes it.
-  const assumeIsStacks = recorded.has(ASSUME_FILE) || read(ASSUME_FILE) === undefined;
+  // `stack sync` writes the file for sign-in alone, and deletes only a file it recorded: one its record does not name is the app's own, and stays. With no file there, an import names the stack's: the app has yet to run its first `stack sync`, or ran the one that deletes it.
+  const assumeIsStacks =
+    lists(AUTH) &&
+    (recorded.has(ASSUME_FILE) || ASSUME_MODULES.every((path) => read(path) === undefined));
   return (ts: Ts, sf: TS.SourceFile, path: string): FileChange => {
     if (!sf.text.includes("createAuth") && !sf.text.includes(ASSUME)) return NO_CHANGE;
     const from = relativeImport(path, GENERATED_SETTINGS);
@@ -60,7 +70,13 @@ export function authConfigEdit(
       if (options && (seen.has(options) || findProperty(ts, options, CONFIG))) continue;
       if (options) seen.add(options);
       const assume = options && findProperty(ts, options, ASSUME);
-      if (assume) {
+      // Of two values for one property the later reaches `createAuth`, so what a spread or a computed key after `assume` holds may be the app's.
+      const mayHoldAnother =
+        assume &&
+        options.properties
+          .slice(options.properties.indexOf(assume) + 1)
+          .some((p) => ts.isSpreadAssignment(p) || ts.isComputedPropertyName(p.name));
+      if (assume && !mayHoldAnother) {
         if (isBound(ts, assume, ASSUME, stackAssume)) replacing.push({ options, assume });
         else {
           byHand(
@@ -71,7 +87,7 @@ export function authConfigEdit(
       } else if (!options || options.properties.some((p) => propertyName(ts, p) === undefined)) {
         byHand(
           call,
-          `createAuth's options are not an object the upgrade can read; pass it ${pass}, which \`stack sync\` writes from stack.config.ts's settings`,
+          `createAuth's options are not an object the upgrade can read: move an \`${ASSUME}\` in them to authSettings({ ${ASSUME} }) in stack.config.ts, and pass createAuth ${pass}`,
         );
       } else adding.push(options);
     }
@@ -79,10 +95,14 @@ export function authConfigEdit(
     // A name the file already binds `authConfig` to, or a new import of it, which needs the name free.
     const [bound] = boundTo(ts, sf, path, GENERATED_SETTINGS, AUTH_CONFIG).locals;
     if (bound === undefined && hasIdentifier(ts, sf, new Set([AUTH_CONFIG]))) {
-      for (const options of [...replacing.map(({ options }) => options), ...adding]) {
+      const calls = [
+        ...replacing.map(({ options }) => ({ options, as: `${CONFIG}\` in place of \`${ASSUME}` })),
+        ...adding.map((options) => ({ options, as: CONFIG })),
+      ];
+      for (const { options, as } of calls) {
         byHand(
           options,
-          `the file already names something \`${AUTH_CONFIG}\`; pass createAuth, as \`${CONFIG}\`, the settings \`stack sync\` writes from stack.config.ts, \`${AUTH_CONFIG}\` from "${from}", under another name`,
+          `the file already names something \`${AUTH_CONFIG}\`; pass createAuth, as \`${as}\`, the settings \`stack sync\` writes from stack.config.ts, \`${AUTH_CONFIG}\` from "${from}", under another name`,
         );
       }
     } else {
@@ -104,7 +124,7 @@ export function authConfigEdit(
         const first = options.properties[0];
         const append =
           multiline && first
-            ? `${configComment(from)}\n${indentOf(sf, first.getStart(sf))}${property}`
+            ? `${configComment(from)}${lineEnd(sf.text)}${indentOf(sf, first.getStart(sf))}${property}`
             : property;
         const rewrite = rewriteElements(ts, sf, options, { append: [append] });
         if (rewrite) edits.push(...rewrite);
@@ -142,15 +162,15 @@ export function authConfigEdit(
 type Bindings = ReturnType<typeof bindingsOf>;
 const NOTHING_BOUND: Bindings = { locals: new Set(), namespaces: new Set() };
 
-/** What the file binds the export `name` of the app's file `target` to, over every specifier it imports it by. */
+/** What the file binds the export `name` of the app's file `target` to, over every specifier it imports it by, without a name it declares again. */
 function boundTo(ts: Ts, sf: TS.SourceFile, path: string, target: string, name: string): Bindings {
   const bound: Bindings = { locals: new Set(), namespaces: new Set() };
   const specifiers = new Set(moduleReferences(ts, sf).map(({ literal }) => literal.text));
   for (const specifier of specifiers) {
     if (!namesModule(path, specifier, target)) continue;
     const { locals, namespaces } = bindingsOf(ts, sf, specifier, name);
-    for (const local of locals) bound.locals.add(local);
-    for (const namespace of namespaces) bound.namespaces.add(namespace);
+    for (const local of locals) if (!declaresValue(ts, sf, local)) bound.locals.add(local);
+    for (const ns of namespaces) if (!declaresValue(ts, sf, ns)) bound.namespaces.add(ns);
   }
   return bound;
 }
@@ -179,16 +199,17 @@ function importEdit(ts: Ts, sf: TS.SourceFile, name: string, from: string): Edit
   const imports = sf.statements.filter(ts.isImportDeclaration);
   const quote = imports[0] ? (sf.text[imports[0].moduleSpecifier.getStart(sf)] as string) : '"';
   const line = `import { ${name} } from ${quote}${from}${quote};`;
+  const eol = lineEnd(sf.text);
   const specifier = (decl: TS.ImportDeclaration) =>
     ts.isStringLiteral(decl.moduleSpecifier) ? decl.moduleSpecifier.text : "";
   const before = imports.find((decl) => specifier(decl).startsWith(".") && specifier(decl) > from);
   if (before) {
     const at = before.getStart(sf);
-    return { start: at, end: at, text: `${line}\n` };
+    return { start: at, end: at, text: `${line}${eol}` };
   }
   const last = imports.at(-1);
-  if (last) return { start: last.end, end: last.end, text: `\n${line}` };
-  return { start: 0, end: 0, text: `${line}\n` };
+  if (last) return { start: last.end, end: last.end, text: `${eol}${line}` };
+  return { start: 0, end: 0, text: `${line}${eol}` };
 }
 
 /** The whitespace before `pos` on its line. */

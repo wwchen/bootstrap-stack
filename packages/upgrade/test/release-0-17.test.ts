@@ -67,6 +67,8 @@ const CONFIG_COMMENT =
   "  // `stack.config.ts`'s settings for sign-in, which `stack sync` writes to `../stack/settings.ts`: the sign-in page's address, the pages anyone may see, and who may view the app as a user, impersonate someone and sign in without mail.\n";
 const NOT_SYNCED =
   'createAuth\'s assume is not the settings `stack sync` wrote: move them to authSettings({ assume }) in stack.config.ts, and pass createAuth `config: authConfig`, imported from "../stack/settings.ts"';
+const UNREADABLE =
+  'createAuth\'s options are not an object the upgrade can read: move an `assume` in them to authSettings({ assume }) in stack.config.ts, and pass createAuth `config: authConfig`, imported from "../stack/settings.ts"';
 const GOES = 'src/lib/assume.ts goes: take `authConfig.assume` from "../stack/settings.ts"';
 
 describe("0.17's step", () => {
@@ -262,12 +264,73 @@ describe("0.17's step", () => {
     }
   });
 
+  /** An auth file whose `createAuth` call is `call`, with the stack's assume imported by `imported`. */
+  const withCall = (call: string, imported = 'import { assume } from "./assume.ts";') =>
+    [
+      'import { createAuth } from "@wwchen/stack-auth";',
+      imported,
+      'import { ours, provider } from "./provider.ts";',
+      "",
+      `export const auth = ${call};`,
+      "",
+    ].join("\n");
+  const withAuth = (text: string) =>
+    bare(true, { [CONFIG]: templateConfig("basic"), [AUTH]: text });
+
+  it("leaves options where what follows assume may hold another", async () => {
+    for (const options of [
+      "{ provider, assume, ...ours }",
+      "{ provider, assume, [ours.key]: ours.value }",
+      "{ provider, assume: ours.assume, ...ours }",
+    ]) {
+      const text = withCall(`createAuth(${options})`);
+      const root = withAuth(text);
+      const line = `stack-upgrade: ${AUTH}:5: ${UNREADABLE}`;
+      expect((await upgrade(root)).out, options).toBe(line);
+      expect((await upgrade(root)).out, options).toBe(line);
+      expect(read(root, AUTH)).toBe(text);
+    }
+    // What comes before it gives way to it, and a property the file names is not another.
+    for (const options of [
+      "{ provider, ...ours, assume }",
+      "{ provider, [ours.key]: ours.value, assume }",
+      "{ provider, assume, get env() { return ours.env; } }",
+    ]) {
+      const root = withAuth(withCall(`createAuth(${options})`));
+      expect((await upgrade(root)).out, options).toBe(REWRITTEN);
+      expect(read(root, AUTH)).toContain(
+        `createAuth(${options.replace("assume", "config: authConfig")})`,
+      );
+    }
+  });
+
+  it("leaves an assume whose name the file declares again", async () => {
+    for (const [call, imported] of [
+      ["(assume: Assume) => createAuth({ provider, assume })", undefined],
+      ["({ assume }: Settings) => createAuth({ provider, assume })", undefined],
+      ["() => { const assume = ours.assume; return createAuth({ provider, assume }); }", undefined],
+      [
+        "(roles: Assume) => createAuth({ provider, assume: roles })",
+        'import { assume as roles } from "./assume.ts";',
+      ],
+      [
+        "(stack: Settings) => createAuth({ provider, assume: stack.assume })",
+        'import * as stack from "./assume.ts";',
+      ],
+    ] as const) {
+      const text = withCall(call, imported);
+      const root = withAuth(text);
+      const line = `stack-upgrade: ${AUTH}:5: ${NOT_SYNCED}`;
+      expect((await upgrade(root)).out, call).toBe(line);
+      expect((await upgrade(root)).out, call).toBe(line);
+      expect(read(root, AUTH)).toBe(text);
+    }
+  });
+
   it("says what to do with createAuth's options it cannot read", async () => {
     for (const [options, said] of [
-      [
-        "{ ...options }",
-        "createAuth's options are not an object the upgrade can read; pass it `config: authConfig`, imported from \"../stack/settings.ts\", which `stack sync` writes from stack.config.ts's settings",
-      ],
+      ["{ ...options }", UNREADABLE],
+      ["Object.assign({}, options)", UNREADABLE],
       // An object it can read, laid out as no edit adds to.
       [
         "{ provider: options.provider,\n}",
@@ -299,7 +362,31 @@ describe("0.17's step", () => {
     const { code, out } = await upgrade(root);
     expect(code).toBe(0);
     expect(out).toBe(
-      `stack-upgrade: ${AUTH}:13: the file already names something \`authConfig\`; pass createAuth, as \`config\`, the settings \`stack sync\` writes from stack.config.ts, \`authConfig\` from "../stack/settings.ts", under another name`,
+      `stack-upgrade: ${AUTH}:13: the file already names something \`authConfig\`; pass createAuth, as \`config\` in place of \`assume\`, the settings \`stack sync\` writes from stack.config.ts, \`authConfig\` from "../stack/settings.ts", under another name`,
+    );
+    expect(read(root, AUTH)).toBe(text);
+
+    // A call with no `assume` has none to take the place of.
+    const without = app({
+      [AUTH]: replaced(
+        replaced(text, `${assumeComment("./assume.ts")}  assume,\n`, ""),
+        'import { assume } from "./assume.ts";\n',
+        "",
+      ),
+    });
+    expect((await upgrade(without)).out).toBe(
+      `stack-upgrade: ${AUTH}:12: the file already names something \`authConfig\`; pass createAuth, as \`config\`, the settings \`stack sync\` writes from stack.config.ts, \`authConfig\` from "../stack/settings.ts", under another name`,
+    );
+  });
+
+  it("says what to do where the file declares authConfig again", async () => {
+    const text = withCall(
+      "(authConfig: Settings) => createAuth({ provider, assume })",
+      'import { authConfig } from "../stack/settings.ts";\nimport { assume } from "./assume.ts";',
+    );
+    const root = withAuth(text);
+    expect((await upgrade(root)).out).toBe(
+      `stack-upgrade: ${AUTH}:6: the file already names something \`authConfig\`; pass createAuth, as \`config\` in place of \`assume\`, the settings \`stack sync\` writes from stack.config.ts, \`authConfig\` from "../stack/settings.ts", under another name`,
     );
     expect(read(root, AUTH)).toBe(text);
   });
@@ -378,6 +465,87 @@ describe("0.17's step", () => {
       `${replaced(authAfter, 'import { db } from "./db.ts";', 'import { assume } from "./assume.ts";\nimport { db } from "./db.ts";')}\nexport const acting = assume.impersonate;\n`,
     );
     expect(out).toBe(`${REWRITTEN}\nstack-upgrade: ${AUTH}:6: ${GOES}`);
+  });
+
+  it("removes the import where only a member shares its name", async () => {
+    for (const rest of [
+      "export const actAs = (email: string) => auth.assume.impersonate(email);",
+      "export const labels = { assume: 1 };",
+      "export const { assume: acting } = auth;",
+      "export class Acting {\n  assume = 1;\n}",
+      "export class Acting {\n  assume() {}\n}",
+      "export interface Acting {\n  assume: string;\n}",
+      "export type Acting = { assume(): void };",
+      "export type Act = (assume: string) => void;",
+    ]) {
+      const root = app({ [AUTH]: `${authBefore}\n${rest}\n` });
+      expect((await upgrade(root)).out, rest).toBe(REWRITTEN);
+      expect(read(root, AUTH)).toBe(`${authAfter}\n${rest}\n`);
+    }
+    // A shorthand property reads the import.
+    const root = app({ [AUTH]: `${authBefore}\nexport const acting = { assume };\n` });
+    expect((await upgrade(root)).out).toBe(`${REWRITTEN}\nstack-upgrade: ${AUTH}:6: ${GOES}`);
+    expect(read(root, AUTH)).toContain('import { assume } from "./assume.ts";');
+  });
+
+  it("leaves an app's own module that @/lib/assume names", async () => {
+    const x = 'import { assume } from "@/lib/assume";\n\nexport const x = assume;\n';
+    for (const own of [
+      "src/lib/assume/index.ts",
+      "src/lib/assume/index.tsx",
+      "src/lib/assume.tsx",
+      "src/lib/assume.js",
+    ]) {
+      const auth = withCall(
+        "createAuth({ provider, assume })",
+        'import { assume } from "@/lib/assume";',
+      );
+      const root = bare(true, {
+        [CONFIG]: templateConfig("basic"),
+        [AUTH]: auth,
+        [own]: "export const assume = {};\n",
+        "src/app/x.ts": x,
+      });
+      expect((await upgrade(root)).out, own).toBe(`stack-upgrade: ${AUTH}:5: ${NOT_SYNCED}`);
+      expect(read(root, AUTH)).toBe(auth);
+    }
+
+    // Without sign-in `stack sync` writes no such file.
+    const without = bare(false, { [CONFIG]: templateConfig("minimal"), "src/app/x.ts": x });
+    expect((await upgrade(without)).out).toBe("stack-upgrade: nothing to change");
+  });
+
+  it("ends the lines it writes as the file's own end", async () => {
+    const crlf = (text: string) => text.replaceAll("\n", "\r\n");
+    const imported = 'import { assume } from "./assume.ts";\n';
+    const lastImport = withCall("createAuth({\n  provider,\n  assume,\n})").replace(
+      /^import .* from "\.\/provider\.ts";\n/m,
+      "",
+    );
+    for (const [before, after] of [
+      [authBefore, authAfter],
+      [
+        replaced(
+          replaced(authBefore, imported, ""),
+          `${assumeComment("./assume.ts")}  assume,\n`,
+          "",
+        ),
+        authAfter,
+      ],
+      [
+        lastImport,
+        replaced(
+          replaced(lastImport, imported, 'import { authConfig } from "../stack/settings.ts";\n'),
+          "  assume,",
+          "  config: authConfig,",
+        ),
+      ],
+    ] as const) {
+      const root = app({ [AUTH]: crlf(before) });
+      expect((await upgrade(root)).out).toBe(REWRITTEN);
+      expect(read(root, AUTH)).toBe(crlf(after));
+      expect((await upgrade(root)).out).toBe("stack-upgrade: nothing to change");
+    }
   });
 
   it("writes stack.config.ts for an app that has none", async () => {

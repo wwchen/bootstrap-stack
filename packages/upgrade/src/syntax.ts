@@ -65,6 +65,46 @@ export function hasIdentifier(ts: Ts, sf: TS.SourceFile, names: ReadonlySet<stri
   return visit(sf);
 }
 
+/** Whether an identifier reads what its name is bound to. A member's name (a property read, a key, a member of a class or a type, the property a pattern takes) and a parameter's own name read nothing; a shorthand property does. */
+export function readsBinding(ts: Ts, id: TS.Identifier): boolean {
+  const { parent } = id;
+  if (ts.isQualifiedName(parent)) return parent.left === id;
+  if (ts.isBindingElement(parent)) return parent.propertyName !== id;
+  if (
+    ts.isPropertyAccessExpression(parent) ||
+    ts.isPropertyAssignment(parent) ||
+    ts.isClassElement(parent) ||
+    ts.isTypeElement(parent) ||
+    ts.isParameter(parent)
+  ) {
+    return parent.name !== id;
+  }
+  return true;
+}
+
+/** Whether the file declares `name` as a value besides importing it: a parameter, a variable, a function or a class of that name hides the import wherever it is in scope. A name inside a type hides nothing. */
+export function declaresValue(ts: Ts, sf: TS.SourceFile, name: string): boolean {
+  const visit = (node: TS.Node): boolean => {
+    if (ts.isImportDeclaration(node) || ts.isTypeNode(node) || ts.isInterfaceDeclaration(node)) {
+      return false;
+    }
+    const declares =
+      (ts.isVariableDeclaration(node) ||
+        ts.isParameter(node) ||
+        ts.isBindingElement(node) ||
+        ts.isFunctionDeclaration(node) ||
+        ts.isFunctionExpression(node) ||
+        ts.isClassLike(node) ||
+        ts.isEnumDeclaration(node) ||
+        ts.isModuleDeclaration(node)) &&
+      node.name !== undefined &&
+      ts.isIdentifier(node.name) &&
+      node.name.text === name;
+    return declares || (ts.forEachChild(node, visit) ?? false);
+  };
+  return visit(sf);
+}
+
 /** Vitest's calls whose first argument is a module specifier: a mock left on an old path stops applying once the code imports the new one. */
 export const VI_MODULE_CALLS = new Set([
   "mock",
@@ -327,6 +367,9 @@ export function memberBase(ts: Ts, sf: TS.SourceFile, expr: TS.Expression): stri
   return plain ? text : `(${text})`;
 }
 
+/** How a file's lines end: `\r\n` where its first one does. */
+export const lineEnd = (text: string) => /\r?\n/.exec(text)?.[0] ?? "\n";
+
 const lineStart = (text: string, pos: number) => text.lastIndexOf("\n", pos - 1) + 1;
 
 /** The position just past the end of `pos`'s line, its newline included. */
@@ -386,6 +429,7 @@ export function rewriteElements(
   const firstStart = first.getStart(sf);
   const indent = text.slice(lineStart(text, firstStart), firstStart);
   const trailing = commaAfter(text, last.end) !== undefined;
+  const eol = lineEnd(text);
   const edits: Edit[] = [];
   elements.forEach((el, i) => {
     const to = mapped[i];
@@ -402,14 +446,14 @@ export function rewriteElements(
   });
   if (prepend.length > 0) {
     const at = nextLine(text, open);
-    edits.push({ start: at, end: at, text: prepend.map((t) => `${indent}${t},\n`).join("") });
+    edits.push({ start: at, end: at, text: prepend.map((t) => `${indent}${t},${eol}`).join("") });
   }
   if (append.length > 0) {
     if (!trailing && mapped.at(-1) !== null)
       edits.push({ start: last.end, end: last.end, text: "," });
     const at = lineStart(text, close);
     const lines = append.map(
-      (t, i) => `${indent}${t}${trailing || i < append.length - 1 ? "," : ""}\n`,
+      (t, i) => `${indent}${t}${trailing || i < append.length - 1 ? "," : ""}${eol}`,
     );
     edits.push({ start: at, end: at, text: lines.join("") });
   }

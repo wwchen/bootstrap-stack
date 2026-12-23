@@ -189,7 +189,7 @@ describe("0.14's step", () => {
     const { code, out } = await upgrade(root);
     expect(code).toBe(0);
     expect(out.split("\n").filter((line) => line.includes(`${AUTH}:`))).toEqual([
-      `stack-upgrade: ${AUTH}:4: createAuth's options are not an object the upgrade can read; pass it \`config: authConfig\`, imported from "../stack/settings.ts", which \`stack sync\` writes from stack.config.ts's settings`,
+      `stack-upgrade: ${AUTH}:4: createAuth's options are not an object the upgrade can read: move an \`assume\` in them to authSettings({ assume }) in stack.config.ts, and pass createAuth \`config: authConfig\`, imported from "../stack/settings.ts"`,
     ]);
     expect(read(root, AUTH)).toBe(auth);
   });

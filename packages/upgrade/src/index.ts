@@ -191,7 +191,7 @@ async function upgrade(argv: string[], deps: UpgradeDeps): Promise<number> {
     dependsOn: lists,
     usesConnections: connections.referencesOldPath || connections.namesKey,
   };
-  const authConfig = authConfigEdit((path) => files.read(path), owned.owned);
+  const authConfig = authConfigEdit(lists, (path) => files.read(path), owned.owned);
   const moved: string[] = [];
   const rewritten: string[] = [];
   for (const path of sources) {
