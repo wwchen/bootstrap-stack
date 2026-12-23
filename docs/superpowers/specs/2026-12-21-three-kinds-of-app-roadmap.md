@@ -12,24 +12,26 @@ The stack is measured by how little it takes to create an app of each kind below
 | A members' site: anyone signs up, signs in and sees their own content | `database`, `sign_in`, `mail` | db, auth, notify |
 | A scheduled app: it calls other services' APIs, some of them on a schedule | `database`, `cron_route`; `sign_in` and `connections` where a person connects their own account | db; auth, notify and connections with those answers |
 
-## Where 0.15.0 stands
+## Where 0.16.0 stands
 
-Each kind, created from the template at v0.15.0 with `copier copy --defaults` and its answers.
+Each kind, created from the template at v0.16.0 with `copier copy --defaults` and its answers, then run locally.
 
 | | Site | Members' site | Scheduled app |
 |---|---|---|---|
 | Typecheck, lint, tests, `stack check` and build pass as created | yes | yes | yes |
-| Runs on a laptop with no account anywhere | yes | yes, on PGlite with a seeded admin and member | yes, on PGlite |
-| What stops it | A page that loads anything from another origin: the Content-Security-Policy is fixed, and no setting reaches it | Sign-up: sign-in never creates a user | A schedule more often than daily: it needs a monitor outside the stack, set up by hand |
+| Runs on a laptop with no account anywhere | yes | yes, on PGlite; a new person signs up through the local mail file | yes, on PGlite; its job route answers with the secret |
+| What stops it | A page that loads anything from another origin: the Content-Security-Policy is fixed, and no setting reaches it | Nothing outright | A schedule more often than daily: it needs a monitor outside the stack, set up by hand |
+| Steps by hand to a live URL | about six | about fifteen | about fifteen |
+| Steps by hand to take a release without `STACK_BOT_TOKEN` | about six | about six | about six |
 
-Two costs fall on every kind. Going live with a database is about fifteen steps by hand across Vercel, Neon, the mail provider and GitHub (runbook §1 to §6). Taking a release needs `STACK_BOT_TOKEN`, a token the app's owner creates and stores in each app; without it the upgrade is the same steps by hand.
+The two counts fall on every kind, and are read from the runbook (§1 to §6), not performed. A site needs GitHub and Vercel; a database adds Neon, and mail its provider. Taking a release by itself needs `STACK_BOT_TOKEN`, a token the app's owner creates and stores in each app.
 
 ## Projects, in order
 
 Each project gets its own design, written when its turn comes.
 
-1. **Sign-up, as an option.** An app says where it configures sign-in, `src/lib/auth.ts`, whether anyone may create an account. The default is invite-only, as it is for every app today. Design: `2026-12-21-sign-up-design.md`.
-2. **Settings that reach the running app.** The origins the Content-Security-Policy allows, the sign-in page's path and the pages anyone may see are settings in `stack.config.ts`, and one mechanism carries a setting to the code that serves requests.
+1. **Sign-up, as an option.** An app says where it configures sign-in, `src/lib/auth.ts`, whether anyone may create an account. The default is invite-only, as it is for every app today. Design: `2026-12-21-sign-up-design.md`. Released in 0.16.0.
+2. **Settings that reach the running app.** The origins the Content-Security-Policy allows, the sign-in page's path and the pages anyone may see are settings in `stack.config.ts`, and one mechanism carries a setting to the code that serves requests. Design: `2026-12-23-running-app-settings-design.md`.
 3. **Going live in one sitting.** The `stack` command walks through the Vercel project, the database, the mail domain, the secrets and the first admin, does each step it can, and names each one it cannot.
 4. **Upgrades with no hand work.** The files a release changes hold none of the app's own code: a page the stack owns has named places the app fills from its own files, the app's routes join the stack's request handling without editing it, and the upgrade pull request opens without a token the owner creates.
 5. **Schedules more often than daily.** A job's schedule is a setting, whatever its interval, with nothing to set up outside the app.
