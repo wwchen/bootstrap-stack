@@ -59,7 +59,7 @@ A new app should never edit a file the stack owns, or wait for a release, to loa
 
 ### The sign-in page's address
 
-1. **The page's file stays, and the request hook serves it at the address** (chosen). The setting is the whole change. Tried on 0.16.0 with a browser, with and without JavaScript, on the dev server and a production build: the address holds through asking for a link and signing out, and `/sign-in` leads to it. On the dev server it also holds through opening a link and reusing one.
+1. **The page's file stays, and the request hook serves it at the address** (chosen). The setting is the whole change to a new app. Tried on 0.16.0 with a browser, with and without JavaScript, on the dev server and a production build: the address holds through asking for a link and signing out, and `/sign-in` leads to it. On the dev server it also holds through opening a link and reusing one.
 2. **The app moves the page's folder to match** (dropped). `copier update` writes the page back at `/sign-in` in every release, because the template names it as a file the app keeps, so each upgrade would need a deletion by hand. The stack would also need a check that a page exists at the address.
 
 ## What an app writes
@@ -167,10 +167,13 @@ The policy is the `Content-Security-Policy` header and that header alone. `Conte
 |---|---|
 | `headers()` in `next.config.app.ts` | `withStack` throws, in development as in a build. |
 | `vercel.json`'s `headers` | `stack check` fails. |
-| A `src/proxy.ts` of the app's own (an app without sign-in) | `stack check` fails when the file names the header. Tried on 0.16.0: a request hook's header replaces the policy. |
-| A route handler's response | Nothing to do. Tried on 0.16.0: the browser gets the stack's policy. |
+| The app's own source under `src/`: a request hook (`src/proxy.ts`, or `src/middleware.ts`, which Next still runs), a route handler | `stack check` fails when a file the stack does not own has the header's name as a string. |
 
-Each message names `coreSettings({ allowedOrigins })`. The check of `src/proxy.ts` reads the file's text, so a header name put together at run time gets past it; it is there to catch a mistake, not to resist someone.
+Each message names the file and `coreSettings({ allowedOrigins })`.
+
+One rule covers all of `src/` because what happens at run time depends on the place and the host. Tried on 0.16.0 with `next start`: a request hook's header replaces the policy, and a route handler's is dropped in silence. On Vercel, which applies `headers()` itself, a route handler's has not been tried, and with the rule it does not matter which wins. A handler that wants a stricter policy for its own response (one that serves uploaded files, say) is asking for a policy that differs by page, and that is added upstream.
+
+The rule reads text, so a header name put together at run time gets past it. It is there to catch a mistake, not to resist someone.
 
 ## The sign-in page's address
 
@@ -183,9 +186,9 @@ So a bookmark, a link mailed before the change and a `/sign-in` written in the a
 
 `/sign-in` leaves the hook's matcher, and with it the matcher holds nothing an app can set: Next reads it as a literal, so it could not follow a setting. The hook itself lets the sign-in page through.
 
-Everything the stack sends to the sign-in page uses the address directly, so the browser never shows `/sign-in` on the way: `requireSession`, the owned sign-in actions, a refused sign-in without mail, and the page a refused link or Google sign-in lands on. The provider has no address of its own: `createAuth` tells it where a refusal lands.
+Everything the stack itself sends to the sign-in page uses the address directly, so the browser does not show `/sign-in` on the way: `requireSession`, the owned sign-in actions, a refused sign-in without mail, and the page a refused link or Google sign-in lands on. The provider has no address of its own: `createAuth` tells it where a refusal lands.
 
-`auth.signInPath` is the address, for the app's own code. The template's connect route uses it.
+`auth.signInPath` is the address, for the app's own code. The template's connect route uses it, and so do the template's tests that expect a redirect to sign-in, so a new app that sets the address changes nothing else.
 
 ## The template
 
@@ -203,15 +206,18 @@ The release is 0.17.0. The upgrade:
 
 It brings an app from any release it already supports to the same result. `stack sync` then writes `src/stack/settings.ts`, `next.config.ts` and `src/proxy.ts`, and deletes `src/lib/assume.ts`, which it has recorded as the stack's.
 
-`docs/upgrading.md` says what an app that sets the policy itself has to do: move its origins into `allowedOrigins` and delete the header. That is the one case with work by hand, and the build says so.
+`docs/upgrading.md` says where there is work by hand:
+
+- **To upgrade:** only in an app that sets the policy itself. It moves its origins into `allowedOrigins` and deletes the header, and the build or `stack check` says so.
+- **To set `signInPath` in an app made before 0.17:** its tests and its connect route are its own, so the upgrade leaves them. Tests that expect `/sign-in` take `auth.signInPath` instead. A link or redirect that spells out `/sign-in` keeps arriving, through one more redirect, until the app changes it.
 
 ## What proves it
 
 - A production build of a new site, in a browser: an image, a script and a frame from listed origins load, and the same from unlisted ones are refused.
 - With nothing set, the policy equals 0.16.0's, byte for byte.
-- Each way of replacing the policy in the table above that is refused, is refused, and `Content-Security-Policy-Report-Only` is not.
+- Every way of replacing the policy in the table above is refused, and `Content-Security-Policy-Report-Only` is not.
 - Every kind of entry the setting refuses, `;` among them.
-- With another address: an anonymous visit, asking for a link, opening it, reusing it, signing out and `/sign-in` itself all end where they should, with and without JavaScript.
+- With another address: an anonymous visit, asking for a link, opening it, reusing it, signing out and `/sign-in` itself all end where they should, with and without JavaScript, and a new app's own tests pass with the address set.
 - An app on 0.16 with `publicPaths` and `assume` set goes through the upgrade and `stack sync` with nothing left to do by hand, and passes its gate.
 - The owned files are the same text in the example with sign-in settings and in one without.
 - The roadmap's three apps, created again, with its table filled in.
