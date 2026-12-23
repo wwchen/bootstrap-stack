@@ -4,8 +4,9 @@ import type { EnvSource } from "@wwchen/stack/env";
 import { clientIp, safeNext } from "@wwchen/stack/http";
 import { waitForLink } from "@wwchen/stack-notify";
 import { headers as requestHeaders } from "next/headers.js";
-import { type AssumeConfig, environmentOf, type ImpersonateMode } from "./assume/config.ts";
+import { environmentOf, type ImpersonateMode } from "./assume/config.ts";
 import { type WithoutMail, withoutMailFor } from "./assume/without-mail.ts";
+import type { AuthConfig } from "./config.ts";
 import { sessionGate } from "./gate.ts";
 import { PASSWORD_ROUTES } from "./password-routes.ts";
 import { processEnv } from "./process-env.ts";
@@ -20,15 +21,15 @@ import type {
 } from "./types.ts";
 
 /**
- * The app's one auth object: `export const auth = createAuth({ provider, assume })` in `src/lib/auth.ts`, and every session read, sign-in and sign-out goes through it. Which provider runs sign-in is invisible past this point.
+ * The app's one auth object: `export const auth = createAuth({ provider, config: authConfig })` in `src/lib/auth.ts`, and every session read, sign-in and sign-out goes through it. Which provider runs sign-in is invisible past this point.
  *
  * The sign-in functions are plain async functions that read the request through `next/headers`; the app's thin `actions.ts` marks them `"use server"` (the package ships no server-action module). They must run as server actions: that is where Next lets a cookie be set, and the provider sets its cookies there — Better Auth's `nextCookies()` writes each `Set-Cookie` of an in-process call (Google's signed state cookie, sign-out's cleared session) into `cookies()`.
  */
 
 export type CreateAuthOptions = {
   provider: AuthProvider;
-  /** The resolved `assume` settings: who may view as a user, impersonate, and sign in without mail, per environment. Required, so an app whose auth object does not pass the settings `stack.config.ts` holds fails typecheck instead of running the defaults. */
-  assume: AssumeConfig;
+  /** Sign-in's settings, resolved: `authConfig`, which `stack sync` writes to `src/stack/settings.ts`. They say where the sign-in page is, and who may view as a user, impersonate, and sign in without mail, per environment. Required, so an app whose auth object does not pass the settings `stack.config.ts` holds fails typecheck instead of running the defaults. */
+  config: AuthConfig;
   /** Where the environment, the database and `PREVIEW_SIGN_IN_SECRET` are read from (default `process.env`), at each call. */
   env?: EnvSource;
   /** How long after a sign-in, by any method, `password.set` needs no current password (default 900). */
@@ -51,12 +52,14 @@ export class ReadOnlySessionError extends Error {
 }
 
 export type StackAuth = {
+  /** The sign-in page's address, `signInPath` in `stack.config.ts`'s `authSettings`, for a link or a redirect of the app's own. */
+  signInPath: string;
   /**
    * The effective session, or null: while acting, `user` is the impersonated user, or the admin with role `user`, and `acting` says who is behind it. Reads the `Request` or the headers when given (route handlers: pass the `Request`), else the request's. Throws `ReadOnlySessionError` while impersonating in `see` in a server action, a request with a body, or a given `Request` whose method is not GET or HEAD.
    */
   getSession(from?: Request | Headers): Promise<Session | null>;
   /**
-   * The session, or a redirect to `/sign-in?next=<nextPath>`. A server layout cannot see the request path in Next 16, so the caller supplies it; the proxy redirects with the real one. Throws `ReadOnlySessionError` as `getSession` does.
+   * The session, or a redirect to the sign-in page's address with `?next=<nextPath>`. A server layout cannot see the request path in Next 16, so the caller supplies it; the proxy redirects with the real one. Throws `ReadOnlySessionError` as `getSession` does.
    */
   requireSession(nextPath?: string): Promise<Session>;
   /**
@@ -129,8 +132,6 @@ export type StackAuth = {
   users: AuthProvider["users"];
 };
 
-const SIGN_IN_PATH = "/sign-in";
-
 /**
  * `redirect` and `notFound`, imported on call by their bare name. Next's bundler gives server code its own versions only for the bare `next/navigation`; `next/navigation.js` is the client module, which cannot load in a route handler. Plain Node (the `stack` CLI importing the app's auth) cannot resolve the bare name, and never calls this.
  */
@@ -179,9 +180,19 @@ function mayWrite(headers: Headers): boolean {
 }
 
 export function createAuth(opts: CreateAuthOptions): StackAuth {
-  const { provider, assume } = opts;
+  const { provider, config } = opts;
+  // Typecheck refuses a call without it, and the `stack` CLI loads the app's auth object without a typecheck.
+  if (!config) {
+    throw new Error(
+      "createAuth needs its config: pass `config: authConfig`, imported from src/stack/settings.ts, which `stack sync` writes",
+    );
+  }
+  const { assume } = config;
   const env = opts.env ?? processEnv();
   const resetWindowMs = (opts.passwordResetWindowSeconds ?? 15 * 60) * 1000;
+
+  /** The sign-in page's address for someone going to `next`, a safe path: where a request with no session is sent, and where a refused link or sign-in lands. */
+  const signInFor = (next: string) => `${config.signInPath}?next=${encodeURIComponent(next)}`;
 
   /**
    * The session the provider stored, made effective. Acting counts only while the real user is still an admin, this environment's settings still allow the stored mode, and an impersonated user still exists; otherwise the session is the real user's own, and the stored state is left as it is.
@@ -253,12 +264,13 @@ export function createAuth(opts: CreateAuthOptions): StackAuth {
     const current = await getSession();
     if (!current) {
       const { redirect } = await navigation();
-      return redirect(`${SIGN_IN_PATH}?next=${encodeURIComponent(safeNext(nextPath))}`);
+      return redirect(signInFor(safeNext(nextPath)));
     }
     return current;
   }
 
   return {
+    signInPath: config.signInPath,
     getSession,
     requireSession,
 
@@ -340,7 +352,8 @@ export function createAuth(opts: CreateAuthOptions): StackAuth {
       const target = await provider.assume.userByEmail(input.email);
       if (!target) return { ok: false, code: "refused" };
       // Reached only here, after the checks above: the provider hands the link out unguarded.
-      const link = await provider.signIn.linkWithoutMail(input.email, safeNext(input.next));
+      const next = safeNext(input.next);
+      const link = await provider.signIn.linkWithoutMail(input.email, next, signInFor(next));
       if (!link) return { ok: false, code: "refused" };
       await provider.assume.record({
         sessionId: null,
@@ -356,11 +369,13 @@ export function createAuth(opts: CreateAuthOptions): StackAuth {
 
     // The provider passes `next` through as given, so it is made safe here, before any provider sees it.
     async requestMagicLink(input) {
-      return provider.signIn.magicLink(input.email, safeNext(input.next));
+      const next = safeNext(input.next);
+      return provider.signIn.magicLink(input.email, next, signInFor(next));
     },
 
-    async startGoogleSignIn(next) {
-      return provider.signIn.oauth("google", safeNext(next));
+    async startGoogleSignIn(nextPath) {
+      const next = safeNext(nextPath);
+      return provider.signIn.oauth("google", next, signInFor(next));
     },
 
     async signInWithPassword({ email, password }) {
@@ -544,4 +559,5 @@ export {
   resolveAssume,
 } from "./assume/config.ts";
 export { type WithoutMail, withoutMailFor } from "./assume/without-mail.ts";
+export type { AuthConfig } from "./config.ts";
 export { PASSWORD_ROUTES } from "./password-routes.ts";

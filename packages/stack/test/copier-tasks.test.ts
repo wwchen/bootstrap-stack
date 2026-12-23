@@ -214,7 +214,7 @@ describe("copier update and the app's own drizzle/ and stack.config.ts", () => {
     writeFileSync(join(next, "drizzle/meta/9999_snapshot.json"), "{}\n");
     writeFileSync(join(next, "drizzle/meta/_journal.json"), "{}\n");
     writeFileSync(join(next, "src/added.ts"), "export {};\n");
-    writeFileSync(join(next, "stack.config.ts"), "// the template's next composition\n");
+    writeFileSync(join(next, "stack.config.ts.jinja"), "// the template's next composition\n");
     commit(template, "v0.0.2");
 
     runCopier(app, ["update", "--vcs-ref", "v0.0.2"]);
@@ -349,7 +349,6 @@ describe.skipIf(!copier)("the template's answers", () => {
   const SIGN_IN_FILES = [
     "src/lib/auth.ts",
     "src/app/(auth)/sign-in/page.tsx",
-    "stack.config.ts",
     "tests/unit/proxy.test.ts",
     "tests/integration/user-create.test.ts",
   ];
@@ -366,6 +365,11 @@ describe.skipIf(!copier)("the template's answers", () => {
     for (const path of DATABASE_FILES) expect(has(path), path).toBe(packages.database);
     for (const path of SIGN_IN_FILES) expect(has(path), path).toBe(packages.sign_in);
     expect(has("src/lib/mail.ts"), "src/lib/mail.ts").toBe(packages.mail);
+    // Every app has settings, the core's at least, and sign-in's only with sign-in.
+    expect(has("stack.config.ts"), "stack.config.ts").toBe(true);
+    const config = text("stack.config.ts");
+    expect(config).toContain("coreSettings({ allowedOrigins: {} })");
+    expect(config.includes("authSettings(")).toBe(packages.sign_in);
     for (const path of CONNECTIONS_FILES) expect(has(path), path).toBe(packages.connections);
 
     expect(dependencies["@wwchen/stack"]).toBeDefined();

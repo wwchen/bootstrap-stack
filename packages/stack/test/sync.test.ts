@@ -479,7 +479,7 @@ describe("stack sync", () => {
 
 describe("stack sync owned files", () => {
   /** The built-in package without its owned files and runtime pieces, so the records here hold only these tests' packages and the generated modules. */
-  const BARE = [{ ...builtinPackage(), files: undefined, runtime: undefined }];
+  const BARE: StackPackage[] = [{ ...builtinPackage(), files: undefined, runtime: undefined }];
   let sources: string;
   beforeEach(() => {
     sources = mkdtempSync(join(tmpdir(), "sync-sources-"));
@@ -517,7 +517,7 @@ describe("stack sync owned files", () => {
     const sorted = Object.fromEntries(Object.entries(all).sort(([a], [b]) => (a < b ? -1 : 1)));
     return `${JSON.stringify({ files: sorted }, null, 2)}\n`;
   };
-  const run = async (packages: StackPackage[], args: string[] = []) => {
+  const run = async (packages: StackPackage[], args: string[] = [], core = BARE) => {
     const out: string[] = [];
     const err: string[] = [];
     const ctx: CommandContext = {
@@ -527,7 +527,7 @@ describe("stack sync owned files", () => {
       log: (m) => out.push(m),
       error: (m) => err.push(m),
       importApp: async () => ({}),
-      packages: [...BARE, ...packages],
+      packages: [...core, ...packages],
     };
     const code = await syncCommand(ctx, args);
     return { code, out, err };
@@ -558,34 +558,6 @@ describe("stack sync owned files", () => {
     ]);
   });
 
-  test("ownedOutputs writes a file with a render as its render makes the source's text", () => {
-    const pkg = owning("@test/a", { "a.ts": "const a = 1;\n" });
-    const [file] = pkg.files ?? [];
-    const rendered = { ...pkg, files: [{ ...file, render: (text: string) => `// set\n${text}` }] };
-    expect(ownedOutputs([rendered as StackPackage])).toEqual([
-      { path: "a.ts", owner: "@test/a", text: "// set\nconst a = 1;\n" },
-    ]);
-  });
-
-  test("refuses a render that throws, naming the package, the file and its message", () => {
-    const pkg = owning("@test/a", { "a.ts": "a\n" });
-    const [file] = pkg.files ?? [];
-    const broken = {
-      ...pkg,
-      files: [
-        {
-          ...file,
-          render: () => {
-            throw new Error("no line to replace");
-          },
-        },
-      ],
-    };
-    expect(() => ownedOutputs([broken as StackPackage])).toThrow(
-      "@test/a: its file a.ts cannot be written from its source (no line to replace). Reinstall the package; nothing was changed.",
-    );
-  });
-
   test("writes each package's owned files and records them in stack.files.json", async () => {
     const a = owning("@test/a", { "src/x.ts": "x\n", "deep/er/y.txt": "y\n" });
     const r = await run([a]);
@@ -601,6 +573,18 @@ describe("stack sync owned files", () => {
     expect(again.code).toBe(0);
     expect(again.out.filter((line) => line.startsWith("wrote"))).toEqual([]);
     expect((await run([a], ["--check"])).code).toBe(0);
+  });
+
+  test("is stale once stack.config.ts changes", async () => {
+    await run([], [], [builtinPackage()]);
+    const before = read(GENERATED.settings);
+    const changed = [builtinPackage({ allowedOrigins: { images: ["https://a.example"] } })];
+    expect(await run([], ["--check"], changed)).toEqual({
+      code: 1,
+      out: [],
+      err: ["stale stack files: src/stack/settings.ts. Run `stack sync`."],
+    });
+    expect(read(GENERATED.settings)).toBe(before);
   });
 
   test("records only the core's generated modules when no other package owns a file", async () => {

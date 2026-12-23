@@ -5,6 +5,6 @@ import type { AssumeConfig } from "@wwchen/stack-auth";
 
 export const assume: AssumeConfig = {
   viewAsUser: { production: true, preview: true, development: true },
-  impersonate: { production: "see", preview: "act", development: "act" },
+  impersonate: { production: false, preview: "act", development: "act" },
   signInWithoutMail: { preview: "secret", development: true },
 };

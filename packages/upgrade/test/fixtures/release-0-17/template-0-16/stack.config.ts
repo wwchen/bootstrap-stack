@@ -3,5 +3,11 @@ import { defineStack } from "@wwchen/stack";
 import { authSettings } from "@wwchen/stack-auth/stack";
 
 export default defineStack({
-  settings: [authSettings({ auth: () => import("./src/lib/auth.ts").then((m) => m.auth) })],
+  settings: [
+    authSettings({
+      auth: () => import("./src/lib/auth.ts").then((m) => m.auth),
+      publicPaths: ["/", "/about"],
+      assume: { impersonate: { production: false } },
+    }),
+  ],
 });

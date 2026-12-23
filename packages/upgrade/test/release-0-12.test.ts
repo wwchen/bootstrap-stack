@@ -14,6 +14,7 @@ import {
   stackSync,
   stackVersion,
   tempDir,
+  templateConfig,
   upgrade,
 } from "./helpers/app.ts";
 
@@ -21,9 +22,12 @@ const fixtures = fileURLToPath(new URL("./fixtures/release-0-12/", import.meta.u
 /** A fixture app. Each carries its own biome.json, which this release's step reads. */
 const app = (fixture: string) => appFrom(join(fixtures, fixture));
 
-/** An app of only `files`, on 0.11 unless its package.json says otherwise. */
+/** An app of only `files`, on 0.11 unless its package.json says otherwise, with the template's stack.config.ts. */
 const bare = (files: Record<string, string>, opts: Parameters<typeof appFrom>[1] = {}) =>
-  appFrom(tempDir(), { ...opts, extra: files });
+  appFrom(tempDir(), {
+    ...opts,
+    extra: { "stack.config.ts": templateConfig("minimal"), ...files },
+  });
 const pkg = (...names: string[]) =>
   `${JSON.stringify(
     {

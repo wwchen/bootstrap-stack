@@ -10,6 +10,7 @@ import {
 import type { AuthProvider } from "../src/types.ts";
 import {
   type AuthHarness,
+  authConfig,
   BASE_URL,
   fixtureTables,
   headersWith,
@@ -48,7 +49,7 @@ const impersonating = (mode: false | "see" | "act"): AssumeConfig => ({
 });
 
 const authOf = (opts: Partial<CreateAuthOptions> = {}) =>
-  createAuth({ provider: h.provider, assume: DEFAULT_ASSUME, env: {}, ...opts });
+  createAuth({ provider: h.provider, config: authConfig(), env: {}, ...opts });
 
 const asAction = <T>(fn: () => Promise<T>, headers: HeadersInit = {}) =>
   inServerAction(headers, fn).then(({ result }) => result);
@@ -256,10 +257,12 @@ describe("starting and stopping", () => {
 
   it("refuses what the configuration turns off", async () => {
     const auth = authOf({
-      assume: {
-        ...impersonating(false),
-        viewAsUser: { production: false, preview: false, development: false },
-      },
+      config: authConfig({
+        assume: {
+          ...impersonating(false),
+          viewAsUser: { production: false, preview: false, development: false },
+        },
+      }),
     });
     const { target, cookie } = await adminAndTarget();
 
@@ -331,7 +334,12 @@ describe("the real user decides", () => {
 
     const changed = authOf({
       env,
-      assume: { ...DEFAULT_ASSUME, impersonate: { ...DEFAULT_ASSUME.impersonate, preview: false } },
+      config: authConfig({
+        assume: {
+          ...DEFAULT_ASSUME,
+          impersonate: { ...DEFAULT_ASSUME.impersonate, preview: false },
+        },
+      }),
     });
 
     const session = await changed.getSession(headersWith(cookie));
@@ -342,7 +350,7 @@ describe("the real user decides", () => {
 });
 
 describe("seeing only", () => {
-  const seeing = () => authOf({ assume: impersonating("see") });
+  const seeing = () => authOf({ config: authConfig({ assume: impersonating("see") }) });
 
   // `apiHandler` tells it by its name, since the core does not import this package.
   it("names ReadOnlySessionError for apiHandler", () => {
@@ -546,7 +554,7 @@ describe("while acting", () => {
     const provider = h.build({
       emailAndPassword: { minPasswordLength: 12, maxPasswordLength: 64 },
     });
-    const auth = createAuth({ provider, assume: DEFAULT_ASSUME, env: {} });
+    const auth = createAuth({ provider, config: authConfig(), env: {} });
     const { target, cookie } = await adminAndTarget(provider);
     expect(
       await asAction(() => auth.password.set({ newPassword: "correct horse battery staple" }), {

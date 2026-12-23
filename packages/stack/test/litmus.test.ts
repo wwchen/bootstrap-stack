@@ -233,6 +233,49 @@ describe.each([
   });
 });
 
+// What the running app reads of these settings is in the generated module, so a change to them reaches the app by `stack sync` alone, and `stack check` fails until it has run.
+describe.each([
+  [
+    "examples/basic",
+    basic,
+    "authSettings({",
+    'authSettings({ signInPath: "/login", publicPaths: ["/about"],',
+    ['"/login"', '"/about"'],
+  ],
+  [
+    "examples/minimal",
+    minimal,
+    "allowedOrigins: {}",
+    'allowedOrigins: { images: ["https://images.example.com"] }',
+    ['"https://images.example.com"'],
+  ],
+])("a changed setting in %s", (_, example, was, now, values) => {
+  it("fails stack check until stack sync has written src/stack/settings.ts, and changes nothing else", async () => {
+    const dir = copyOf(example);
+    const config = readFileSync(`${dir}/stack.config.ts`, "utf8");
+    expect(config).toContain(was);
+    writeFileSync(`${dir}/stack.config.ts`, config.replace(was, now));
+    const before = snapshot(dir);
+
+    const stale = await stack(dir, ["check"]);
+    expect(stale.code).toBe(1);
+    expect(stale.err.join("\n")).toContain("src/stack/settings.ts");
+
+    const synced = await stack(dir, ["sync"]);
+    expect(synced.err).toEqual([]);
+    expect(synced.code).toBe(0);
+    const after = snapshot(dir);
+    expect([...after.keys()].sort()).toEqual([...before.keys()].sort());
+    const changed = [...after].filter(([path, text]) => before.get(path) !== text);
+    expect(changed.map(([path]) => path)).toEqual(["src/stack/settings.ts"]);
+    for (const value of values) expect(after.get("src/stack/settings.ts")).toContain(value);
+
+    const current = await stack(dir, ["check"]);
+    expect(current.err).toEqual([]);
+    expect(current.code).toBe(0);
+  });
+});
+
 describe("an app with a database", () => {
   it("stack check passes in examples/basic", async () => {
     rendered(basic);

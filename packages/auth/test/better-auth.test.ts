@@ -21,7 +21,14 @@ import {
   startAuth,
 } from "./helpers/auth.ts";
 import { startTestDatabase, type TestDatabase } from "./helpers/database.ts";
-import { freshGoogle, GOOGLE, idTokenSignIn, redirectSignIn } from "./helpers/google.ts";
+import {
+  freshGoogle,
+  GOOGLE,
+  idTokenSignIn,
+  redirectSignIn,
+  returnFromGoogle,
+} from "./helpers/google.ts";
+import { inServerAction } from "./helpers/server-action.ts";
 
 /**
  * The self-hosted Better Auth provider against a throwaway database: invite-only magic links and Google, and the endpoints it must not serve. The sink file is the inbox.
@@ -44,7 +51,9 @@ const userCount = async () => {
 
 async function requestLink(email: string, next = "/"): Promise<string> {
   const before = countSinkLines(h.sink);
-  expect(await h.provider.signIn.magicLink(email, next)).toEqual({ ok: true });
+  expect(
+    await h.provider.signIn.magicLink(email, next, `/sign-in?next=${encodeURIComponent(next)}`),
+  ).toEqual({ ok: true });
   return waitForLink(h.sink, before, 2_000);
 }
 
@@ -88,13 +97,32 @@ describe("magic link", () => {
     expect(sessionCookie(second)).toBeUndefined();
   });
 
+  it("a link opened twice lands where its request said a refused one does", async () => {
+    await h.provider.users.add("refused-at@example.com");
+    const before = countSinkLines(h.sink);
+    await h.provider.signIn.magicLink("refused-at@example.com", "/things", "/login?next=%2Fthings");
+    const link = await waitForLink(h.sink, before, 2_000);
+    await h.provider.handler(new Request(link));
+
+    const second = await h.provider.handler(new Request(link));
+
+    const refused = new URL(second.headers.get("location") ?? "", link);
+    expect(refused.pathname).toBe("/login");
+    expect(refused.searchParams.get("next")).toBe("/things");
+    expect(refused.searchParams.get("error")).not.toBeNull();
+  });
+
   it("magic link for an unknown address sends nothing and returns ok", async () => {
     await h.provider.users.add("known@example.com");
-    const known = await h.provider.signIn.magicLink("known@example.com", "/");
+    const known = await h.provider.signIn.magicLink("known@example.com", "/", "/sign-in?next=%2F");
     const before = countSinkLines(h.sink);
     const users = await userCount();
 
-    const unknown = await h.provider.signIn.magicLink("nobody@example.com", "/");
+    const unknown = await h.provider.signIn.magicLink(
+      "nobody@example.com",
+      "/",
+      "/sign-in?next=%2F",
+    );
 
     expect(unknown).toEqual(known);
     expect(countSinkLines(h.sink)).toBe(before);
@@ -118,7 +146,7 @@ describe("magic link", () => {
   });
 
   it("refuses an address that is not an email with invalid_email", async () => {
-    expect(await h.provider.signIn.magicLink("not an email", "/")).toEqual({
+    expect(await h.provider.signIn.magicLink("not an email", "/", "/sign-in?next=%2F")).toEqual({
       ok: false,
       code: "invalid_email",
     });
@@ -146,7 +174,9 @@ describe("magic link", () => {
     const short = h.build({ magicLinkTtlSeconds: 1 });
     await short.users.add("ttl@example.com");
     const before = countSinkLines(h.sink);
-    expect(await short.signIn.magicLink("ttl@example.com", "/")).toEqual({ ok: true });
+    expect(await short.signIn.magicLink("ttl@example.com", "/", "/sign-in?next=%2F")).toEqual({
+      ok: true,
+    });
     const link = await waitForLink(h.sink, before, 2_000);
 
     await new Promise((resolve) => setTimeout(resolve, 1_500));
@@ -179,7 +209,9 @@ describe("magic link", () => {
     await h.provider.users.add("closed-member@example.com");
 
     await requestLink("closed-member@example.com");
-    expect(await h.provider.signIn.magicLink("closed-stranger@example.com", "/")).toEqual({
+    expect(
+      await h.provider.signIn.magicLink("closed-stranger@example.com", "/", "/sign-in?next=%2F"),
+    ).toEqual({
       ok: true,
     });
 
@@ -262,7 +294,7 @@ describe("sessions", () => {
     const secure = h.build({ baseURL: https });
     await secure.users.add("secure@example.com");
     const before = countSinkLines(h.sink);
-    await secure.signIn.magicLink("secure@example.com", "/");
+    await secure.signIn.magicLink("secure@example.com", "/", "/sign-in?next=%2F");
     const link = await waitForLink(h.sink, before, 2_000);
     expect(link.startsWith(`${https}/`)).toBe(true);
 
@@ -403,7 +435,7 @@ describe("Google", () => {
   });
 
   it("starts the redirect flow for signIn.oauth", async () => {
-    const result = await google.signIn.oauth("google", "/things");
+    const result = await google.signIn.oauth("google", "/things", "/sign-in?next=%2Fthings");
 
     if (!result.ok || !result.redirect) throw new Error("no redirect");
     const url = new URL(result.redirect);
@@ -412,9 +444,26 @@ describe("Google", () => {
     expect(url.searchParams.get("state")).toBeTruthy();
   });
 
+  it("signIn.oauth for an unknown email lands where it said a refused sign-in does", async () => {
+    // A server action's scope, where `nextCookies()` writes the flow's state cookie.
+    const { result, setCookies } = await inServerAction({}, () =>
+      google.signIn.oauth("google", "/things", "/login?next=%2Fthings"),
+    );
+    if (!result.ok || !result.redirect) throw new Error("no redirect");
+
+    const location = await returnFromGoogle(google, freshGoogle(), result.redirect, setCookies);
+
+    expect(location.pathname).toBe("/login");
+    expect(location.searchParams.get("next")).toBe("/things");
+    expect(location.searchParams.get("error")).toBe("signup_disabled");
+  });
+
   it("answers unavailable for a provider that is not configured", async () => {
-    expect(await google.signIn.oauth("github", "/")).toEqual({ ok: false, code: "unavailable" });
-    expect(await h.provider.signIn.oauth("google", "/")).toEqual({
+    expect(await google.signIn.oauth("github", "/", "/sign-in?next=%2F")).toEqual({
+      ok: false,
+      code: "unavailable",
+    });
+    expect(await h.provider.signIn.oauth("google", "/", "/sign-in?next=%2F")).toEqual({
       ok: false,
       code: "unavailable",
     });

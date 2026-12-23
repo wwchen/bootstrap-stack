@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 /** `inherit`: the child shares this process's terminal. `input`: written to the child's stdin, its stderr kept in the result. */
@@ -29,12 +29,12 @@ export const OWN_VERSION = (
 export class UpgradeError extends Error {}
 
 /**
- * The app's files as the upgrade leaves them. A read sees every write and deletion made so far; nothing reaches the disk until `commit`, so every edit is worked out before any file is written.
+ * The app's files as the upgrade leaves them. A read sees every write made so far; nothing reaches the disk until `commit`, so every edit is worked out before any file is written.
  */
 export class AppFiles {
   readonly #root: string;
-  /** Each path's text as the upgrade leaves it; null for a file it deletes. */
-  readonly #written = new Map<string, string | null>();
+  /** Each path's text as the upgrade leaves it. */
+  readonly #written = new Map<string, string>();
 
   constructor(root: string) {
     this.#root = root;
@@ -46,8 +46,7 @@ export class AppFiles {
   }
 
   read(path: string): string | undefined {
-    const written = this.#written.get(path);
-    return written === null ? undefined : (written ?? this.#onDisk(path));
+    return this.#written.get(path) ?? this.#onDisk(path);
   }
 
   write(path: string, text: string): void {
@@ -55,17 +54,12 @@ export class AppFiles {
     else this.#written.set(path, text);
   }
 
-  delete(path: string): void {
-    if (this.#onDisk(path) === undefined) this.#written.delete(path);
-    else this.#written.set(path, null);
-  }
-
   /** Whether `path` reads differently from the disk. */
   changed(path: string): boolean {
     return this.#written.has(path);
   }
 
-  /** Every path written or deleted, sorted. */
+  /** Every path written, sorted. */
   paths(): string[] {
     return [...this.#written.keys()].sort();
   }
@@ -73,11 +67,8 @@ export class AppFiles {
   commit(): void {
     for (const [path, text] of this.#written) {
       const full = join(this.#root, path);
-      if (text === null) rmSync(full);
-      else {
-        mkdirSync(dirname(full), { recursive: true });
-        writeFileSync(full, text);
-      }
+      mkdirSync(dirname(full), { recursive: true });
+      writeFileSync(full, text);
     }
   }
 }

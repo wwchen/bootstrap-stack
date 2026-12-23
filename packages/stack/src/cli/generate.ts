@@ -1,8 +1,12 @@
+import { isDeepStrictEqual } from "node:util";
 import { CORE_PACKAGE, GENERATED, type StackPackage } from "../stack/contracts.ts";
-import type { Output } from "./owned.ts";
+import { CliError } from "./context.ts";
+import { type Output, ownerOf } from "./owned.ts";
 
 const HEADER =
   "// Owned by @wwchen/stack: `stack sync` writes this file from the packages in package.json.\n";
+const SETTINGS_HEADER =
+  "// Owned by @wwchen/stack: `stack sync` writes this file from `stack.config.ts`.\n";
 /** Biome's line width, which the modules are formatted to. */
 const WIDTH = 100;
 
@@ -110,13 +114,87 @@ function nextModule(packages: readonly StackPackage[]): string {
   return `${head} {\n${entries.join("\n")}\n};\n`;
 }
 
+/** Whether `value` is the same after a trip through JSON, which drops a function and an undefined property, turns `NaN` into null and a class's instance into something else, and throws on a cycle or a bigint. */
+function isPlainData(value: object): boolean {
+  try {
+    return isDeepStrictEqual(JSON.parse(JSON.stringify(value)), value);
+  } catch {
+    return false;
+  }
+}
+
+const isObject = (value: unknown): value is object => typeof value === "object" && value !== null;
+
+/** A key as a literal writes it: quoted unless it is an identifier. */
+const literalKey = (key: string) => (/^[A-Za-z_$][\w$]*$/.test(key) ? key : JSON.stringify(key));
+
+/** Plain data as a literal on one line. Undefined for an object that holds an object or a list, and for a list that holds such an object: those take one key or item a line. */
+function inlineLiteral(value: unknown): string | undefined {
+  if (!isObject(value)) return JSON.stringify(value);
+  if (Array.isArray(value)) {
+    const items = value.map(inlineLiteral);
+    return items.includes(undefined) ? undefined : `[${items.join(", ")}]`;
+  }
+  const entries = Object.entries(value);
+  if (entries.some(([, item]) => isObject(item))) return undefined;
+  if (entries.length === 0) return "{}";
+  return `{ ${entries.map(([key, item]) => `${literalKey(key)}: ${JSON.stringify(item)}`).join(", ")} }`;
+}
+
+/** `prefix`, plain data as a literal and `suffix`, as Biome lays them out: on one line where `inlineLiteral` gives one and it fits, and otherwise one key or item a line. */
+function literal(prefix: string, value: unknown, suffix: string, indent = ""): string {
+  const inline = inlineLiteral(value);
+  const oneLine = `${indent}${prefix}${inline}${suffix}`;
+  if (inline !== undefined && oneLine.length <= WIDTH) return oneLine;
+  // A string too long for its key's line goes on the next, which gains nothing under a key of four characters or fewer, or in a list.
+  if (!isObject(value)) {
+    return prefix.length <= "four: ".length
+      ? oneLine
+      : `${indent}${prefix.trimEnd()}\n${indent}  ${inline}${suffix}`;
+  }
+  const [open, close] = Array.isArray(value) ? "[]" : "{}";
+  const items = Array.isArray(value)
+    ? value.map((item) => ["", item] as const)
+    : Object.entries(value).map(([key, item]) => [`${literalKey(key)}: `, item] as const);
+  return [
+    `${indent}${prefix}${open}`,
+    ...items.map(([key, item]) => literal(key, item, ",", `${indent}  `)),
+    `${indent}${close}${suffix}`,
+  ].join("\n");
+}
+
+function settingsModule(packages: readonly StackPackage[]): string {
+  const given = packages.flatMap((pkg) => {
+    const settings = pkg.runtime?.settings;
+    if (settings === undefined) return [];
+    if (!isPlainData(settings.value)) {
+      throw new CliError(
+        `${ownerOf(pkg)}: its settings, ${settings.name}, are not plain data, so \`stack sync\` cannot write them to ${GENERATED.settings}. Nothing was changed.`,
+      );
+    }
+    return [settings];
+  });
+  const types = given.map(({ type }) => type);
+  const lines = [
+    SETTINGS_HEADER.trimEnd(),
+    "",
+    ...importLines([], types),
+    ...given.map(
+      ({ name, type, value }) =>
+        `\n${literal(`export const ${name}: ${type.name} = `, value, ";")}`,
+    ),
+  ];
+  return `${lines.join("\n")}\n`;
+}
+
 /**
- * The modules `stack sync` generates from the packages' `runtime` pieces, owned by the core and written in Biome's format: the env fragments, the health checks and the tracing, each in package order.
+ * The modules `stack sync` generates from the packages' `runtime` pieces, owned by the core and written in Biome's format: the env fragments, the health checks, the tracing and the resolved settings, each in package order. Throws when a package's settings are not plain data.
  */
 export function generatedModules(packages: readonly StackPackage[]): Output[] {
   return [
     { path: GENERATED.env, text: envModule(packages) },
     { path: GENERATED.health, text: healthModule(packages) },
     { path: GENERATED.next, text: nextModule(packages) },
+    { path: GENERATED.settings, text: settingsModule(packages) },
   ].map((module) => ({ ...module, owner: CORE_PACKAGE }));
 }

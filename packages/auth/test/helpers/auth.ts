@@ -9,6 +9,7 @@ import {
   betterAuthProvider,
   type SignUp,
 } from "../../src/better-auth/index.ts";
+import { type AuthConfig, resolveAuth } from "../../src/config.ts";
 import type { AuthProvider } from "../../src/types.ts";
 import * as fixture from "../fixtures/schema.ts";
 import { startTestDatabase, type TestDatabase } from "./database.ts";
@@ -33,6 +34,12 @@ export const fixtureTables: Tables = {
 };
 
 export const fixtureSignUpLimit = fixture.signUpLimit;
+
+/** The config an app with no settings of its own has, with `over` laid over it. */
+export const authConfig = (over: Partial<AuthConfig> = {}): AuthConfig => ({
+  ...resolveAuth({}),
+  ...over,
+});
 
 /** The options a harness provider takes beyond its database, tables, URL, secret and mailer. */
 type Extra = Partial<
@@ -106,7 +113,7 @@ export async function signInByMagicLink(
   email: string,
 ): Promise<string> {
   const before = countSinkLines(sink);
-  const result = await provider.signIn.magicLink(email, "/");
+  const result = await provider.signIn.magicLink(email, "/", "/sign-in?next=%2F");
   if (!result.ok) throw new Error(`magic link refused: ${result.code}`);
   const link = await waitForLink(sink, before, 2_000);
   const cookie = sessionCookie(await provider.handler(new Request(link)));

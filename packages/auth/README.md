@@ -6,11 +6,11 @@ Peers: [`@wwchen/stack`](../stack) and [`@wwchen/stack-db`](../db), at this pack
 
 | Import | What it gives you |
 | --- | --- |
-| `@wwchen/stack-auth` | `createAuth`: sessions, `gate({ admin })` (the session gate for `apiHandler`: 401 without a session, 404 to a non-admin on an admin gate), sign-in and sign-out, password sign-in and changes (`signInWithPassword`, `password.has`, `password.set`), `PasswordSetResult`, `PASSWORD_ROUTES` (Better Auth's password routes, none served over HTTP), `auth.signUp` (whether sign-up is open, and whether it is paused for the day), `waitForMagicLink` for tests and e2e, and the assume roles below (`Session.acting`, `ReadOnlySessionError`, `auth.assume`, `auth.withoutMail`, `auth.signInWithoutMail`) |
+| `@wwchen/stack-auth` | `createAuth`: sessions, `gate({ admin })` (the session gate for `apiHandler`: 401 without a session, 404 to a non-admin on an admin gate), sign-in and sign-out, password sign-in and changes (`signInWithPassword`, `password.has`, `password.set`), `PasswordSetResult`, `PASSWORD_ROUTES` (Better Auth's password routes, none served over HTTP), `auth.signUp` (whether sign-up is open, and whether it is paused for the day), `auth.signInPath` (the sign-in page's address, below), `waitForMagicLink` for tests and e2e, and the assume roles below (`Session.acting`, `ReadOnlySessionError`, `auth.assume`, `auth.withoutMail`, `auth.signInWithoutMail`) |
 | `@wwchen/stack-auth/better-auth` | `betterAuthProvider` (magic link, optional Google, opt-in `signUp` that opens sign-up, opt-in `emailAndPassword` reached through `createAuth`'s `signInWithPassword` and `password`), `authTables`, the user-management errors |
 | `@wwchen/stack-auth/env` | `authEnv`, the env fragment for `defineEnv`: `BETTER_AUTH_SECRET` (required in production), `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (both or neither), `PREVIEW_SIGN_IN_SECRET` (optional, at least 32 characters, for Preview only); its test values, a test-only secret, reach the app's tests through `stackVitestConfig(…, { fragments })` |
 | `@wwchen/stack-auth/proxy` | `sessionProxy` and `proxyMatcher` for the app's `src/proxy.ts` |
-| `@wwchen/stack-auth/stack` | `authSettings({ auth, publicPaths, assume })` for the app's `stack.config.ts`, and the default export, sign-in's factory, which needs those settings: the `user:create`, `user:role` and `user:remove` commands, its `stack doctor` checks, and sign-in's agent rules and `.env.example` variables, written by `stack sync`; `auth` loads the app's auth object, only when a command runs |
+| `@wwchen/stack-auth/stack` | `authSettings({ auth, signInPath, publicPaths, assume })` for the app's `stack.config.ts`, and the default export, sign-in's factory, which needs those settings: the `user:create`, `user:role` and `user:remove` commands, its `stack doctor` checks, and sign-in's agent rules and `.env.example` variables, written by `stack sync`; `auth` loads the app's auth object, only when a command runs |
 
 An app reaches Better Auth only through `createAuth`: the provider does not hand out the instance behind it. A session carries `createdAt`, when it signed in, which decides whether a password may be replaced without the current one.
 
@@ -20,10 +20,10 @@ An app reaches Better Auth only through `createAuth`: the provider does not hand
 
 - Commands: `stack user:create`, `stack user:role` and `stack user:remove` (below).
 - `stack doctor` checks: a warning when `BETTER_AUTH_SECRET` or `GOOGLE_CLIENT_SECRET` is one variable for Production and Preview, and the three about `PREVIEW_SIGN_IN_SECRET` (below).
-- Files it owns, written by `stack sync` and recorded in `stack.files.json`: `src/proxy.ts`, `src/app/api/auth/[...all]/route.ts`, `src/app/api/auth/without-mail/route.ts`, `src/lib/assume.ts`, `src/app/(auth)/actions.ts` and the components `src/app/(auth)/assume-banner.tsx`, `assume-picker.tsx` and `sign-in-without-mail.tsx`. The routes, the actions and the components import the app's `auth` from `src/lib/auth.ts` (below).
-- Pages anyone may see: every page outside `/api` and `/sign-in` sends a visitor without a session to `/sign-in`, except the paths in `authSettings`'s `publicPaths`, which `stack sync` writes into `src/proxy.ts`. Each path covers itself and everything under it; `/` covers only the home page. For example, `authSettings({ auth: () => import("./src/lib/auth.ts").then((m) => m.auth), publicPaths: ["/", "/privacy"] })`. A path that is not `/` or `/`-separated letters, digits and `- . _ ~` with no trailing `/` stops every `stack` command and names the path.
+- Files it owns, written by `stack sync` and recorded in `stack.files.json`: `src/proxy.ts`, `src/app/api/auth/[...all]/route.ts`, `src/app/api/auth/without-mail/route.ts`, `src/app/(auth)/actions.ts` and the components `src/app/(auth)/assume-banner.tsx`, `assume-picker.tsx` and `sign-in-without-mail.tsx`. The routes, the actions and the components import the app's `auth` from `src/lib/auth.ts` (below), and `src/proxy.ts` the settings from `src/stack/settings.ts`.
+- The request hook, `src/proxy.ts`: every page sends a visitor without a session to the sign-in page, but for the sign-in page itself and the pages the app opens to anyone ("The sign-in page's address, and the pages anyone may see", below).
 - A `stack check` check that the app has `src/lib/auth.ts`, which names it when it is missing.
-- Blocks in `AGENTS.md`, `CLAUDE.md` and `.env.example`, and its env fragment, `authEnv`, in the generated `src/stack/env.ts`.
+- Blocks in `AGENTS.md`, `CLAUDE.md` and `.env.example`, its env fragment, `authEnv`, in the generated `src/stack/env.ts`, and its settings, `authConfig`, in the generated `src/stack/settings.ts`: all that `stack.config.ts` gives it but the `auth` loader, defaults included.
 - No build step. It needs its settings in `stack.config.ts` and refuses to build without them.
 
 ## Files the app writes
@@ -35,6 +35,7 @@ An app reaches Better Auth only through `createAuth`: the provider does not hand
 import { createAuth } from "@wwchen/stack-auth";
 import { betterAuthProvider } from "@wwchen/stack-auth/better-auth";
 import { account, appUser, assumeEvent, session, verification } from "../db/schema.ts";
+import { authConfig } from "../stack/settings.ts";
 import { db } from "./db.ts";
 import { env } from "./env.ts";
 import { mailer } from "./mail.ts";
@@ -47,12 +48,38 @@ export const auth = createAuth({
     secret: env.BETTER_AUTH_SECRET,
     mailer,
   }),
-  // The settings `stack sync` writes to `src/lib/assume.ts` from `stack.config.ts`.
-  assume,
+  // `stack.config.ts`'s settings for sign-in, which `stack sync` writes to `../stack/settings.ts`: the sign-in page's address, the pages anyone may see, and who may view the app as a user, impersonate someone and sign in without mail.
+  config: authConfig,
 });
 ```
 
-`assume` is required, so an app whose auth object does not pass it fails typecheck instead of running the defaults while `stack.config.ts` says otherwise.
+`config` is required, so an app whose auth object does not pass it fails typecheck instead of running the defaults while `stack.config.ts` says otherwise.
+
+## The sign-in page's address, and the pages anyone may see
+
+Both are settings in `stack.config.ts`. Run `stack sync` after a change to either:
+
+```ts
+authSettings({
+  auth: () => import("./src/lib/auth.ts").then((m) => m.auth),
+  signInPath: "/login",
+  publicPaths: ["/", "/privacy"],
+})
+```
+
+`signInPath` is the address people see for the sign-in page, `/sign-in` by default.
+
+- **The page's file does not move.** It stays `src/app/(auth)/sign-in/page.tsx`, and the request hook serves it at the address. A page of the app's own at that address is hidden by it.
+- **`/sign-in` leads to the address,** with its query, so a bookmark, a link mailed earlier and a `/sign-in` written in the app's own code all arrive.
+- **It is one path, and opens nothing under it:** with `/account` as the address, `/account/settings` is the app's own page and asks for a session like any other. What is under `/sign-in` stays where it is and open, whatever the address.
+- **Everything sign-in sends to the page goes to the address:** a visitor without a session, a sign-out, a refused link or sign-in. The app's own code, its tests among it, reads the address as `auth.signInPath`.
+- **What is refused:** an address is one or more `/`-separated segments of letters, digits and `- _ ~`, with no trailing `/`. `/`, anything under `/api` or `/_next`, and anything under `/sign-in` but `/sign-in` itself stop every `stack` command, and the message names the address. Better Auth's own routes, under `/api/auth/sign-in`, are not the page and do not follow the setting.
+
+`publicPaths` are the pages a visitor without a session may see, none by default.
+
+- **Each path covers itself and everything under it,** the pages added there later included; `/` covers only the home page. List the narrowest path: whatever is under it is open to the internet unless the page asks for a session itself.
+- **It opens the request hook, not the page.** A page that calls `auth.requireSession()`, or whose layout does, as the template's `(app)` layout does, still sends a visitor to sign in, so a public page goes outside that layout.
+- **What is refused:** a path that is not `/` or `/`-separated letters, digits and `- . _ ~` with no trailing `/` stops every `stack` command, and the message names the path.
 
 ## Commands
 
@@ -83,7 +110,7 @@ export const auth = createAuth({
     // Anyone may create an account, by emailed link or with Google.
     signUp: { open: true },
   }),
-  assume,
+  config: authConfig,
 });
 ```
 
@@ -150,11 +177,11 @@ authSettings({
 ```
 
 - `viewAsUser[env]`: `true` or `false`. Viewing as a user changes the role the app sees, not what may be written: the admin still writes as themselves. Only `"see"` is read-only.
-- `impersonate[env]`: `false` (off), `"see"` (looks only) or `"act"` (does what the person can do).
-- `signInWithoutMail`: `preview` is `false`, `"secret"` or `true`; `development` is `true` or `false`. It has no `production` key: the type does not accept one, and a `production` key stops every `stack` command with a message saying so.
+- `impersonate[env]`: `false` (off), `"see"` (looks only) or `"act"` (does what the person can do). `"see"` lets every admin read whatever a person's pages show, and `"act"` lets every admin write in anyone's name: `assume_event` records who acted as whom and when, not what they did.
+- `signInWithoutMail`: `preview` is `false`, `"secret"` or `true`; `development` is `true` or `false`. With `"secret"`, whoever holds `PREVIEW_SIGN_IN_SECRET` signs in to a preview as any user there, an admin included; with `true`, whoever reaches the preview does. It has no `production` key: the type does not accept one, and a `production` key stops every `stack` command with a message saying so.
 - An unknown key or an unsupported value stops every `stack` command and names the key.
 
-`stack sync` writes the resolved settings, defaults included, to `src/lib/assume.ts`, so the running app reads them without loading `stack.config.ts`; `src/lib/auth.ts` passes them to `createAuth({ assume })`. Change `stack.config.ts`, run `stack sync`, deploy. A session that is acting in a mode the settings no longer allow is treated as not acting at its next request.
+`stack sync` writes the resolved settings, defaults included, to `authConfig` in `src/stack/settings.ts`, so the running app reads them without loading `stack.config.ts`; `src/lib/auth.ts` passes them to `createAuth({ config: authConfig })`. Change `stack.config.ts`, run `stack sync`, deploy. A session that is acting in a mode the settings no longer allow is treated as not acting at its next request.
 
 The environment is `VERCEL_ENV` where it is set (`production`, `preview`, `development`; any other value counts as production), else `production` when `NODE_ENV=production` (a self-hosted build) and `development` otherwise.
 
@@ -183,7 +210,7 @@ In every acting mode:
 
 ### Files and components
 
-`stack sync` writes `src/lib/assume.ts`, the actions `impersonate`, `viewAsUser` and `stopActing` in `src/app/(auth)/actions.ts`, and three components. There is no HTTP route for starting to act: the actions, through `auth.assume.impersonate(email)`, `auth.assume.viewAsUser()` and `auth.assume.stop()`, are the only door. `stop` works for any signed-in user, in every environment and configuration.
+`stack sync` writes the actions `impersonate`, `viewAsUser` and `stopActing` in `src/app/(auth)/actions.ts`, and three components. There is no HTTP route for starting to act: the actions, through `auth.assume.impersonate(email)`, `auth.assume.viewAsUser()` and `auth.assume.stop()`, are the only door. `stop` works for any signed-in user, in every environment and configuration.
 
 | Component | Where | Shows |
 | --- | --- | --- |

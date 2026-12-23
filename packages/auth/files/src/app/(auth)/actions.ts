@@ -13,8 +13,9 @@ function field(form: FormData, name: string): string {
   return typeof value === "string" ? value : "";
 }
 
-function signInPath(code: string, next: string): string {
-  return `/sign-in?${code}&next=${encodeURIComponent(next)}`;
+/** The sign-in page's address, with a code for the page and where the person was going. */
+function signInPage(code: string, next: string): string {
+  return `${auth.signInPath}?${code}&next=${encodeURIComponent(next)}`;
 }
 
 /**
@@ -23,7 +24,7 @@ function signInPath(code: string, next: string): string {
 export async function requestMagicLink(form: FormData): Promise<void> {
   const next = safeNext(field(form, "next"));
   const result = await auth.requestMagicLink({ email: field(form, "email"), next });
-  redirect(signInPath(result.ok ? "sent=1" : `failed=${result.code}`, next));
+  redirect(signInPage(result.ok ? "sent=1" : `failed=${result.code}`, next));
 }
 
 /** `<form action={startGoogleSignIn}>` with `next`: off to Google, or back with a code. */
@@ -31,13 +32,13 @@ export async function startGoogleSignIn(form: FormData): Promise<void> {
   const next = safeNext(field(form, "next"));
   const result = await auth.startGoogleSignIn(next);
   if (result.ok && result.redirect) redirect(result.redirect);
-  redirect(signInPath(`failed=${result.ok ? "unavailable" : result.code}`, next));
+  redirect(signInPage(`failed=${result.ok ? "unavailable" : result.code}`, next));
 }
 
 /** `<form action={signOut}>`: ends the session and goes to sign-in. */
 export async function signOut(): Promise<void> {
   await auth.signOut();
-  redirect("/sign-in");
+  redirect(auth.signInPath);
 }
 
 /** Where starting to act lands: `/`, or `/?assume=<code>` for a refusal (`not_allowed`, `unknown_user`, `self`). */

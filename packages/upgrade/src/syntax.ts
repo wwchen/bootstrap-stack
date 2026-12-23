@@ -1,4 +1,5 @@
 // The syntax-tree helpers every edit shares. A change is a text splice at a node's position; the upgrade then formats each file it wrote with the app's Biome, when the app has one.
+import { posix } from "node:path";
 import type * as TS from "typescript";
 import { STACK } from "./modules.ts";
 
@@ -61,6 +62,48 @@ export const lineOf = (text: string, pos: number) => text.slice(0, pos).split("\
 export function hasIdentifier(ts: Ts, sf: TS.SourceFile, names: ReadonlySet<string>): boolean {
   const visit = (node: TS.Node): boolean =>
     (ts.isIdentifier(node) && names.has(node.text)) || (ts.forEachChild(node, visit) ?? false);
+  return visit(sf);
+}
+
+/** Whether an identifier reads what its name is bound to. A member's name (a property read, a key, a member of a class or a type, the property a pattern takes) and a parameter's own name read nothing; a shorthand property does. */
+export function readsBinding(ts: Ts, id: TS.Identifier): boolean {
+  const { parent } = id;
+  if (ts.isQualifiedName(parent)) return parent.left === id;
+  if (ts.isBindingElement(parent)) return parent.propertyName !== id;
+  if (
+    ts.isPropertyAccessExpression(parent) ||
+    ts.isPropertyAssignment(parent) ||
+    ts.isClassElement(parent) ||
+    ts.isTypeElement(parent) ||
+    ts.isParameter(parent)
+  ) {
+    return parent.name !== id;
+  }
+  return true;
+}
+
+/** Whether the file declares `name` as a value besides importing it: a parameter, a variable, a function or a class of that name hides the import wherever it is in scope. A name inside a type hides nothing. */
+export function declaresValue(ts: Ts, sf: TS.SourceFile, name: string): boolean {
+  // TypeScript counts what a class extends as a type, though it is a value, which may hold a function of its own.
+  const isType = (node: TS.Node) => ts.isTypeNode(node) && !ts.isExpressionWithTypeArguments(node);
+  const visit = (node: TS.Node): boolean => {
+    if (ts.isImportDeclaration(node) || isType(node) || ts.isInterfaceDeclaration(node)) {
+      return false;
+    }
+    const declares =
+      (ts.isVariableDeclaration(node) ||
+        ts.isParameter(node) ||
+        ts.isBindingElement(node) ||
+        ts.isFunctionDeclaration(node) ||
+        ts.isFunctionExpression(node) ||
+        ts.isClassLike(node) ||
+        ts.isEnumDeclaration(node) ||
+        ts.isModuleDeclaration(node)) &&
+      node.name !== undefined &&
+      ts.isIdentifier(node.name) &&
+      node.name.text === name;
+    return declares || (ts.forEachChild(node, visit) ?? false);
+  };
   return visit(sf);
 }
 
@@ -166,6 +209,20 @@ export function movePaths(ts: Ts, sf: TS.SourceFile, path: string, move: PathMov
   return { edits, todos };
 }
 
+/** The app's file `target` as a relative import from a file at `path`, with its `.ts` extension: the CLI loads the app's modules with Node's type stripping. */
+export function relativeImport(path: string, target: string): string {
+  const to = posix.relative(posix.dirname(path), target);
+  return to.startsWith("../") ? to : `./${to}`;
+}
+
+/** Whether a specifier in a file at `path` names the app's file `target`: relative, or through the `@/` alias, with its extension or without. */
+export function namesModule(path: string, specifier: string, target: string): boolean {
+  const module = target.replace(/\.ts$/, "");
+  const bare = specifier.replace(/\.[jt]s$/, "");
+  if (bare.startsWith("@/")) return `src/${bare.slice(2)}` === module;
+  return bare.startsWith(".") && posix.join(posix.dirname(path), bare) === module;
+}
+
 /** The static import declarations of `module`. */
 export const importsOf = (ts: Ts, sf: TS.SourceFile, module: string): TS.ImportDeclaration[] =>
   sf.statements.filter(
@@ -212,6 +269,22 @@ export function calls(
     bindings.namespaces.has(callee.expression.text) &&
     callee.name.text === name
   );
+}
+
+/** Every call in the file of one of `name`'s bindings. */
+export function callsOf(
+  ts: Ts,
+  sf: TS.SourceFile,
+  name: string,
+  bindings: { locals: Set<string>; namespaces: Set<string> },
+): TS.CallExpression[] {
+  const found: TS.CallExpression[] = [];
+  const visit = (node: TS.Node): void => {
+    if (ts.isCallExpression(node) && calls(ts, node, name, bindings)) found.push(node);
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return found;
 }
 
 /** A property's name, when it is an identifier or a string. */
@@ -296,6 +369,9 @@ export function memberBase(ts: Ts, sf: TS.SourceFile, expr: TS.Expression): stri
   return plain ? text : `(${text})`;
 }
 
+/** How a file's lines end: `\r\n` where its first one does. */
+export const lineEnd = (text: string) => /\r?\n/.exec(text)?.[0] ?? "\n";
+
 const lineStart = (text: string, pos: number) => text.lastIndexOf("\n", pos - 1) + 1;
 
 /** The position just past the end of `pos`'s line, its newline included. */
@@ -355,6 +431,7 @@ export function rewriteElements(
   const firstStart = first.getStart(sf);
   const indent = text.slice(lineStart(text, firstStart), firstStart);
   const trailing = commaAfter(text, last.end) !== undefined;
+  const eol = lineEnd(text);
   const edits: Edit[] = [];
   elements.forEach((el, i) => {
     const to = mapped[i];
@@ -371,14 +448,14 @@ export function rewriteElements(
   });
   if (prepend.length > 0) {
     const at = nextLine(text, open);
-    edits.push({ start: at, end: at, text: prepend.map((t) => `${indent}${t},\n`).join("") });
+    edits.push({ start: at, end: at, text: prepend.map((t) => `${indent}${t},${eol}`).join("") });
   }
   if (append.length > 0) {
     if (!trailing && mapped.at(-1) !== null)
       edits.push({ start: last.end, end: last.end, text: "," });
     const at = lineStart(text, close);
     const lines = append.map(
-      (t, i) => `${indent}${t}${trailing || i < append.length - 1 ? "," : ""}\n`,
+      (t, i) => `${indent}${t}${trailing || i < append.length - 1 ? "," : ""}${eol}`,
     );
     edits.push({ start: at, end: at, text: lines.join("") });
   }

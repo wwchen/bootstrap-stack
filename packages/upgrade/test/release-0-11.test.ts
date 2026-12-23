@@ -15,6 +15,7 @@ import {
   snapshot,
   stackVersion,
   tempDir,
+  templateConfig,
   upgrade,
 } from "./helpers/app.ts";
 
@@ -25,8 +26,9 @@ const app = (fixture: string, opts: Parameters<typeof appFrom>[1] = {}) =>
     ...opts,
     extra: { "biome.json": read(example, "biome.json"), ...opts.extra },
   });
-/** An app of only `files`, on 0.10 unless its package.json says otherwise. */
-const bare = (files: Record<string, string>) => appFrom(tempDir(), { extra: files });
+/** An app of only `files`, on 0.10 unless its package.json says otherwise, with the template's stack.config.ts unless they hold one. */
+const bare = (files: Record<string, string>) =>
+  appFrom(tempDir(), { extra: { "stack.config.ts": templateConfig("minimal"), ...files } });
 const pkg = (...names: string[]) =>
   `${JSON.stringify(
     {
@@ -130,7 +132,7 @@ describe("0.11's step", () => {
   it("rewrites stack.config.ts to settings, keeping auth's loader", async () => {
     const template = app("template-shaped");
     await upgrade(template);
-    expect(read(template, "stack.config.ts")).toBe(read(join(repo, "template"), "stack.config.ts"));
+    expect(read(template, "stack.config.ts")).toBe(templateConfig("basic"));
 
     const custom = app("custom-shaped");
     const { out } = await upgrade(custom);
@@ -155,7 +157,7 @@ describe("0.11's step", () => {
     const root = app("template-shaped");
     rmSync(join(root, "stack.config.ts"));
     const { out } = await upgrade(root);
-    expect(read(root, "stack.config.ts")).toBe(read(join(repo, "template"), "stack.config.ts"));
+    expect(read(root, "stack.config.ts")).toBe(templateConfig("basic"));
     expect(out).toContain(
       "stack-upgrade: stack.config.ts: written, with @wwchen/stack-auth's settings",
     );
@@ -194,13 +196,13 @@ describe("0.11's step", () => {
     });
     const { code, out } = await upgrade(root);
     expect(code).toBe(0);
-    expect(read(root, "stack.config.ts")).toBe(read(join(repo, "template"), "stack.config.ts"));
+    expect(read(root, "stack.config.ts")).toBe(templateConfig("basic"));
     expect(out).toContain(
       "stack-upgrade: stack.config.ts: rewritten to give @wwchen/stack-auth its settings; the packages come from package.json",
     );
     expect(out).not.toContain("deleted");
     const again = await upgrade(root);
-    expect(read(root, "stack.config.ts")).toBe(read(join(repo, "template"), "stack.config.ts"));
+    expect(read(root, "stack.config.ts")).toBe(templateConfig("basic"));
     expect(again.out).not.toContain("stack.config.ts");
 
     // Auth's object elsewhere: the config is left, and the line says what to write.
@@ -217,7 +219,7 @@ describe("0.11's step", () => {
     expect(left.out).not.toContain("deleted");
   });
 
-  it("deletes stack.config.ts when no package needs settings", async () => {
+  it("gives a 0.10 config that no package takes settings from the template's", async () => {
     const config = [
       HEADER_010,
       'import { defineStack } from "@wwchen/stack";',
@@ -229,41 +231,58 @@ describe("0.11's step", () => {
       "});",
       "",
     ].join("\n");
-    const root = bare({
-      "package.json": pkg(
-        "@wwchen/stack",
-        "@wwchen/stack-fe",
-        "@wwchen/stack-infra",
-        "@wwchen/stack-notify",
-      ),
-      "stack.config.ts": config,
-    });
+    const listed = pkg(
+      "@wwchen/stack",
+      "@wwchen/stack-fe",
+      "@wwchen/stack-infra",
+      "@wwchen/stack-notify",
+    );
+    const root = bare({ "package.json": listed, "stack.config.ts": config });
     const { code, out } = await upgrade(root);
     expect(code).toBe(0);
-    expect(existsSync(join(root, "stack.config.ts"))).toBe(false);
+    expect(read(root, "stack.config.ts")).toBe(templateConfig("minimal"));
     expect(out).toBe(
-      "stack-upgrade: stack.config.ts: deleted: the packages come from package.json, and none of them takes settings",
+      "stack-upgrade: stack.config.ts: rewritten as the template writes it; the packages come from package.json",
     );
     expect((await upgrade(root)).out).toBe("stack-upgrade: nothing to change");
 
-    // A config with code of the app's own is left, and the line says what to do.
-    const own = config.replace(
+    // A config with code or a comment of the app's own is left, and the line says what to do.
+    for (const [own, line] of [
+      ["export const ci = process.env.CI;\n\nexport default", 6],
+      ["// Mail and secrets are all we use.\nexport default", 6],
+    ] as const) {
+      const text = config.replace("export default", own);
+      const kept = bare({ "package.json": listed, "stack.config.ts": text });
+      const left = await upgrade(kept);
+      expect(read(kept, "stack.config.ts")).toBe(text);
+      expect(left.out).toBe(
+        `stack-upgrade: stack.config.ts:${line}: the upgrade leaves a config that holds code or a comment of the app's own: make its default export \`defineStack({ settings: [] })\` and remove the packages' imports; the packages come from package.json`,
+      );
+    }
+  });
+
+  it("keeps the app's own code and comments in a 0.10 config that gives auth its loader", async () => {
+    const config = read(join(fixtures, "template-shaped"), "stack.config.ts").replace(
       "export default",
-      "export const ci = process.env.CI;\n\nexport default",
+      '// Read by our deploy script.\nexport const region = "iad1";\n\nexport default',
     );
-    const kept = bare({
-      "package.json": pkg(
-        "@wwchen/stack",
-        "@wwchen/stack-fe",
-        "@wwchen/stack-infra",
-        "@wwchen/stack-notify",
-      ),
-      "stack.config.ts": own,
-    });
-    const left = await upgrade(kept);
-    expect(read(kept, "stack.config.ts")).toBe(own);
-    expect(left.out).toBe(
-      "stack-upgrade: stack.config.ts:6: no package the app lists takes settings, so the stack needs no stack.config.ts; move the app's own code out of it, then delete it",
+    const root = app("template-shaped", { extra: { "stack.config.ts": config } });
+    await upgrade(root);
+    const [header] = templateConfig("basic").split("\n");
+    expect(read(root, "stack.config.ts")).toBe(
+      [
+        header,
+        'import { defineStack } from "@wwchen/stack";',
+        'import { authSettings } from "@wwchen/stack-auth/stack";',
+        "",
+        "// Read by our deploy script.",
+        'export const region = "iad1";',
+        "",
+        "export default defineStack({",
+        '  settings: [authSettings({ auth: () => import("./src/lib/auth.ts").then((m) => m.auth) })],',
+        "});",
+        "",
+      ].join("\n"),
     );
   });
 

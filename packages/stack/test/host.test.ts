@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { STACK_PACKAGE } from "../src/cli/context.ts";
 import { runCli } from "../src/cli/index.ts";
 import type { Command, CommandContext, StackPackage } from "../src/stack/contracts.ts";
-import { defineStack } from "../src/stack/contracts.ts";
+import { defineStack, GENERATED } from "../src/stack/contracts.ts";
+import { coreSettings } from "../src/stack/core-settings.ts";
 import { fakeCli } from "./helpers/fake-cli.ts";
 import { layout, removeLayouts } from "./helpers/layout.ts";
 
@@ -134,6 +135,54 @@ describe("the stack CLI host", () => {
     expect(await runCli(["sync"], t.deps)).toBe(0);
     expect(received).toEqual({ "@scope/a": { n: 1 }, "@scope/b": undefined });
     expect("@scope/b" in received).toBe(true);
+  });
+
+  it("builds the core from its settings in stack.config.ts, which `stack sync` writes for the running app", async () => {
+    const t = composing(
+      {},
+      {
+        config: () => ({
+          default: defineStack({
+            settings: [
+              coreSettings({ allowedOrigins: { images: ["https://images.example.com"] } }),
+            ],
+          }),
+        }),
+      },
+    );
+    expect(await runCli(["sync"], t.deps)).toBe(0);
+    expect(t.err).toEqual([]);
+    expect(readFileSync(join(t.root, GENERATED.settings), "utf8")).toContain(
+      '    images: ["https://images.example.com"],\n',
+    );
+  });
+
+  it("allows no other origin in an app with no stack.config.ts", async () => {
+    const t = composing({});
+    expect(await runCli(["sync"], t.deps)).toBe(0);
+    expect(readFileSync(join(t.root, GENERATED.settings), "utf8")).toContain(
+      "  allowedOrigins: {},\n",
+    );
+  });
+
+  it("reports the core's refusal of its settings beside another package's problem, and runs nothing", async () => {
+    const t = composing(
+      { "@scope/a": () => 3 },
+      {
+        config: () => ({
+          default: defineStack({
+            settings: [coreSettings({ allowedOrigins: { images: ["https://a.example/"] } })],
+          }),
+        }),
+      },
+    );
+    expect(await runCli(["sync"], t.deps)).toBe(1);
+    expect(t.err.join("\n").split("\n")).toEqual([
+      '@wwchen/stack: stack.config.ts: coreSettings allowedOrigins.images "https://a.example/" is not an origin: write "https://a.example".',
+      "@scope/a: its factory returned a number, not a package: return an object named @scope/a.",
+      "Nothing was run.",
+    ]);
+    expect(t.out).toEqual([]);
   });
 
   it("refuses settings for a package the app does not list", async () => {
@@ -374,6 +423,20 @@ describe("the stack CLI host", () => {
     );
     expect(await runCli(["sync"], t.deps)).toBe(1);
     expect(t.err).toEqual(["stack.config.ts: two settings for a"]);
+  });
+
+  it("refuses two settings for one package in a config that defineStack did not make", async () => {
+    const settings = [
+      { package: "@scope/a", settings: 1 },
+      { package: "@scope/a", settings: 2 },
+    ];
+    const t = composing(
+      { "@scope/a": factoryOf({ name: "@scope/a" }) },
+      { config: () => ({ default: { settings } }) },
+    );
+    expect(await runCli(["sync"], t.deps)).toBe(1);
+    expect(t.err).toEqual(["stack.config.ts: two settings for @scope/a"]);
+    expect(t.out).toEqual([]);
   });
 
   it("loads a command's module only when that command runs", async () => {

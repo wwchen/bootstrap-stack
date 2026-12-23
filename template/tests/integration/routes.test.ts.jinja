@@ -145,10 +145,10 @@ describe("the sign-in action", () => {
 {%- if sign_up %}
 
   it("mails an address with no account one link, and creates no user until it is opened", async () => {
-    const { sink, actions } = await load();
+    const { sink, actions, auth } = await load();
 
     expect(await submit(() => actions.requestMagicLink(form("nobody@example.com")))).toBe(
-      "redirect:/sign-in?sent=1&next=%2F",
+      `redirect:${auth.signInPath}?sent=1&next=%2F`,
     );
     expect(readFileSync(sink, "utf8").trim().split("\n")).toHaveLength(1);
     expect(await database.db.select().from(schema.appUser)).toEqual([]);
@@ -156,10 +156,10 @@ describe("the sign-in action", () => {
 {%- else %}
 
   it("answers an unknown address with ok, sends nothing and creates no user", async () => {
-    const { sink, actions } = await load();
+    const { sink, actions, auth } = await load();
 
     expect(await submit(() => actions.requestMagicLink(form("nobody@example.com")))).toBe(
-      "redirect:/sign-in?sent=1&next=%2F",
+      `redirect:${auth.signInPath}?sent=1&next=%2F`,
     );
     expect(existsSync(sink)).toBe(false);
     expect(await database.db.select().from(schema.appUser)).toEqual([]);
@@ -171,7 +171,7 @@ describe("the sign-in action", () => {
     await auth.users.add("someone@example.com");
 
     expect(await submit(() => actions.requestMagicLink(form("Someone@Example.com ")))).toBe(
-      "redirect:/sign-in?sent=1&next=%2F",
+      `redirect:${auth.signInPath}?sent=1&next=%2F`,
     );
     expect(readFileSync(sink, "utf8").trim().split("\n")).toHaveLength(1);
   });

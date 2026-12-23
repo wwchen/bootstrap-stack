@@ -14,11 +14,12 @@ import { count, eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { betterAuthProvider } from "../src/better-auth/index.ts";
 import { betterAuthInstance } from "../src/better-auth/instance.ts";
-import { createAuth, DEFAULT_ASSUME } from "../src/index.ts";
+import { createAuth } from "../src/index.ts";
 import type { AuthProvider } from "../src/types.ts";
 import * as userTableFixture from "./fixtures/user-table/schema.ts";
 import {
   type AuthHarness,
+  authConfig,
   BASE_URL,
   fixtureSignUpLimit,
   fixtureTables,
@@ -99,7 +100,9 @@ async function inOneWindow() {
 /** Requests a link through `provider` and reads it from `sink`. */
 async function requestLink(provider: AuthProvider, email: string, next = "/", sink = h.sink) {
   const before = countSinkLines(sink);
-  expect(await provider.signIn.magicLink(email, next)).toEqual({ ok: true });
+  expect(
+    await provider.signIn.magicLink(email, next, `/sign-in?next=${encodeURIComponent(next)}`),
+  ).toEqual({ ok: true });
   return waitForLink(sink, before, 2_000);
 }
 
@@ -125,7 +128,9 @@ describe("a link for an address with no account", () => {
     const users = await userCount();
     const before = countSinkLines(h.sink);
 
-    expect(await open.signIn.magicLink(email, "/welcome")).toEqual({ ok: true });
+    expect(await open.signIn.magicLink(email, "/welcome", "/sign-in?next=%2Fwelcome")).toEqual({
+      ok: true,
+    });
 
     link = await waitForLink(h.sink, before, 2_000);
     expect(countSinkLines(h.sink)).toBe(before + 1);
@@ -177,12 +182,12 @@ describe("magic links with sign-up open", () => {
     const email = "capped@example.com";
 
     let before = countSinkLines(h.sink);
-    const first = await capped.signIn.magicLink(email, "/");
+    const first = await capped.signIn.magicLink(email, "/", "/sign-in?next=%2F");
     const earlier = await waitForLink(h.sink, before, 2_000);
     await requestLink(capped, email);
     before = countSinkLines(h.sink);
 
-    const third = await capped.signIn.magicLink(email, "/");
+    const third = await capped.signIn.magicLink(email, "/", "/sign-in?next=%2F");
 
     expect(third).toEqual(first);
     expect(countSinkLines(h.sink)).toBe(before);
@@ -204,7 +209,9 @@ describe("magic links with sign-up open", () => {
       expect(warn).toHaveBeenCalledOnce();
 
       const before = countSinkLines(own.sink);
-      expect(await daily.signIn.magicLink("day-three@example.com", "/")).toEqual({ ok: true });
+      expect(
+        await daily.signIn.magicLink("day-three@example.com", "/", "/sign-in?next=%2F"),
+      ).toEqual({ ok: true });
       expect(countSinkLines(own.sink)).toBe(before);
 
       await requestLink(daily, "day-member@example.com", "/", own.sink);
@@ -277,8 +284,12 @@ describe("magic links with sign-up open", () => {
     const closedMail = recordingMailer();
     await h.provider.users.add("ignore-member@example.com");
 
-    await h.buildOpen({}, { mailer: openMail }).signIn.magicLink("ignore-new@example.com", "/");
-    await h.build({ mailer: closedMail }).signIn.magicLink("ignore-member@example.com", "/");
+    await h
+      .buildOpen({}, { mailer: openMail })
+      .signIn.magicLink("ignore-new@example.com", "/", "/sign-in?next=%2F");
+    await h
+      .build({ mailer: closedMail })
+      .signIn.magicLink("ignore-member@example.com", "/", "/sign-in?next=%2F");
 
     expect(openMail.sent).toHaveLength(1);
     expect(openMail.sent[0].to).toBe("ignore-new@example.com");
@@ -304,7 +315,9 @@ describe("magic links with sign-up open", () => {
         signUp: { open: true },
       });
 
-      expect(await provider.signIn.magicLink("no-table@example.com", "/")).toEqual({
+      expect(
+        await provider.signIn.magicLink("no-table@example.com", "/", "/sign-in?next=%2F"),
+      ).toEqual({
         ok: false,
         code: "unavailable",
       });
@@ -326,7 +339,9 @@ describe("magic links with sign-up open", () => {
     const email = "send-fails@example.com";
     const dayBefore = await countOf("day");
 
-    const result = await h.buildOpen({}, { mailer: failing }).signIn.magicLink(email, "/");
+    const result = await h
+      .buildOpen({}, { mailer: failing })
+      .signIn.magicLink(email, "/", "/sign-in?next=%2F");
 
     expect(result).toEqual({ ok: false, code: "unavailable" });
     expect(await countOf(addressKey(email))).toBe(1);
@@ -352,10 +367,20 @@ describe("magic links with sign-up open", () => {
     const sink = countSinkLines(h.sink);
     const users = await userCount();
 
-    expect(await open.signIn.linkWithoutMail("without-mail-nobody@example.com", "/")).toBeNull();
-    expect(await open.signIn.linkWithoutMail("without-mail-member@example.com", "/")).toContain(
-      `${BASE_URL}/api/auth/magic-link/verify?token=`,
-    );
+    expect(
+      await open.signIn.linkWithoutMail(
+        "without-mail-nobody@example.com",
+        "/",
+        "/sign-in?next=%2F",
+      ),
+    ).toBeNull();
+    expect(
+      await open.signIn.linkWithoutMail(
+        "without-mail-member@example.com",
+        "/",
+        "/sign-in?next=%2F",
+      ),
+    ).toContain(`${BASE_URL}/api/auth/magic-link/verify?token=`);
 
     expect(await limitRows()).toEqual(rows);
     expect(countSinkLines(h.sink)).toBe(sink);
@@ -497,7 +522,7 @@ describe("what one request to /api/auth stores", () => {
 
   const verificationRows = () => h.database.db.select().from(verification);
   const handlerOf = (provider: AuthProvider) =>
-    createAuth({ provider, assume: DEFAULT_ASSUME }).handler;
+    createAuth({ provider, config: authConfig() }).handler;
 
   /** `body` posted with the `content-length` a client sends, which `new Request` leaves out. */
   function postSized(path: string, body: object): Request {
@@ -610,18 +635,20 @@ describe("what one request to /api/auth stores", () => {
         post("/sign-in/magic-link", { email: long(255), callbackURL: "/" }),
       );
       expect(response.status).toBe(400);
-      expect(await provider.signIn.magicLink(long(255), "/")).toEqual({
+      expect(await provider.signIn.magicLink(long(255), "/", "/sign-in?next=%2F")).toEqual({
         ok: false,
         code: "invalid_email",
       });
-      expect(await provider.signIn.linkWithoutMail(long(255), "/")).toBeNull();
+      expect(await provider.signIn.linkWithoutMail(long(255), "/", "/sign-in?next=%2F")).toBeNull();
 
       expect(await verificationRows()).toEqual(rows);
       expect(await limitRows()).toEqual(limits);
       expect(countSinkLines(h.sink)).toBe(sink);
 
       // 254 characters, once trimmed, is an email.
-      expect(await provider.signIn.magicLink(` ${long(254)} `, "/")).toEqual({ ok: true });
+      expect(await provider.signIn.magicLink(` ${long(254)} `, "/", "/sign-in?next=%2F")).toEqual({
+        ok: true,
+      });
       expect(await verificationRows()).toHaveLength(rows.length + 1);
     }
   });

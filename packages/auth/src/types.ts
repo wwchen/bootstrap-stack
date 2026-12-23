@@ -77,13 +77,14 @@ export interface AuthProvider {
   handler(req: Request): Promise<Response>;
   /** The session the request's cookies carry, or null. `Session.user` is the real user's `app_user` row; the acting state is returned as stored. */
   getSession(headers: Headers): Promise<ProviderSession | null>;
+  /** Each starts a sign-in that lands on `next`, or on `refusedAt` when it is refused later, as a link opened twice is: a path and query, to which the provider adds its `error`. */
   signIn: {
     /** Sends a sign-in link to a user, and with sign-up open to an address with no account within the caps; answers the same for every address, mailed or not. */
-    magicLink(email: string, next: string): Promise<AuthResult>;
+    magicLink(email: string, next: string, refusedAt: string): Promise<AuthResult>;
     /** Starts an OAuth sign-in; `redirect` is the provider's URL. Creates a user only with sign-up open, for an address the provider reports verified. */
-    oauth(providerId: string, next: string): Promise<AuthResult>;
+    oauth(providerId: string, next: string, refusedAt: string): Promise<AuthResult>;
     /** The sign-in link `magicLink` would mail to a user, handed back and never mailed; null for an invalid or unknown email, whether or not sign-up is open. Counts nothing. Whether it may be used is the caller's decision. */
-    linkWithoutMail(email: string, next: string): Promise<string | null>;
+    linkWithoutMail(email: string, next: string, refusedAt: string): Promise<string | null>;
   };
   signOut(headers: Headers): Promise<void>;
   /** Passwords, when the provider keeps them; absent, `StackAuth` answers `unavailable`. In-process only, through `StackAuth`. */

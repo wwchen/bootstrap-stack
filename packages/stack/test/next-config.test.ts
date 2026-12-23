@@ -1,10 +1,22 @@
+import type { NextConfig } from "next";
 import { describe, expect, it } from "vitest";
 import { isProductionEnv } from "../src/env/index.ts";
 import { withStack } from "../src/next/index.ts";
+import { type CoreConfig, POLICY_ADVICE } from "../src/stack/core-settings.ts";
+
+/** The policy an app with nothing set is sent. */
+const FIXED =
+  "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; upgrade-insecure-requests";
 
 async function headerMap(config: ReturnType<typeof withStack>) {
   const rules = (await config.headers?.()) ?? [];
   return rules.flatMap((rule) => rule.headers.map((header) => [rule.source, header] as const));
+}
+
+/** The Content-Security-Policy a production build sends with `config`. */
+async function policyOf(config?: CoreConfig) {
+  const headers = await headerMap(withStack({}, { isProduction: true, config }));
+  return headers.find(([, header]) => header.key === "Content-Security-Policy")?.[1].value;
 }
 
 describe("withStack", () => {
@@ -35,13 +47,70 @@ describe("withStack", () => {
     expect(csp).not.toContain("unsafe-eval");
   });
 
-  it("lets an app add connect-src origins", async () => {
-    const config = withStack(
-      {},
-      { isProduction: true, cspConnectSrc: ["https://api.example.com"] },
+  it("sends the fixed policy, byte for byte, when no other origin is listed", async () => {
+    for (const config of [undefined, { allowedOrigins: {} }]) {
+      expect(await policyOf(config)).toBe(FIXED);
+    }
+  });
+
+  it("adds each kind's origins after what its directive allows", async () => {
+    expect(
+      await policyOf({
+        allowedOrigins: {
+          images: ["https://i.example"],
+          scripts: ["https://s.example"],
+          styles: ["https://c.example"],
+          fonts: ["https://f.example"],
+          frames: ["https://p.example"],
+          media: ["https://m.example"],
+          connect: ["https://a.example", "wss://l.example"],
+          forms: ["https://o.example"],
+        },
+      }),
+    ).toBe(
+      "default-src 'self'; script-src 'self' 'unsafe-inline' https://s.example; style-src 'self' 'unsafe-inline' https://c.example; img-src 'self' data: https://i.example; font-src 'self' https://f.example; frame-src 'self' https://p.example; media-src 'self' https://m.example; connect-src 'self' https://a.example wss://l.example; form-action 'self' https://o.example; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; upgrade-insecure-requests",
     );
-    const csp = (await headerMap(config)).find(([, h]) => h.key === "Content-Security-Policy");
-    expect(csp?.[1].value).toContain("connect-src 'self' https://api.example.com;");
+  });
+
+  it.each([true, false])(
+    "refuses a policy of the app's own, production %s",
+    async (isProduction) => {
+      for (const key of ["Content-Security-Policy", "content-security-policy"]) {
+        const headers = async () => [
+          { source: "/x", headers: [{ key: "X-App", value: "1" }] },
+          { source: "/y", headers: [{ key, value: "default-src *" }] },
+        ];
+        await expect(withStack({ headers }, { isProduction }).headers?.()).rejects.toThrow(
+          `next.config.app.ts: headers() for /y: ${POLICY_ADVICE}`,
+        );
+      }
+    },
+  );
+
+  it("leaves a malformed rule to Next, which names the problem", async () => {
+    const own = () =>
+      [
+        { source: "/x" },
+        { source: "/y", headers: [{ value: "1" }, { key: 2, value: "1" }, null] },
+        null,
+      ] as unknown as Awaited<ReturnType<NonNullable<NextConfig["headers"]>>>;
+    const config = withStack({ headers: async () => own() }, { isProduction: true });
+    const rules = (await config.headers?.()) ?? [];
+    expect(rules.slice(1)).toEqual(own());
+  });
+
+  it("leaves the app its report-only policy and the other security headers", async () => {
+    const own = () => [
+      {
+        source: "/x",
+        headers: [{ key: "Content-Security-Policy-Report-Only", value: "default-src *" }],
+      },
+      { source: "/y", headers: [{ key: "X-Frame-Options", value: "SAMEORIGIN" }] },
+    ];
+    const config = withStack({ headers: async () => own() }, { isProduction: true });
+    const rules = (await config.headers?.()) ?? [];
+    expect(rules[0].source).toBe("/:path*");
+    expect(rules.slice(1)).toEqual(own());
   });
 
   it("keeps the app's own headers, after the stack's", async () => {

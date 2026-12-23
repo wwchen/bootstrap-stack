@@ -97,11 +97,20 @@ export async function redirectSignIn(
     }),
   );
   const { url } = (await start.json()) as { url: string };
+  return returnFromGoogle(provider, who, url, start.headers.getSetCookie());
+}
+
+/**
+ * The second half of the redirect flow: Google, sent the browser at `url` with the flow's `setCookies`, sends it back to /callback/google as `who`. Returns where Better Auth sends it.
+ */
+export async function returnFromGoogle(
+  provider: AuthProvider,
+  who: GoogleIdentity,
+  url: string,
+  setCookies: readonly string[],
+): Promise<URL> {
   const state = new URL(url).searchParams.get("state");
-  const cookie = start.headers
-    .getSetCookie()
-    .map((value) => value.split(";")[0])
-    .join("; ");
+  const cookie = setCookies.map((value) => value.split(";")[0]).join("; ");
 
   const restore = stubGoogle(who);
   try {

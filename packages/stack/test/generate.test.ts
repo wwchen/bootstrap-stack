@@ -5,12 +5,15 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { builtinPackage } from "../src/cli/builtin.ts";
+import { CliError } from "../src/cli/context.ts";
 import { generatedModules } from "../src/cli/generate.ts";
 import { CORE_PACKAGE, GENERATED, type StackPackage } from "../src/stack/contracts.ts";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const HEADER =
   "// Owned by @wwchen/stack: `stack sync` writes this file from the packages in package.json.\n";
+const SETTINGS_HEADER =
+  "// Owned by @wwchen/stack: `stack sync` writes this file from `stack.config.ts`.\n";
 
 const db: StackPackage = {
   name: "@wwchen/stack-db",
@@ -24,10 +27,47 @@ const notify: StackPackage = {
   name: "@wwchen/stack-notify",
   runtime: { env: { from: "@wwchen/stack-notify", name: "notifyEnv" } },
 };
-const auth: StackPackage = {
+/** Sign-in, with `publicPaths` among its resolved settings. */
+const authWith = (publicPaths: readonly string[]): StackPackage => ({
   name: "@wwchen/stack-auth",
-  runtime: { env: { from: "@wwchen/stack-auth/env", name: "authEnv" } },
-};
+  runtime: {
+    env: { from: "@wwchen/stack-auth/env", name: "authEnv" },
+    settings: {
+      name: "authConfig",
+      type: { from: "@wwchen/stack-auth", name: "AuthConfig" },
+      value: {
+        signInPath: "/login",
+        publicPaths,
+        assume: {
+          viewAsUser: { production: true, preview: true, development: true },
+          signInWithoutMail: { preview: "secret", development: true },
+        },
+      },
+    },
+  },
+});
+const auth = authWith(["/", "/about"]);
+
+/** The core and sign-in with a list too long for one line each: eight origins of 30 characters, and the paths of ten pages. */
+const LONG_LISTS = [
+  builtinPackage({
+    allowedOrigins: {
+      images: Array.from({ length: 8 }, (_, i) =>
+        `https://images-${i}.example.com`.padEnd(30, "x"),
+      ),
+    },
+  }),
+  authWith(Array.from({ length: 10 }, (_, i) => `/public-page-${i}`)),
+];
+
+/** A path too long for any line. */
+const LONG_PATH = `/${"segment/".repeat(12)}end`;
+
+/** A package whose resolved settings are `value`. */
+const settingsOf = (value: object): StackPackage => ({
+  name: "@test/a",
+  runtime: { settings: { name: "aConfig", type: { from: "@test/a", name: "A" }, value } },
+});
 
 const byPath = (packages: readonly StackPackage[]) =>
   Object.fromEntries(generatedModules(packages).map((m) => [m.path, m.text]));
@@ -79,8 +119,15 @@ function ciOf(modules: Record<string, string>) {
 describe("the built-in package", () => {
   const builtin = builtinPackage();
 
-  it("gives the core's env fragment", () => {
-    expect(builtin.runtime).toEqual({ env: { from: "@wwchen/stack/env", name: "coreEnv" } });
+  it("gives the core's env fragment and its resolved settings, with no other origin where the app sets none", () => {
+    expect(builtin.runtime).toEqual({
+      env: { from: "@wwchen/stack/env", name: "coreEnv" },
+      settings: {
+        name: "coreConfig",
+        type: { from: "@wwchen/stack", name: "CoreConfig" },
+        value: { allowedOrigins: {} },
+      },
+    });
   });
 
   it("owns next.config.ts and the health route, from files the package ships", () => {
@@ -119,24 +166,30 @@ export const GET = healthRoute({ token: env.HEALTH_TOKEN, checks: healthChecks(e
     );
   });
 
-  it("owns a next.config.ts that passes the generated tracing to withStack", () => {
+  it("owns a next.config.ts that passes the generated config and tracing to withStack", () => {
     const config = builtin.files?.find((f) => f.path === "next.config.ts");
     expect(readFileSync(fileURLToPath(config?.source as URL), "utf8")).toBe(
-      `// Owned by @wwchen/stack: \`stack sync\` writes this file. Put this app's own Next config in \`next.config.app.ts\`; \`withStack\` adds the security headers and the production CSP, and \`tracing\` (generated from the packages) names the files each route reads at run time.
+      `// Owned by @wwchen/stack: \`stack sync\` writes this file. Put this app's own Next config in \`next.config.app.ts\`, and the other origins its pages load from in \`coreSettings({ allowedOrigins })\` in \`stack.config.ts\`. \`withStack\` adds the security headers and the production CSP, and \`tracing\` (generated from the packages) names the files each route reads at run time.
 import { withStack } from "@wwchen/stack/next";
 import appConfig from "./next.config.app.ts";
 import { tracing } from "./src/stack/next.ts";
+import { coreConfig } from "./src/stack/settings.ts";
 
-export default withStack(appConfig, { tracing });
+export default withStack(appConfig, { config: coreConfig, tracing });
 `,
     );
   });
 });
 
 describe("generatedModules", () => {
-  it("writes the three modules, owned by the core, at GENERATED's paths", () => {
+  it("writes the four modules, owned by the core, at GENERATED's paths", () => {
     const modules = generatedModules([builtinPackage()]);
-    expect(modules.map((m) => m.path)).toEqual([GENERATED.env, GENERATED.health, GENERATED.next]);
+    expect(modules.map((m) => m.path)).toEqual([
+      GENERATED.env,
+      GENERATED.health,
+      GENERATED.next,
+      GENERATED.settings,
+    ]);
     expect(new Set(modules.map((m) => m.owner))).toEqual(new Set([CORE_PACKAGE]));
   });
 
@@ -154,6 +207,13 @@ export const healthChecks = (_env: object): HealthCheck[] => [];
 `,
       "src/stack/next.ts": `${HEADER}
 export const tracing: Record<string, string[]> = {};
+`,
+      "src/stack/settings.ts": `${SETTINGS_HEADER}
+import type { CoreConfig } from "@wwchen/stack";
+
+export const coreConfig: CoreConfig = {
+  allowedOrigins: {},
+};
 `,
     });
   });
@@ -181,6 +241,7 @@ export const tracing: Record<string, string[]> = {
   "/api/health": ["./drizzle/**"],
 };
 `,
+      "src/stack/settings.ts": expect.stringContaining("export const authConfig: AuthConfig = {"),
     });
   });
 
@@ -221,17 +282,90 @@ export const tracing: Record<string, string[]> = {
 `);
   });
 
-  it("equals Biome's formatting of each module, for the core alone and for the full set", () => {
-    for (const packages of [[builtinPackage()], [builtinPackage(), db, notify, auth]]) {
+  it("writes each package's resolved settings, typed, in package order", () => {
+    const core = builtinPackage({ allowedOrigins: { images: ["https://images.example.com"] } });
+    expect(byPath([core, db, notify, auth])[GENERATED.settings]).toBe(`${SETTINGS_HEADER}
+import type { CoreConfig } from "@wwchen/stack";
+import type { AuthConfig } from "@wwchen/stack-auth";
+
+export const coreConfig: CoreConfig = {
+  allowedOrigins: {
+    images: ["https://images.example.com"],
+  },
+};
+
+export const authConfig: AuthConfig = {
+  signInPath: "/login",
+  publicPaths: ["/", "/about"],
+  assume: {
+    viewAsUser: { production: true, preview: true, development: true },
+    signInWithoutMail: { preview: "secret", development: true },
+  },
+};
+`);
+  });
+
+  it("puts one item a line in a list of settings too long for one", () => {
+    const text = byPath(LONG_LISTS)[GENERATED.settings];
+    expect(text).toContain(`
+    images: [
+      "https://images-0.example.comxx",
+      "https://images-1.example.comxx",
+`);
+    expect(text).toContain(`
+  publicPaths: [
+    "/public-page-0",
+    "/public-page-1",
+`);
+  });
+
+  it("lays out other settings as Biome does: a key that is not an identifier, an object and a string too long for one line, and an object in a list", () => {
+    const pkg = settingsOf({
+      "a-key": { "/a/route": 1, plain: null, $also_plain: "" },
+      long: Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`setting-${i}`, `value ${i}`])),
+      address: LONG_PATH,
+      path: LONG_PATH,
+      list: [{ paths: ["/a"] }, LONG_PATH],
+      none: [],
+    });
+    const text = byPath([pkg])[GENERATED.settings] as string;
+    expect(text).toContain('  "a-key": { "/a/route": 1, plain: null, $also_plain: "" },\n');
+    expect(text).toBe(formatted(GENERATED.settings, text));
+  });
+
+  it("refuses settings JSON would not carry, naming the package", () => {
+    const circular: { a?: object } = {};
+    circular.a = circular;
+    for (const value of [
+      { a: () => 1 },
+      { a: undefined },
+      { a: Number.NaN },
+      { a: new Date(0) },
+      { a: new Map() },
+      { a: 1n },
+      circular,
+    ]) {
+      expect(() => generatedModules([builtinPackage(), settingsOf(value)])).toThrow(
+        new CliError(
+          "@test/a: its settings, aConfig, are not plain data, so `stack sync` cannot write them to src/stack/settings.ts. Nothing was changed.",
+        ),
+      );
+    }
+  });
+
+  it("equals Biome's formatting of each module, for the core alone, for the full set and for long lists of settings", () => {
+    for (const packages of [[builtinPackage()], [builtinPackage(), db, notify, auth], LONG_LISTS]) {
       for (const { path, text } of generatedModules(packages)) {
         expect(text, path).toBe(formatted(path, text));
       }
     }
   });
 
-  it("passes `biome ci`, import order included, for the full set", () => {
-    const res = ciOf(byPath([builtinPackage(), db, notify, auth]));
-    expect(res.status, res.stdout + res.stderr).toBe(0);
+  it("passes `biome ci`, import order included, for the full set and for long lists of settings", () => {
+    for (const packages of [[builtinPackage(), db, notify, auth], LONG_LISTS]) {
+      const res = ciOf(byPath(packages));
+      expect(res.status, res.stdout + res.stderr).toBe(0);
+    }
   });
 
   it("breaks a line past 100 columns as Biome does", () => {

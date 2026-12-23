@@ -80,14 +80,17 @@ describe("the core's boundary", () => {
     expect(hits).toEqual([]);
   });
 
-  // Every package's `stack.config.ts` entry imports the core's root for its shared names, and every `stack` command loads those entries: the root loads the contracts alone, whose one static import is a type.
+  // Every package's `stack.config.ts` entry imports the core's root for its shared names, and every `stack` command loads those entries: the root loads the contracts, whose one static import is a type, and the core's settings, which load the contracts alone.
   it("keeps @wwchen/stack's root light", () => {
     const entry = readFileSync(join(src, "index.ts"), "utf8");
     const runtime = entry.match(/^export (?!type\b)[\s\S]*?from "([^"]+)";$/gm) ?? [];
     expect(runtime.map((line) => line.replace(/^[\s\S]*from "([^"]+)";$/, "$1"))).toEqual([
       "./stack/contracts.ts",
+      "./stack/core-settings.ts",
     ]);
     expect(entry.match(/^import\b/gm)).toBeNull();
+    const settings = readFileSync(join(src, "stack", "core-settings.ts"), "utf8");
+    expect(specifiers(settings)).toEqual(["./contracts.ts"]);
   });
 
   // `@wwchen/stack/vercel` is for packages' `stack` commands: it loads nothing but Node's own modules and the contracts, whose one static import is a type.
@@ -226,11 +229,12 @@ describe("the core's boundary", () => {
     expect(names.filter((name) => name === "./db" || name.startsWith("./db/"))).toEqual([]);
   });
 
-  it("gives, as the built-in package, sync (under its second name too), check, the checks of the app's files its own files import, its blocks and the check of its own secrets", () => {
+  it("gives, as the built-in package, sync (under its second name too), check, the check for a policy of the app's own, the checks of the app's files its own files import, its blocks and the check of its own secrets", () => {
     const builtin = builtinPackage();
     expect(Object.keys(builtin.commands ?? {})).toEqual(["sync", "sync-blocks", "check"]);
     expect(builtin.doctorChecks?.map((check) => check.name)).toEqual(["previewOwnSecrets"]);
     expect(builtin.checks?.map((check) => check.name)).toEqual([
+      "policy",
       "src/lib/env.ts",
       "next.config.app.ts",
     ]);

@@ -1,5 +1,4 @@
 // The app's env takes the generated `fragments` (`src/stack/env.ts`, which `stack sync` writes from the packages package.json lists): 0.10's `defineEnv({ fragments: [coreEnv, dbEnv, …] })` lists `fragments`, followed by any fragment of the app's own, and its schema drops ALLOW_REMOTE_DATABASE and ENV_FILE, which `dbEnv` defines in this release. A list that names only some of the packages' fragments is the app's choice, and is left as it is.
-import { posix } from "node:path";
 import type * as TS from "typescript";
 import {
   AUTH,
@@ -24,8 +23,11 @@ import {
   type FileChange,
   findProperty,
   NO_CHANGE,
+  namesModule,
   propertyName,
   propertyValue,
+  readsBinding,
+  relativeImport,
   rewriteElements,
   type Todo,
   type Ts,
@@ -54,19 +56,8 @@ export const ENV_COMMENT_0_11: TemplateComment = {
     "/**\n * Each composed package's variables (the generated `fragments`) plus this app's own. Add a variable to `schema` (and `.env.example`, outside the stack's blocks); add it to `productionRequired` if production cannot run without it.\n */",
 };
 
-/** The generated module's specifier from a file at `path`: relative, with `.ts`. */
-export function generatedFrom(path: string): string {
-  const to = posix.relative(posix.dirname(path), GENERATED_ENV);
-  return to.startsWith("../") ? to : `./${to}`;
-}
-
-/** Whether a specifier in a file at `path` names the generated module: relative, or through the `@/` alias. */
-export function isGenerated(path: string, specifier: string): boolean {
-  const target = GENERATED_ENV.replace(/\.ts$/, "");
-  const bare = specifier.replace(/\.[jt]s$/, "");
-  if (bare.startsWith("@/")) return `src/${bare.slice(2)}` === target;
-  return bare.startsWith(".") && posix.join(posix.dirname(path), bare) === target;
-}
+/** The generated module's specifier from a file at `path`. */
+export const generatedFrom = (path: string) => relativeImport(path, GENERATED_ENV);
 
 /** The env the edit leaves, worded for a line that asks a person to write it. */
 export const envByHand = (path: string) =>
@@ -93,7 +84,7 @@ export function envEdit(lists: (pkg: string) => boolean) {
         const name = (el.propertyName ?? el.name).text;
         const fragment = PACKAGE_FRAGMENTS.find((f) => f.name === name && f.from.includes(from));
         if (fragment) bound.set(el.name.text, fragment);
-        if (name === GENERATED && isGenerated(path, from)) generated = el.name.text;
+        if (name === GENERATED && namesModule(path, from, GENERATED_ENV)) generated = el.name.text;
       }
     }
 
@@ -265,7 +256,7 @@ export function unusedImportEdits(ts: Ts, sf: TS.SourceFile, removed: TS.Node[])
   const candidates = new Set<string>();
   const visit = (node: TS.Node): void => {
     if (ts.isImportDeclaration(node)) return;
-    if (ts.isIdentifier(node)) {
+    if (ts.isIdentifier(node) && readsBinding(ts, node)) {
       if (gone(node)) candidates.add(node.text);
       else uses.set(node.text, (uses.get(node.text) ?? 0) + 1);
     }
@@ -290,8 +281,8 @@ export function unusedImportEdits(ts: Ts, sf: TS.SourceFile, removed: TS.Node[])
       );
       continue;
     }
-    const end = sf.text[decl.end] === "\n" ? decl.end + 1 : decl.end;
-    edits.push({ start: decl.getStart(sf), end, text: "" });
+    const newline = /^\r?\n/.exec(sf.text.slice(decl.end, decl.end + 2))?.[0] ?? "";
+    edits.push({ start: decl.getStart(sf), end: decl.end + newline.length, text: "" });
   }
   return edits;
 }

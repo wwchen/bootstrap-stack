@@ -222,7 +222,6 @@ describe("toolchain", () => {
         "src/app/(auth)/sign-in-without-mail.tsx",
         "src/app/api/auth/[...all]/route.ts",
         "src/app/api/auth/without-mail/route.ts",
-        "src/lib/assume.ts",
         "src/proxy.ts",
       ]);
     });
@@ -249,6 +248,17 @@ describe("toolchain", () => {
         expect(head, path).toContain(line);
       }
     });
+  });
+
+  // The app's code reads the address as `auth.signInPath`, and its tests from the same setting: an app that chooses another address in `stack.config.ts` edits nothing else. A longer name, such as sign-in's component `sign-in-without-mail`, is not the address.
+  it("no template file writes out the sign-in page's address", () => {
+    const template = fileURLToPath(new URL("template/", repoRoot));
+    const writingIt = readdirSync(template, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => `${entry.parentPath}/${entry.name}`)
+      .filter((path) => /\/sign-in(?![\w-])/.test(readFileSync(path, "utf8")))
+      .map((path) => relative(template, path));
+    expect(writingIt).toEqual([]);
   });
 
   // The template's env gives `defineEnv` the generated fragments (every composed package's variables), so adding a package adds its variables with no edit here; the database's own opt-ins are in its fragment.

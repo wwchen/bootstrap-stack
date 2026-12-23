@@ -2,7 +2,7 @@
 import { createAuth } from "@wwchen/stack-auth";
 import { betterAuthProvider } from "@wwchen/stack-auth/better-auth";
 import { account, appUser, assumeEvent, session, verification } from "../db/schema.ts";
-import { assume } from "./assume.ts";
+import { authConfig } from "../stack/settings.ts";
 import { db } from "./db.ts";
 import { env } from "./env.ts";
 import { mailer } from "./mail.ts";
@@ -15,6 +15,6 @@ export const auth = createAuth({
     secret: env.BETTER_AUTH_SECRET,
     mailer,
   }),
-  // Who may view the app as a user, impersonate someone and sign in without mail: `stack.config.ts`'s settings, which `stack sync` writes to `./assume.ts`.
-  assume,
+  // `stack.config.ts`'s settings for sign-in, which `stack sync` writes to `../stack/settings.ts`: the sign-in page's address, the pages anyone may see, and who may view the app as a user, impersonate someone and sign in without mail.
+  config: authConfig,
 });

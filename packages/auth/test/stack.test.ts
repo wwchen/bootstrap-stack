@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
@@ -13,9 +12,6 @@ const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url),
   files: string[];
   exports: Record<string, unknown>;
 };
-
-/** The repository's root, whose Biome the proxy's layout is checked with. */
-const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 
 describe("authSettings", () => {
   it("tags the settings with the package they are for", () => {
@@ -51,12 +47,11 @@ describe("the auth factory", () => {
     expect(loaded).toBe(false);
   });
 
-  it("owns the proxy, the auth routes, the resolved assume settings, the sign-in actions and components, shipped under files/", () => {
+  it("owns the proxy, the auth routes, the sign-in actions and components, shipped under files/", () => {
     const paths = [
       "src/proxy.ts",
       "src/app/api/auth/[...all]/route.ts",
       "src/app/api/auth/without-mail/route.ts",
-      "src/lib/assume.ts",
       "src/app/(auth)/actions.ts",
       "src/app/(auth)/assume-banner.tsx",
       "src/app/(auth)/assume-picker.tsx",
@@ -74,125 +69,44 @@ describe("the auth factory", () => {
     expect(pkg.files).toContain("files");
   });
 
-  describe("the proxy's public paths", () => {
+  it("ships each owned file as it is written, whatever the settings", () => {
     const loader = async () => ({}) as never;
-    /** The proxy as `stack sync` writes it for these settings' factory. */
-    const proxyText = (built: ReturnType<typeof auth>) => {
-      const file = built.files.find((f) => f.path === "src/proxy.ts");
-      if (file === undefined) throw new Error("no src/proxy.ts");
-      const text = readFileSync(file.source, "utf8");
-      return file.render ? file.render(text) : text;
-    };
-    /** What the repo's Biome makes of `text`, formatted with the stack's shared config: run from the repository's root, which is where Biome applies that config to a path on stdin. */
-    const formatted = (text: string) => {
-      const res = spawnSync(
-        join(repoRoot, "node_modules/.bin/biome"),
-        [
-          "format",
-          `--config-path=${join(repoRoot, "packages/stack/configs/biome.json")}`,
-          "--stdin-file-path=src/proxy.ts",
-        ],
-        { cwd: repoRoot, encoding: "utf8", input: text },
-      );
-      expect(res.status, res.stderr).toBe(0);
-      return res.stdout;
-    };
-
-    it("writes the proxy as shipped when the app names none", () => {
-      const shipped = readFileSync(new URL("../files/src/proxy.ts", import.meta.url), "utf8");
-      expect(proxyText(auth({ auth: loader }))).toBe(shipped);
-      expect(proxyText(auth({ auth: loader, publicPaths: [] }))).toBe(shipped);
+    const { files } = auth({
+      auth: loader,
+      signInPath: "/login",
+      publicPaths: ["/", "/about"],
+      assume: { impersonate: { production: false } },
     });
+    expect(files).toEqual(auth({ auth: loader }).files);
+  });
 
-    it("writes the app's public paths into the proxy", () => {
-      const text = proxyText(
-        auth({ auth: loader, publicPaths: ["/", "/privacy", "/legal/terms"] }),
-      );
-      expect(text).toContain(
-        'const publicPaths = ["/", "/privacy", "/legal/terms"];\n\nexport const proxy = sessionProxy({ publicPaths });\n',
-      );
-      expect(text).not.toContain("sessionProxy();");
+  it("gives the running app its resolved settings", () => {
+    const { runtime } = auth({
+      auth: async () => ({}) as never,
+      signInPath: "/login",
+      publicPaths: ["/"],
+      assume: { impersonate: { production: false } },
     });
-
-    it("lays the list out as Biome does, on one line or one path a line", () => {
-      const short = proxyText(auth({ auth: loader, publicPaths: ["/privacy"] }));
-      const long = proxyText(
-        auth({
-          auth: loader,
-          publicPaths: Array.from({ length: 8 }, (_, i) => `/page-number-${i}`),
-        }),
-      );
-      expect(long).toContain('const publicPaths = [\n  "/page-number-0",\n');
-      for (const text of [short, long]) expect(text).toBe(formatted(text));
-    });
-
-    it("refuses a path the proxy cannot match, one line per path, naming the fix", () => {
-      expect(() =>
-        auth({ auth: loader, publicPaths: ["privacy", "/terms/", "/a b", "/ok"] }),
-      ).toThrow(
-        [
-          'stack.config.ts: authSettings publicPaths "privacy" is not a page path: write it as / or /segment/segment, in letters, digits and - . _ ~, with no trailing /.',
-          'stack.config.ts: authSettings publicPaths "/terms/" is not a page path: write it as / or /segment/segment, in letters, digits and - . _ ~, with no trailing /.',
-          'stack.config.ts: authSettings publicPaths "/a b" is not a page path: write it as / or /segment/segment, in letters, digits and - . _ ~, with no trailing /.',
-        ].join("\n"),
-      );
+    expect(runtime.settings).toEqual({
+      name: "authConfig",
+      type: { from: "@wwchen/stack-auth", name: "AuthConfig" },
+      value: {
+        signInPath: "/login",
+        publicPaths: ["/"],
+        assume: {
+          viewAsUser: { production: true, preview: true, development: true },
+          impersonate: { production: false, preview: "act", development: "act" },
+          signInWithoutMail: { preview: "secret", development: true },
+        },
+      },
     });
   });
 
-  describe("the assume settings", () => {
-    const loader = async () => ({}) as never;
-    const shipped = readFileSync(new URL("../files/src/lib/assume.ts", import.meta.url), "utf8");
-    /** `src/lib/assume.ts` as `stack sync` writes it for these settings' factory. */
-    const assumeText = (built: ReturnType<typeof auth>) => {
-      const file = built.files.find((f) => f.path === "src/lib/assume.ts");
-      if (file?.render === undefined) throw new Error("no rendered src/lib/assume.ts");
-      return file.render(readFileSync(file.source, "utf8"));
-    };
-
-    it("writes the resolved settings", () => {
-      expect(assumeText(auth({ auth: loader }))).toBe(shipped);
-      expect(shipped).toContain(
-        'export const assume: AssumeConfig = {\n  viewAsUser: { production: true, preview: true, development: true },\n  impersonate: { production: "see", preview: "act", development: "act" },\n  signInWithoutMail: { preview: "secret", development: true },\n};\n',
-      );
-      const text = assumeText(
-        auth({
-          auth: loader,
-          assume: { impersonate: { production: false }, signInWithoutMail: { preview: true } },
-        }),
-      );
-      expect(text).toContain(
-        'export const assume: AssumeConfig = {\n  viewAsUser: { production: true, preview: true, development: true },\n  impersonate: { production: false, preview: "act", development: "act" },\n  signInWithoutMail: { preview: true, development: true },\n};\n',
-      );
-      expect(text.split("export const assume")[0]).toBe(shipped.split("export const assume")[0]);
-      // As Biome lays it out, so the app's lint passes on what sync wrote.
-      const res = spawnSync(
-        join(repoRoot, "node_modules/.bin/biome"),
-        [
-          "format",
-          `--config-path=${join(repoRoot, "packages/stack/configs/biome.json")}`,
-          "--stdin-file-path=src/lib/assume.ts",
-        ],
-        { cwd: repoRoot, encoding: "utf8", input: text },
-      );
-      expect(res.status, res.stderr).toBe(0);
-      expect(res.stdout).toBe(text);
-    });
-
-    it("refuses signInWithoutMail.production in stack.config.ts", () => {
-      expect(() =>
-        auth({ auth: loader, assume: { signInWithoutMail: { production: true } } as never }),
-      ).toThrow(
-        "stack.config.ts: authSettings assume.signInWithoutMail.production is not a setting: signing in without mail is never available in production",
-      );
-    });
-
-    it("refuses an unsupported value, naming it", () => {
-      expect(() =>
-        auth({ auth: loader, assume: { impersonate: { preview: "edit" } } as never }),
-      ).toThrow(
-        'stack.config.ts: authSettings assume.impersonate.preview has an unsupported value: "edit"',
-      );
-    });
+  // `config.test.ts` covers each refusal.
+  it("refuses to build with settings that do not resolve", () => {
+    expect(() => auth({ auth: async () => ({}) as never, signInPath: "login" })).toThrow(
+      'stack.config.ts: authSettings signInPath "login" is not an address for the sign-in page',
+    );
   });
 
   // Its owned route and sign-in actions import `auth` from `@/lib/auth`, and `stack.config.ts`'s loader imports it for the user commands: the app writes it.
@@ -238,7 +152,7 @@ describe("the auth factory", () => {
   });
 
   it("gives its env fragment, for the app's generated env module", () => {
-    expect(composed.runtime).toEqual({ env: { from: "@wwchen/stack-auth/env", name: "authEnv" } });
+    expect(composed.runtime.env).toEqual({ from: "@wwchen/stack-auth/env", name: "authEnv" });
     expect(Object.keys(pkg.exports)).toContain("./env");
   });
 

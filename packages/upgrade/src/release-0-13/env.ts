@@ -1,8 +1,9 @@
 // The app's env stops listing `connectionsEnv` after the generated `fragments`, which carries it once the app lists `@wwchen/stack-connections`: `defineEnv({ fragments: [...fragments, connectionsEnv] })` becomes `defineEnv({ fragments })`, and a fragment of the app's own stays after `fragments`. Listed twice, `defineEnv` throws "TOKEN_ENCRYPTION_KEY is defined twice" when the app starts.
 import type * as TS from "typescript";
 import { CONNECTIONS, CONNECTIONS_PKG, ENV } from "../modules.ts";
+import { GENERATED_ENV } from "../paths.ts";
 import { type TemplateComment, templateCommentEdits } from "../release-0-10/comments.ts";
-import { generatedFrom, isGenerated, unusedImportEdits } from "../release-0-11/env.ts";
+import { generatedFrom, unusedImportEdits } from "../release-0-11/env.ts";
 import {
   bindingsOf,
   calls,
@@ -10,6 +11,7 @@ import {
   type FileChange,
   findProperty,
   NO_CHANGE,
+  namesModule,
   propertyValue,
   rewriteElements,
   type Todo,
@@ -55,7 +57,7 @@ export function connectionsEnvEdit(lists: (pkg: string) => boolean) {
       for (const el of bindings.elements) {
         if (
           (el.propertyName ?? el.name).text === GENERATED &&
-          isGenerated(path, decl.moduleSpecifier.text)
+          namesModule(path, decl.moduleSpecifier.text, GENERATED_ENV)
         )
           generated = el.name.text;
       }

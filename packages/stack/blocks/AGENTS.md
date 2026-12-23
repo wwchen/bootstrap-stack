@@ -34,3 +34,4 @@ The request hook is `src/proxy.ts`, not `middleware.ts`. Next's own agent rules 
 3. Mutations require JSON and a same-origin request.
 4. Previews get their own secrets and no production third-party keys.
 5. Never write a deployment's domain in the repo. Name variables (`APP_URL`), never a host.
+6. An origin other than the app's own that a page loads from (an image, a script, a frame, a `fetch`) goes in `coreSettings({ allowedOrigins })` in `stack.config.ts`, by kind; then run `stack sync`. No code sets `Content-Security-Policy`: the stack sends it, on a production build and on a preview but not under `pnpm dev`, so a page that works there and not on a preview is usually missing an origin. Any script from a `scripts` origin runs in the app with the signed-in person's rights: list one only where every script it serves is trusted, never a public package CDN.
