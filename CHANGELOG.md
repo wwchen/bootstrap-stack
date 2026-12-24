@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.1](https://github.com/wwchen/bootstrap-stack/compare/v0.17.0...v0.17.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **auth:** serve sign-in's routes in an app that sets trailingSlash ([#79](https://github.com/wwchen/bootstrap-stack/issues/79)) ([0850af7](https://github.com/wwchen/bootstrap-stack/commit/0850af71b08cc142ef368d9a92d5dbcec511935a))
+
 ## [0.17.0](https://github.com/wwchen/bootstrap-stack/compare/v0.16.0...v0.17.0) (2026-12-23)
 
 
