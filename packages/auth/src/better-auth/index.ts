@@ -328,6 +328,8 @@ function createInstance(
       },
     },
     advanced: {
+      // An app that sets Next's `trailingSlash` has every request here sent to its path with a slash at the end: an emailed link, Google's answer, sign-out. With this, Better Auth serves both spellings of a path; without it, that one is a 404.
+      skipTrailingSlashes: true,
       // `appUser.id` is a uuid column, and app tables' foreign keys point at it. Generated here for all four tables: Better Auth's `"uuid"` setting leaves it to a database default, which the text ids of `session`, `account` and `verification` do not have.
       database: { generateId: () => randomUUID() },
       defaultCookieAttributes: {

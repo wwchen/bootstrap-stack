@@ -458,6 +458,26 @@ describe("Google", () => {
     expect(location.searchParams.get("error")).toBe("signup_disabled");
   });
 
+  // Where Next sends Google's answer in an app that sets `trailingSlash`.
+  it("signs an added user in when Google's answer arrives at the path with a trailing slash", async () => {
+    const who = freshGoogle();
+    await h.provider.users.add(who.email);
+    const { result, setCookies } = await inServerAction({}, () =>
+      google.signIn.oauth("google", "/things", "/sign-in?next=%2Fthings"),
+    );
+    if (!result.ok || !result.redirect) throw new Error("no redirect");
+
+    const location = await returnFromGoogle(
+      google,
+      who,
+      result.redirect,
+      setCookies,
+      "/callback/google/",
+    );
+
+    expect(`${location.pathname}${location.search}`).toBe("/things");
+  });
+
   it("answers unavailable for a provider that is not configured", async () => {
     expect(await google.signIn.oauth("github", "/", "/sign-in?next=%2F")).toEqual({
       ok: false,

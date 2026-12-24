@@ -190,6 +190,8 @@ Resend's free plan allows few sending domains, so several apps can share one ver
 
 On Vercel's Hobby plan crons run at most daily. For anything more frequent, point an external uptime monitor (UptimeRobot, say) at the job route with the header `Authorization: Bearer <CRON_SECRET>`. Jobs answer only that bearer secret (set `CRON_SECRET` in Vercel; Vercel's own cron sends it too). The health route `/api/health` never wakes the database unless called with `HEALTH_TOKEN` as the bearer.
 
+**An app that sets Next's `trailingSlash`** needs the slash in each cron's `path` in `vercel.json`, and in the URL a monitor calls: `/api/cron/daily/`, not `/api/cron/daily`, which is the path a new app starts with. Next answers the path without it with a redirect, Vercel's cron does not follow one, and the job never runs.
+
 ## 7. Shared free-plan budgets
 
 Apps on one Vercel Hobby account draw on the same allowances (daily cron schedules only, 60s function limit), and Neon's free plan limits compute hours per project. Track each app's crons, function time and mail outside this repository, and if a new app pushes the account past a limit, move a schedule to an external monitor or retire a cron first.

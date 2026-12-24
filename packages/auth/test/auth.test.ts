@@ -315,6 +315,22 @@ describe("handler", () => {
     expect(response.headers.get("location")).toBe(`${BASE_URL}/things`);
     expect(sessionCookie(response)).toBeDefined();
   });
+
+  // Where Next sends every `/api/auth/*` request of an app that sets `trailingSlash`.
+  it("serves a magic link's verification at the path with a trailing slash", async () => {
+    await h.provider.users.add("slash@example.com");
+    const before = countSinkLines(h.sink);
+    expect(
+      await h.provider.signIn.magicLink("slash@example.com", "/things", "/sign-in?next=%2Fthings"),
+    ).toEqual({ ok: true });
+    const link = new URL(await waitForLink(h.sink, before, 2_000));
+    link.pathname += "/";
+
+    const response = await auth().handler(new Request(link));
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe(`${BASE_URL}/things`);
+    expect(sessionCookie(response)).toBeDefined();
+  });
 });
 
 describe("sessions", () => {

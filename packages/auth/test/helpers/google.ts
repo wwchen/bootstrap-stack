@@ -101,13 +101,14 @@ export async function redirectSignIn(
 }
 
 /**
- * The second half of the redirect flow: Google, sent the browser at `url` with the flow's `setCookies`, sends it back to /callback/google as `who`. Returns where Better Auth sends it.
+ * The second half of the redirect flow: Google, sent the browser at `url` with the flow's `setCookies`, sends it back to `callback` as `who`. Returns where Better Auth sends it.
  */
 export async function returnFromGoogle(
   provider: AuthProvider,
   who: GoogleIdentity,
   url: string,
   setCookies: readonly string[],
+  callback = "/callback/google",
 ): Promise<URL> {
   const state = new URL(url).searchParams.get("state");
   const cookie = setCookies.map((value) => value.split(";")[0]).join("; ");
@@ -115,7 +116,7 @@ export async function returnFromGoogle(
   const restore = stubGoogle(who);
   try {
     const back = await provider.handler(
-      new Request(`${BASE_URL}/api/auth/callback/google?code=c&state=${state}`, {
+      new Request(`${BASE_URL}/api/auth${callback}?code=c&state=${state}`, {
         headers: { cookie },
       }),
     );

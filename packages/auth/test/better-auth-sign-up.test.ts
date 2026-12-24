@@ -611,14 +611,16 @@ describe("what one request to /api/auth stores", () => {
   it("cuts the name a link request carries to 100 characters", async () => {
     const email = "open-name@example.com";
 
-    const stored = await storedBy(async () => {
-      const response = await handlerOf(open)(
-        post("/sign-in/magic-link", { email, name: `  ${"N".repeat(5_000)}` }),
-      );
-      expect(response.status).toBe(200);
-    });
+    for (const path of ["/sign-in/magic-link", "/sign-in/magic-link/"]) {
+      const stored = await storedBy(async () => {
+        const response = await handlerOf(open)(
+          post(path, { email, name: `  ${"N".repeat(5_000)}` }),
+        );
+        expect(response.status, path).toBe(200);
+      });
 
-    expect(stored).toEqual({ type: "magic-link", email, name: "N".repeat(100) });
+      expect(stored, path).toEqual({ type: "magic-link", email, name: "N".repeat(100) });
+    }
   });
 
   it("refuses an email longer than 254 characters", async () => {

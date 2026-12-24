@@ -52,14 +52,16 @@ describe.each([
     async (route) => {
       const provider = build();
       for (const method of ["GET", "POST"]) {
-        const response = await provider.handler(
-          new Request(`${BASE_URL}/api/auth${route}`, {
-            method,
-            headers: { "content-type": "application/json", origin: BASE_URL },
-            ...(method === "POST" ? { body: "{}" } : {}),
-          }),
-        );
-        expect(response.status, `${method} ${route}`).toBe(404);
+        for (const path of [route, `${route}/`]) {
+          const response = await provider.handler(
+            new Request(`${BASE_URL}/api/auth${path}`, {
+              method,
+              headers: { "content-type": "application/json", origin: BASE_URL },
+              ...(method === "POST" ? { body: "{}" } : {}),
+            }),
+          );
+          expect(response.status, `${method} ${path}`).toBe(404);
+        }
       }
     },
   );
@@ -67,10 +69,12 @@ describe.each([
   it("answers 404 through createAuth's handler too", async () => {
     const auth = createAuth({ provider: build(), config: authConfig() });
     for (const route of PASSWORD_ROUTES.map(concrete)) {
-      const response = await auth.handler(
-        new Request(`${BASE_URL}/api/auth${route}`, { method: "POST", body: "{}" }),
-      );
-      expect(response.status, route).toBe(404);
+      for (const path of [route, `${route}/`]) {
+        for (const init of [{ method: "POST", body: "{}" }, { method: "GET" }]) {
+          const response = await auth.handler(new Request(`${BASE_URL}/api/auth${path}`, init));
+          expect(response.status, `${init.method} ${path}`).toBe(404);
+        }
+      }
     }
   });
 });
