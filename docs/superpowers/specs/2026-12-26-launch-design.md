@@ -28,7 +28,7 @@ The stack is measured by how little it takes to create an app of each kind. Crea
 | … with Google sign-in | one more: make the keys at Google |
 
 - It lists everything it will do and creates nothing until the owner says yes.
-- It is safe to run again, at any point and on any app: it does what is missing and nothing else.
+- It is safe to run again, at any point and on any app. Until production has run it does what is missing; once production has run it changes nothing the app runs on, and names what is missing.
 - It says an app is live only after the site answers and `stack doctor` finds no error. On a new app it leaves the doctor with no warning either.
 - The first pull request's preview builds and signs people in with no further setup, unless the app requires a variable of its own, which `launch` names.
 - A package brings its own steps, so an app is asked only about what it has, and a new package joins without a change to infra.
@@ -38,6 +38,8 @@ The stack is measured by how little it takes to create an app of each kind. Crea
 - Buying a domain, moving to a paid plan, or adding a custom domain to the Vercel project.
 - The second Vercel project for Storybook previews, and `STACK_BOT_TOKEN` (project 4).
 - Schedules more often than daily (project 5), and any monitor outside the stack.
+- Changing an app that is already live: adding a database or mail to it, or repairing its settings. `launch` names what it lacks, and the runbook has the steps.
+- An app in a subfolder of a repository. `launch` says so and stops, and the runbook has the steps.
 - Preparing a laptop for development. `stack dev-setup` does that, and `launch` ends by naming it.
 - Undoing a launch. It names what it made, and the owner deletes it at each service.
 - Signing in without a person. An app's owner signs in to each tool once, in a browser or with a key of the tool's own.
@@ -45,7 +47,9 @@ The stack is measured by how little it takes to create an app of each kind. Crea
 ## Anti-goals
 
 - **A second run that changes something.** Nothing that exists is overwritten, replaced or deleted, whoever made it.
+- **A live app given another database, other secrets or new code.**
 - **Production's data or secrets in a preview.**
+- A file Git ignores, uploaded to Vercel.
 - A secret printed, written to a file, or put in a program's arguments, where `ps` shows it.
 - "Live" said of a site nobody has checked.
 - Taking over something because its name matches: an existing repository, project or database is used only when the app is already linked to it or the owner says so.
@@ -76,6 +80,7 @@ A members' site, on a machine that is signed in to all four tools and a mail dom
 ```
 $ pnpm exec stack launch
 my-app: hosting, database, sign-in, mail
+Signed in: GitHub you, Vercel acme, Neon Mine
 
   Send mail from? [My App <login@mail.example.com>]
   First admin's email? [you@example.com]
@@ -131,50 +136,54 @@ Checked: the site answers; setup check: no errors, no warnings
 Live: https://my-app.vercel.app
 ```
 
+On a live app that lacks something, the middle line is instead a list: each missing thing, and the command or the runbook section that adds it.
+
 The wording is a starting point. The order, the numbering, the single yes and what each ending says are decided.
 
 ## How a run goes
 
-1. **Tools.** The tools the app's packages need, each installed and at least the lowest version the stack knows. One missing or too old stops the run with the line that installs it. One not signed in: `launch` offers to run that tool's own sign-in, and the tool opens the browser.
-2. **Look.** Every step looks at what exists and answers *done*, *to do* (a line for the list) or *only you* (what, where and why). The looks run in the steps' order, because one can need another's answer: the Vercel project says whether Production has a database, and that decides what the database step asks. A step that depends on something not made yet says *to do*.
+1. **Tools.** The tools the app's packages need, each installed and at least the lowest version the stack knows. One missing or too old stops the run with the line that installs it. One not signed in: `launch` offers to run that tool's own sign-in, and the tool opens the browser. The tools run without the variables that would point them at another app: `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID`, which Vercel's tool obeys before the folder's own link, `NEON_PROJECT_ID`, and `RESEND_API_KEY`, which replaces Resend's sign-in. `launch` passes each id itself.
+2. **Look.** Every step looks at what exists and answers *done*, *to do* (a line for the list) or *only you* (what, where and why). The looks run in the steps' order, because one can need another's answer: the Vercel project says whether Production has a database, and that decides what the database step asks. A step that depends on something not made yet says *to do*. A list a service gives in pages is read to its end.
 3. **Ask.** Everything it needs to know, before anything is made, so the owner can say yes and walk away until an *only you* step stops it. A question with one possible answer is not asked. The one thing asked later is Google's keys, because the address Google needs exists only once the Vercel project does.
-4. **List, then one yes.** Anything but yes ends the run with nothing made.
+4. **List, then one yes.** The list names the account it will use at GitHub, Vercel and Neon (Resend's tool cannot say whose it is), and every value it took from the environment, by name. Anything but yes ends the run with nothing made.
 5. **Do.** In order. A step that fails stops the run: it names the step, the tool's own message stays on the screen, and it says that running again carries on from there. An *only you* step waits for Enter, looks again, and can be skipped when the rest does not need it.
-6. **Check.** The production address answers `/api/health` with 200, and `stack doctor` has no error. Then "Live", or what is wrong.
+6. **Check.** The production address answers `/api/health`, asked with `HEALTH_TOKEN` where the app has one, because without it the route answers 200 and checks nothing; no package's check fails, the database's among them; and `stack doctor` has no error. Then "Live", or what is wrong. When it cannot read the token, it says that the database was not checked.
 
-It exits 0 when no step is left, else 1.
+It exits 0 when no step is left, else 1. Google's keys, once skipped, and the app's own variables are notes, not steps left.
+
+**Once production has run**, steps 1 to 7 only look. Nothing is written to Vercel, Neon or Resend, for Production or for Preview, and nothing is deployed: `launch` names each thing that is missing. A run that got as far as the deploy finished those steps before it, so what can be left of a launch is the first admin and the repository, and those it still does. It still links a folder that has no link, and asks Resend to check a domain that is not verified.
 
 ## The steps
 
 | Order | Step | Package | Done when |
 |---|---|---|---|
 | 1 | Commit, and the Vercel project | infra | the folder has a commit and is linked |
-| 2 | Google's keys, in an app that offers Google | auth | Production has both |
+| 2 | Google's keys, in an app that offers Google | auth | Production has both, or the owner skipped it |
 | 3 | Neon project | db | the folder is linked (`.neon`) or `NEON_PROJECT_ID` names one |
-| 4 | `seed` and `preview` branches | db | both exist |
+| 4 | `seed` and `preview` branches | db | both exist, and `preview` was cut from `seed` |
 | 5 | Mail domain and keys | notify | the sender's domain is verified in Resend, and Production and Preview each have a key |
 | 6 | Settings | infra, from every package's list | every name on the list is set for its environments |
-| 7 | Deploy | infra | production is running, and is newer than every Production setting |
+| 7 | Deploy | infra | production has run |
 | 8 | First admin | auth | production has an admin |
-| 9 | Repository | infra | `origin` exists and the Vercel project is connected to it |
+| 9 | Repository | infra | `origin` has the main branch, and the Vercel project is connected to it |
 
 **Commit.** A folder with no commit yet gets one, of everything Git does not ignore; its message is the builder's. A folder with commits and uncommitted changes, or on a branch other than the main one, stops the run when production has never run: what is deployed is always a commit on the main branch.
 
-**Vercel project.** The list names the team when the owner has more than one. A folder that has an `origin` but no link (a second machine, a fresh clone) may belong to an app that is already live, so `launch` first looks for the team's projects connected to that repository and offers those, leaving out the Storybook one by its root directory.
+**Vercel project.** The list names the team when the owner has more than one. A folder that has an `origin` but no link (a second machine, a fresh clone) may belong to an app that is already live, so `launch` first looks for the team's projects connected to that repository and offers those, leaving out the Storybook one by its root directory. It asks even when there is only one.
 
-**Google's keys.** An *only you* step that can be skipped: it shows the redirect address, from the domain Vercel gave the project, and takes the two values. Skipped, the app goes live without the Google button, and the ending names the step.
+**Google's keys.** An *only you* step that can be skipped: it shows the redirect address, from the domain Vercel gave the project, and takes the two values. Skipped, the app goes live without the Google button, and the ending says how to add the keys later.
 
 **Neon project.** In `aws-us-east-1`, beside the region Vercel runs functions in by default, unless the owner says otherwise. The step writes the project's and the organization's ids to `.neon`, the file Neon's own tool keeps them in, which every app with the database already ignores; it pins no branch.
 
-**`seed` and `preview`.** `stack neon seed` when there is no `seed`, then a `preview` cut from it when there is none. A `preview` that exists is used as it is: `launch` points Preview at it and never cuts it again, which would drop its data.
+**`seed` and `preview`.** `stack neon seed` when there is no `seed`, then a `preview` cut from it when there is none. A `preview` that exists is used as it is: `launch` points Preview at it and never cuts it again, which would drop its data. One that was not cut from `seed` may be a copy of production, so it is not used: this becomes an *only you* step that names the branch and `stack neon reset-preview`.
 
-**Mail domain.** The question offers an address on a domain already verified in Resend, when there is one. An address on a domain Resend does not know adds the domain, asks Resend to check it, and shows the records it wants. `EMAIL_FROM` is the final address from the start, so nothing has to change when the domain is verified, and the rest of the run does not wait for it. Until then the owner can sign in on a preview, which needs no mail. A later run learns the address from `EMAIL_FROM` itself, the one value `launch` reads back from Vercel. In an app that stored it as a secret, `launch` asks for the address when a mail setting is missing, and otherwise says that it did not check the domain.
+**Mail domain.** The question offers an address on a domain already verified in Resend, when there is one. An address on a domain Resend does not know adds the domain and shows the records it wants. Every run asks Resend to check a domain that is not verified yet, because Resend stops trying after a while. `EMAIL_FROM` is the final address from the start, so nothing has to change when the domain is verified, and the rest of the run does not wait for it. Until then the owner can sign in on a preview, which needs no mail. A later run learns the address from `EMAIL_FROM` itself, the one value `launch` reads back from Vercel. In an app that stored it as a secret, `launch` says that it did not check the domain.
 
-**Deploy.** From this folder when production has never run; when a production build is already going, it waits for that one instead of starting another. An app that is already live is never given new code by this command: when a Production setting is newer than the deployment that is serving, that deployment is redeployed so that the setting takes effect, and the list says so. This is read from Vercel's dates, so it holds when an earlier run stopped between the two. A new Preview setting redeploys nothing: the next preview has it.
+**Deploy.** Only when production has never run. What is uploaded is the commit, from a clean copy of it, and never this folder: Vercel's tool does not read `.gitignore`, and from the folder of an app in use it uploads `.env`, the file the runbook has the owner write production's URL to, the local database and the mailed sign-in links. When a production build is already going, `launch` waits for that one instead of starting another.
 
-**First admin.** After the deploy, whose build creates the tables. It asks production's database whether anyone is an admin and stops there if so. Otherwise it makes the address an admin, adding the user when there is none. Production's URL comes from Neon and reaches that one child process in its environment, with the opt-in the build's migration uses; no file is written.
+**First admin.** After the deploy, whose build creates the tables. It asks production's database whether anyone is an admin and stops there if so. Otherwise it makes the address an admin, adding the user when there is none. Production's URL comes from Neon and reaches that one child process in its environment, with the opt-in the build's migration uses; no file is written. It runs only against the project whose host is Production's `PRODUCTION_DATABASE_HOST`; otherwise the ending names the command.
 
-**Repository.** Last, so that until production runs nothing but this command starts a build: a fix committed after a failed deploy is not also built by a push. It creates the repository, pushes, then connects it, and connecting builds nothing. An app that has an `origin` keeps it, and `launch` never pushes to one. When Vercel cannot see the repository this is an *only you* step that can be skipped; the site is live by then, and `vercel deploy --prod` deploys it from the machine until Vercel is let in.
+**Repository.** Last, so that until production runs nothing but this command starts a build: a fix committed after a failed deploy is not also built by a push. It creates the repository, pushes, then connects it, and connecting builds nothing. It pushes only to a repository with no branches, so a run whose push failed is finished by the next one, and an `origin` that holds anything is never pushed to. It connects only a project that is connected to nothing, because the tool replaces a connection without asking; a project connected to another repository is left as it is and named. When Vercel cannot see the repository this is an *only you* step that can be skipped; the site is live by then, and the next run connects it.
 
 ## The settings on Vercel
 
@@ -198,13 +207,13 @@ Each package lists its variables; infra sets them all, each value on the tool's 
 - "Made" is 32 random bytes, base64.
 - The app offers Google when `src/lib/auth.ts` names `GOOGLE_CLIENT_ID`.
 - The app's own are the names in `.env.example` outside the stack's blocks. Before the first deploy `launch` asks for each that Production lacks, without showing what is typed; Enter skips it. It asks no more once production has run. The ending names each one Production or Preview lacks as a note, not as something left, because only the app knows which it can do without. A Preview value is never asked for: a preview does not get production's keys, and whether it has its own is the owner's choice.
-- A variable that exists for an environment is left alone, whatever it holds, and `stack doctor` reports what is wrong with it. `launch` reads no value back from Vercel but `EMAIL_FROM`, which is no secret.
+- A variable that exists for an environment is left alone, whatever it holds, and `stack doctor` reports what is wrong with it. `launch` reads back three values, all stored so that they can be read: `EMAIL_FROM`, `PRODUCTION_DATABASE_HOST`, and `HEALTH_TOKEN`, which it sends only to the production address. It asks Vercel for each by itself, never with `vercel env pull`, which writes every value to a file.
 
 ## Rules every step keeps
 
-- **What the app is linked to is the only claim.** Git's `origin`, `.vercel/project.json`, and `.neon` or `NEON_PROJECT_ID`. When the app is not linked and the service already has something by the name `launch` would use, it asks: use that one, or choose another name.
-- **A live app without a link is never given a second database.** When Production already has a `DATABASE_URL` and the folder names no Neon project, `launch` asks which project it is and creates none. The Vercel project is found first (above), so a fresh clone of a live app reaches this rule.
-- **`NEON_PROJECT_ID` left over from another app.** Every `stack` command reads the project from `.neon` first and from the variable when there is no such file, as Neon's own tool does; when both are there and differ, it says which one it used. In an app with no `.neon`, `launch` shows the name of the project the variable points at and asks whether it is this app's.
+- **What the app is linked to is the only claim.** Git's `origin`, `.vercel/project.json`, and `.neon` or `NEON_PROJECT_ID`. When the app is not linked and the service already has something by the name `launch` would use, it asks: use that one, or choose another name. It looks before it creates, because the tools do not tell: `vercel project create` reports success for a name that is taken, and `neon projects create` makes a second project.
+- **An app with a database is never given a second one.** When Production has a database URL and the folder names no Neon project, `launch` asks which project it is and creates none. `PRODUCTION_DATABASE_HOST` is written before either URL, so a run cut short between them can go on; when Production has a URL and that host is missing or is not the linked project's, `launch` writes no database setting and stops.
+- **`NEON_PROJECT_ID` left over from another app.** Every `stack` command reads the project from `.neon` first and from the variable when there is no such file, as Neon's own tool does; when both are there and differ, it says which one it used, and `stack neon seed` and `stack neon reset-preview` stop instead, because they delete branches. In an app with no `.neon`, `launch` shows the name of the project the variable points at and asks whether it is this app's.
 - **Previews never touch production.** The checks `stack neon seed` and `reset-preview` make today hold on this path too: no database URL is written for Preview that resolves to production's endpoint.
 - **A step's environment stays its own.** The database commands set `DATABASE_URL` in the process they run in; a step that does so runs in a child process.
 - **What a failed run leaves behind is named.** A Resend key whose value never reached Vercel cannot be used or read again; the next run makes another and says which one to delete.
@@ -223,25 +232,29 @@ The command's context gains a way to ask a question, with an answer that can be 
 
 ## Answering up front
 
-Every question has an option: `--repo`, `--team`, `--neon-org`, `--neon-project`, `--region`, `--mail-from`, `--admin` and `--yes`. A secret has none, because arguments are visible to other programs: it is read from the variable of the same name in `launch`'s own environment. With no terminal, `launch` asks nothing and opens no browser: it lists what it still needs, or what only the owner can do, and exits 1.
+Every question has an option: `--repo`, `--team`, `--neon-org`, `--neon-project`, `--region`, `--mail-from`, `--admin` and `--yes`. A secret has none, because arguments are visible to other programs: it is read from the variable of the same name in `launch`'s own environment, and the list says so before the yes, because it may be another app's. With no terminal, `launch` asks nothing and opens no browser: it lists what it still needs, or what only the owner can do, and exits 1.
 
 ## Constraints
 
 - Lowest versions, those this design was checked against: `vercel` 69.10.0, `neonctl` 9.23.0, `resend-cli` 2.36.0. `gh` at any 2.x.
 - The tools run through the context's `exec`, with an argument array and never a shell.
 - Neon's free plan and Resend's have limits on projects, domains and mail. A refusal is the tool's own message; `launch` does not count for them.
-- An app that never runs `stack launch` changes in one way: the database commands read `.neon` before `NEON_PROJECT_ID`. The two agree or the file is absent unless someone linked the folder to another project with Neon's own tool, and then the command says which it used. An upgrade needs no codemod.
+- An app that never runs `stack launch` changes in one way: the database commands read `.neon` before `NEON_PROJECT_ID`, as the rule above says. It has that file only if someone linked the folder with Neon's own tool. An upgrade needs no codemod.
 
 ## Testing
 
 - Every step against fakes of the four tools that keep state, so "run it again" is a test of each step: a second run makes nothing.
 - Each run cut short after each step, then run again to the end: one repository, one Vercel project, one Neon project, one value of each variable.
 - A run cut short after the settings and before the deploy: the next one deploys.
-- An app that is already live: linked and complete; linked with settings missing; live with no `.neon`; a fresh clone with neither link, whose Vercel project has another name; and with `NEON_PROJECT_ID` pointing at another app.
+- An app that is already live: linked and complete; linked with settings missing; live with no `.neon`; and a fresh clone with neither link, whose Vercel project has another name. In each, nothing is created, set or deployed at any service.
+- Another app's ids and keys exported (`VERCEL_ORG_ID` with `VERCEL_PROJECT_ID`, `NEON_PROJECT_ID`, `RESEND_API_KEY`): nothing reaches that app.
+- Every file Git ignores present in the folder: the upload holds the commit's files and no other.
+- A name already taken at each service; a `preview` cut from production; a repository created whose push failed; a project connected to another repository; an app in a subfolder.
+- A database that is down: the ending does not say "Live".
 - No secret in any argument list, in anything printed, or in any file, across a whole run.
 - The three kinds from the template: each is asked only about its own packages.
 
-**On real accounts.** The tools were read, not run: this design rests on their help and documentation. After the release that carries `launch`, its owner creates the three apps from the template and launches each from their own terminal, which gives the roadmap's counts. What to watch for: whether Resend makes a domain-limited key for a domain that is not verified yet (if not, the key is sending-only without the limit), what `vercel git connect` says when it cannot see the repository, that connecting a repository builds nothing, and the shape of each tool's JSON. Until that run the runbook keeps the steps by hand as they are, below `launch`.
+**On real accounts.** This design rests on the tools' help and documentation, and on running `vercel`, `neon` and `resend` against stand-in servers on one machine; none has been run on an account. The tests' fakes answer as those runs did. After the release that carries `launch`, its owner creates the three apps from the template and launches each from their own terminal, which gives the roadmap's counts. What to watch for: whether Resend makes a domain-limited key for a domain that is not verified yet (if not, the key is sending-only without the limit), what `vercel git connect` says when it cannot see the repository, that connecting a repository builds nothing, whether `gh`'s sign-in may push the template's workflow files, and the shape of each tool's JSON. Until that run the runbook keeps the steps by hand as they are, below `launch`.
 
 ## Documentation
 
