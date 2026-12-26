@@ -55,6 +55,8 @@ export const auth = createAuth({
 
 `config` is required, so an app whose auth object does not pass it fails typecheck instead of running the defaults while `stack.config.ts` says otherwise.
 
+**An app that sets Next's `basePath`** adds it to `baseURL`: with `basePath: "/app"` in `next.config.app.ts`, ``baseURL: `${env.APP_URL}/app` ``, where `APP_URL` is still the origin alone. Mailed links, Google's redirect URI (register `https://<host>/app/api/auth/callback/google` with Google) and the page a sign-in lands on are then under it. `next` and `signInPath` are written without it, as in Next's own `redirect()`. Two things do not follow it: the sign-in page's form for signing in without mail, which posts to `/api/auth/without-mail` at the origin (a JSON request to the route under the base works), and Next's answer to a server action whose form is posted before the page's JavaScript loads, a redirect to the path without the base. `trailingSlash` needs nothing: `/api/auth/*` is served with and without the slash.
+
 ## The sign-in page's address, and the pages anyone may see
 
 Both are settings in `stack.config.ts`. Run `stack sync` after a change to either:

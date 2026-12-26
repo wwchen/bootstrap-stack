@@ -48,7 +48,7 @@ export type BetterAuthProviderOptions = BaseOptions &
 type BaseOptions = {
   // biome-ignore lint/suspicious/noExplicitAny: the app's schema type is the app's; these tables are ours.
   db: NodePgDatabase<any>;
-  /** The app's public origin, e.g. `https://app.example.com`. Cookies are `Secure` when https. */
+  /** The app's public origin, e.g. `https://app.example.com`, with the app's `basePath` after it when `next.config.app.ts` sets one: `https://example.com/app`. Cookies are `Secure` when https. */
   baseURL: string;
   /** Better Auth's signing secret (32+ random characters). */
   secret: string;
@@ -72,6 +72,34 @@ const DAY = 60 * 60 * 24;
  * Where `sendMagicLink` puts the link instead of mailing it, while `linkWithoutMail` runs. Module-private: only `linkWithoutMail` opens one, so no request over HTTP and no other caller can turn the mail off.
  */
 const withoutMail = new AsyncLocalStorage<{ url: string | null }>();
+
+/** Where the app serves Better Auth, under its `basePath`. */
+const AUTH_ROUTES = "/api/auth";
+
+/** The `basePath` in `baseURL`, or "" for an app at the root of its origin. Better Auth also takes the full address of its own routes as a `baseURL`, so `/api/auth` at the end is not part of it. */
+function basePathOf(baseURL: string): string {
+  if (!URL.canParse(baseURL)) return "";
+  const path = new URL(baseURL).pathname.replace(/\/+$/, "");
+  return path.endsWith(AUTH_ROUTES) ? path.slice(0, -AUTH_ROUTES.length) : path;
+}
+
+/**
+ * The request at the address the browser asked for. Next takes the app's `basePath` off the URL it gives a route handler, and Better Auth routes by the whole path of its `baseURL`.
+ */
+function underBasePath(req: Request, basePath: string): Request {
+  const url = new URL(req.url);
+  if (basePath === "" || !url.pathname.startsWith(`${AUTH_ROUTES}/`)) return req;
+  url.pathname = `${basePath}${url.pathname}`;
+  // Built from the parts, not from `req`: Next may hand a route a proxy of its request, which the `Request` constructor does not take.
+  const init: RequestInit & { duplex: "half" } = {
+    method: req.method,
+    headers: req.headers,
+    body: req.body,
+    signal: req.signal,
+    duplex: "half",
+  };
+  return new Request(url, init);
+}
 
 /** The magic-link request `magicLink` and `linkWithoutMail` both make. */
 const magicLinkBody = (email: string, next: string, refusedAt: string) => ({
@@ -100,7 +128,10 @@ export function betterAuthProvider(opts: BetterAuthProviderOptions): AuthProvide
       windowSeconds: ttlSeconds,
     });
   }
-  const auth = createInstance(opts, ttlSeconds, limiter);
+  const basePath = basePathOf(opts.baseURL);
+  const auth = createInstance(opts, basePath, ttlSeconds, limiter);
+  /** A path of the app, as Next's `redirect()` takes one, as Better Auth must be given it: it redirects to what it gets, and adds no base. */
+  const at = (path: string) => `${basePath}${path}`;
 
   return rememberInstance(
     {
@@ -108,7 +139,7 @@ export function betterAuthProvider(opts: BetterAuthProviderOptions): AuthProvide
 
       ...(limiter ? { signUp: { paused: limiter.paused } } : {}),
 
-      handler: (req) => auth.handler(req),
+      handler: (req) => auth.handler(underBasePath(req, basePath)),
 
       async getSession(headers) {
         const current = await auth.api.getSession({ headers });
@@ -137,7 +168,7 @@ export function betterAuthProvider(opts: BetterAuthProviderOptions): AuthProvide
           if (email === null) return { ok: false, code: "invalid_email" };
           return attempt("magic-link request", () =>
             auth.api.signInMagicLink({
-              body: magicLinkBody(email, next, refusedAt),
+              body: magicLinkBody(email, at(next), at(refusedAt)),
               headers: new Headers(),
             }),
           );
@@ -150,7 +181,7 @@ export function betterAuthProvider(opts: BetterAuthProviderOptions): AuthProvide
           const result = await withoutMail.run(capture, () =>
             attempt("mail-free link request", () =>
               auth.api.signInMagicLink({
-                body: magicLinkBody(email, next, refusedAt),
+                body: magicLinkBody(email, at(next), at(refusedAt)),
                 headers: new Headers(),
               }),
             ),
@@ -166,8 +197,8 @@ export function betterAuthProvider(opts: BetterAuthProviderOptions): AuthProvide
             ({ url } = await auth.api.signInSocial({
               body: {
                 provider: "google",
-                callbackURL: next,
-                errorCallbackURL: refusedAt,
+                callbackURL: at(next),
+                errorCallbackURL: at(refusedAt),
                 disableRedirect: true,
               },
             }));
@@ -192,6 +223,7 @@ export function betterAuthProvider(opts: BetterAuthProviderOptions): AuthProvide
 /** `limiter` is present exactly when sign-up is open; it counts the mail and answers whether a link may be sent. */
 function createInstance(
   opts: BetterAuthProviderOptions,
+  basePath: string,
   ttlSeconds: number,
   limiter: LinkLimiter | null,
 ) {
@@ -201,7 +233,9 @@ function createInstance(
   const ttlMinutes = Math.round(ttlSeconds / 60);
 
   return betterAuth({
-    baseURL: opts.baseURL,
+    // Better Auth adds `/api/auth` to an origin and takes a URL with a path as the address of its routes, so one with a base is given whole.
+    baseURL:
+      basePath === "" ? opts.baseURL : `${new URL(opts.baseURL).origin}${basePath}${AUTH_ROUTES}`,
     secret: opts.secret,
     database: drizzleAdapter(db, {
       provider: "pg",
