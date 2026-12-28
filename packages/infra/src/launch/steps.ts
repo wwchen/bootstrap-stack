@@ -1,6 +1,6 @@
 // What `launch` does with its steps: looks at every one, lists what it will do, and after one yes does each in order, looking at it again before and after. The services are the only record of what is done.
 import type { LaunchOwner, LaunchState, LaunchStep } from "@wwchen/stack";
-import { messageOf, type Run, Stopped, Unanswered } from "./run.ts";
+import { messageOf, type Run, Stopped, Unanswered, Undecided } from "./run.ts";
 
 /** The project, the parts' `before-settings` steps with those that ask first, the settings, the deploy, the parts' `after-deploy` steps, the repository. */
 export function orderSteps(
@@ -43,6 +43,7 @@ async function lookAtAll(run: Run, steps: LaunchStep[]): Promise<LaunchState[] |
         break;
       }
       needs.add(error.message);
+      if (error instanceof Undecided) break;
     }
   }
   // The needs come first: a step passed over for want of an answer may be why a later look failed.

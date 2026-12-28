@@ -232,7 +232,7 @@ The command's context gains a way to ask a question, with an answer that can be 
 
 ## Answering up front
 
-Every question has an option: `--repo`, `--team`, `--project`, `--neon-org`, `--neon-project`, `--region`, `--mail-from`, `--admin` and `--yes`. A secret has none, because arguments are visible to other programs: it is read from the variable of the same name in `launch`'s own environment, and the list says so before the yes, because it may be another app's. With no terminal, `launch` asks nothing and opens no browser: it lists what it still needs, or what only the owner can do, and exits 1.
+Every question has an option: `--repo`, `--team`, `--project`, `--neon-org`, `--neon-project`, `--region`, `--mail-from`, `--admin` and `--yes`. A secret has none, because arguments are visible to other programs: it is read from the variable of the same name in `launch`'s own environment, and the list says so before the yes, because it may be another app's. With no terminal, `launch` asks nothing and opens no browser: it lists what it still needs, or what only the owner can do, and exits 1. While it is open which project that Vercel has is this app's, `--project` is all it lists, because what else is needed depends on it: a live app needs no sender and no admin.
 
 ## Constraints
 

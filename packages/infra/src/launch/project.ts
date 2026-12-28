@@ -12,7 +12,15 @@ import {
   writeProjectLink,
 } from "@wwchen/stack/vercel";
 import { takenName } from "./names.ts";
-import { choiceOf, inTeam, type Project, type Run, repositoryOf } from "./run.ts";
+import {
+  choiceOf,
+  inTeam,
+  type Project,
+  type Run,
+  repositoryOf,
+  Unanswered,
+  Undecided,
+} from "./run.ts";
 
 /** The root directory of a repository's Storybook project, whose files `@wwchen/stack-fe` puts there. */
 const STORYBOOK = "storybook-deploy";
@@ -239,6 +247,15 @@ async function deployedIn(run: Run, account: Account, repository: string): Promi
   }
 }
 
+/** The owner's answer to which project that Vercel has is this app's. Left open, it decides what else the run needs: a live app has its sender, its database and its admin already. */
+async function decided<T>(answer: Promise<T>): Promise<T> {
+  try {
+    return await answer;
+  } catch (error) {
+    throw error instanceof Unanswered ? new Undecided(error.message) : error;
+  }
+}
+
 /** The project the owner names or picks of those `repository` deploys to; undefined when none is this app's. So another is made for such a repository only when a person says so. */
 async function pickDeployed(
   run: Run,
@@ -256,14 +273,16 @@ async function pickDeployed(
         : `--project ${given}: ${repository} deploys to Vercel already, to ${labels}. Name one of its projects, or leave --project out and choose "None of these" at the terminal.`,
     );
   }
-  const answer = await run.answer({
-    question: `${repository} deploys to Vercel already. Which project is this app's?`,
-    option: "project",
-    choices: [
-      ...deployed.map(({ value, label }) => ({ value, label })),
-      { value: "", label: "None of these" },
-    ],
-  });
+  const answer = await decided(
+    run.answer({
+      question: `${repository} deploys to Vercel already. Which project is this app's?`,
+      option: "project",
+      choices: [
+        ...deployed.map(({ value, label }) => ({ value, label })),
+        { value: "", label: "None of these" },
+      ],
+    }),
+  );
   const picked = deployed.find(({ value }) => value === answer);
   // None of these leaves `--project` open: the name may still have to be asked for.
   if (!picked) run.forget("project");
@@ -313,12 +332,14 @@ async function chooseTarget(run: Run): Promise<Target> {
   workIn(run, account);
   const named = async (wanted: string) =>
     (await listProjects(run, account, { search: wanted })).find(({ name }) => name === wanted);
-  const { name, exists } = await takenName(run, {
-    option: "project",
-    service: "Vercel",
-    wanted: run.app.name,
-    exists: async (wanted) => (await named(wanted)) !== undefined,
-  });
+  const { name, exists } = await decided(
+    takenName(run, {
+      option: "project",
+      service: "Vercel",
+      wanted: run.app.name,
+      exists: async (wanted) => (await named(wanted)) !== undefined,
+    }),
+  );
   const taken = exists ? await named(name) : undefined;
   return { account, name, ...(taken && { project: projectOf(taken) }) };
 }

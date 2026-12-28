@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { launch } from "../src/launch/index.ts";
 import { takenName } from "../src/launch/names.ts";
 import { mainBranch, projectStep } from "../src/launch/project.ts";
+import { Undecided } from "../src/launch/run.ts";
 import { fakeContext } from "./helpers/context.ts";
 import {
   appFolder,
@@ -421,6 +422,11 @@ describe("a project that has the name", () => {
       "  --project: Vercel already has my-app. Type it again to use that one, or another name",
     ]);
     expect(on.changes).toEqual([]);
+
+    const undecided = await step(committedApp(), { projects });
+    await expect(undecided.step.look()).rejects.toBeInstanceOf(Undecided);
+    const account = await step(committedApp(), { teams: TWO_TEAMS });
+    await expect(account.step.look()).rejects.not.toBeInstanceOf(Undecided);
 
     const teams = await launched(committedApp(), { args: ["--yes"], teams: TWO_TEAMS });
     expect(teams.out.at(-1)).toBe(

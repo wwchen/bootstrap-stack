@@ -1,6 +1,6 @@
 import type { LaunchOwner, LaunchState, LaunchStep } from "@wwchen/stack";
 import { describe, expect, it } from "vitest";
-import { type Run, Unanswered } from "../src/launch/run.ts";
+import { type Run, Unanswered, Undecided } from "../src/launch/run.ts";
 import { orderSteps, runSteps } from "../src/launch/steps.ts";
 import { fakeRun } from "./helpers/launch.ts";
 
@@ -184,6 +184,20 @@ describe("runSteps", () => {
     expect(await runSteps(t.run, steps)).toEqual({ stopped: true, left: [] });
     expect(t.printed()).toEqual(["This run needs:", "  --mail-from", "  --admin"]);
     expect(t.world.did).toEqual([]);
+  });
+
+  it("looks no further than an answer that decides what the rest needs", async () => {
+    const t = await table({ args: ["--yes"] });
+    const needs = (name: string, error: Error) =>
+      t.step(name, { look: () => Promise.reject(error) });
+    const steps = [
+      needs("tools", new Unanswered("--team")),
+      needs("project", new Undecided("--project")),
+      needs("mail", new Unanswered("--mail-from")),
+      needs("database", new Error("never reached")),
+    ];
+    expect(await runSteps(t.run, steps)).toEqual({ stopped: true, left: [] });
+    expect(t.printed()).toEqual(["This run needs:", "  --team", "  --project"]);
   });
 
   it("stops at a look that fails, naming the step", async () => {

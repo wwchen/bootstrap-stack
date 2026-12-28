@@ -472,6 +472,34 @@ describe("an app that is live", () => {
     expect(code).toBe(0);
   });
 
+  it("is asked for no more than a run with no terminal can know: a fresh clone", async () => {
+    const at = await launched("everything");
+    unlink(at, ".neon", ".vercel");
+    const args: string[] = [];
+    const run = async (...added: string[]) => {
+      args.push(...added);
+      const { code, out, changes } = await launch(at, { answer: null }, ...args);
+      expect(changes).toEqual([]);
+      const from = out.indexOf("This run needs:");
+      return { code, out, needs: from < 0 ? [] : out.slice(from + 1) };
+    };
+
+    const first = await run();
+    expect(first.needs).toEqual([
+      "  --project: you/my-app deploys to Vercel already. Which project is this app's? One of my-app",
+    ]);
+    expect(first.code).toBe(1);
+    const second = await run("--project", "my-app");
+    expect(second.needs).toEqual([
+      expect.stringMatching(/^ {2}--neon-project: Production has a database\./),
+    ]);
+    expect(second.code).toBe(1);
+    const last = await run("--neon-project", "my-app", "--yes");
+    expect(last.needs).toEqual([]);
+    expect(last.out.at(-1)).toBe(LIVE);
+    expect(last.code).toBe(0);
+  });
+
   it("gets no second project when --team names another account than the one it is in", async () => {
     const at = app("members", { teams: TWO_TEAMS });
     expect((await launch(at, {}, "--team", "work")).code).toBe(0);
@@ -509,6 +537,19 @@ describe("an app that is live", () => {
       expect(code).toBe(1);
     },
   );
+});
+
+it("names every need at once when Vercel has nothing of the app's", async () => {
+  const at = app("everything", { teams: TWO_TEAMS });
+  const { code, out, changes } = await launch(at, { answer: null });
+  const needs = out.slice(out.indexOf("This run needs:") + 1);
+  expect(needs.map((line) => line.trim().split(":")[0])).toEqual([
+    "--team",
+    "--mail-from",
+    "--admin",
+  ]);
+  expect(changes).toEqual([]);
+  expect(code).toBe(1);
 });
 
 describe("an app that changes while the run waits", () => {

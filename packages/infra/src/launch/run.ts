@@ -52,6 +52,9 @@ export type Run = LaunchRun &
 /** A question nobody is there to answer; its message is the option or variable that would, with the question. */
 export class Unanswered extends Error {}
 
+/** One that decides what the rest of the run needs, so that no other need can be named before it is answered. */
+export class Undecided extends Unanswered {}
+
 /** The owner ended the run at a question; its message is the one line to print. */
 export class Stopped extends Error {}
 
