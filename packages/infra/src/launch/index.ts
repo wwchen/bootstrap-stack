@@ -3,6 +3,7 @@ import { BUILTIN_PACKAGE, type CommandContext, type LaunchPart } from "@wwchen/s
 import { type LaunchOptions, parseOptions } from "./options.ts";
 import { projectStep } from "./project.ts";
 import { createRun, messageOf, type Run } from "./run.ts";
+import { settingsStep } from "./settings.ts";
 import { inset, orderSteps, runSteps } from "./steps.ts";
 import { checkTools, infraTools } from "./tools.ts";
 
@@ -58,7 +59,13 @@ export async function launch(
 
   const steps = orderSteps(
     parts.flatMap((part) => part.steps ?? []),
-    { project: projectStep(run) },
+    {
+      project: projectStep(run),
+      settings: settingsStep(
+        run,
+        parts.flatMap((part) => part.variables ?? []),
+      ),
+    },
   );
   return ending(run, await runSteps(run, steps));
 }

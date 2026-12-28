@@ -31,7 +31,7 @@ export function newApp(): string {
   writeFiles(dir, {
     ".gitignore": "node_modules\n.vercel\n.env*\n!.env.example\n",
     ".env": "DATABASE_URL=postgres://localhost/my-app\n",
-    ".env.example": "DATABASE_URL=\n",
+    ".env.example": "# BEGIN:@wwchen/stack-db\nDATABASE_URL=\n# END:@wwchen/stack-db\n",
     "node_modules/next/index.js": "",
     "src/app/page.tsx": "export default () => null;\n",
   });

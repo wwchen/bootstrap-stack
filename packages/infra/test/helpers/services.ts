@@ -1,6 +1,7 @@
 // The services `stack launch` reaches, as one fake that keeps state: a service is a table of the calls it answers, each in the shape the real tool gave against a stand-in server. `git` is the real program, in the test's folder, for what stays there.
 import { execFile, execFileSync } from "node:child_process";
 import type { CommandContext } from "@wwchen/stack";
+import { linkedProject } from "@wwchen/stack/vercel";
 import { type Call, fakeTerminal } from "./context.ts";
 
 type Answer = { stdout: string; code: number };
@@ -24,7 +25,15 @@ export type VercelProject = {
     gitBranch: string | null;
     customEnvironmentId: string | null;
   }[];
-  envs: { id: string; key: string; type: string; target: string[]; gitBranch?: string }[];
+  /** `value` is kept for a test to read; the list of variables does not give it. */
+  envs: {
+    id: string;
+    key: string;
+    type: string;
+    target: string[];
+    gitBranch?: string;
+    value?: string;
+  }[];
 };
 
 export type Deployment = {
@@ -130,7 +139,7 @@ const vercelProject = (
   ...given,
 });
 
-function vercel(state: State, change: Change): Answers {
+function vercel(state: State, change: Change, secrets: string[], cwd?: string): Answers {
   const { user } = state;
   const personal = user.version === "northstar" ? [] : [user.id];
 
@@ -206,7 +215,37 @@ function vercel(state: State, change: Change): Answers {
     ],
     [
       /^api \/v10\/projects\/(?<id>[^/?\s]+)\/env(?<query>\?\S+)? --paginate --raw$/,
-      about(({ envs }) => json(envs)),
+      about(({ envs }) => json(envs.map(({ value: _value, ...meta }) => meta))),
+    ],
+    [
+      /^api \/v1\/projects\/(?<id>[^/?\s]+)\/env\/(?<env>[^/?\s]+)(?<query>\?\S+)? --raw$/,
+      (at, input) =>
+        about(({ envs }) => {
+          const found = envs.find(({ id }) => id === at.env);
+          if (!found) return refused;
+          const { value, ...meta } = found;
+          return json(found.type === "sensitive" ? meta : { ...meta, value });
+        })(at, input),
+    ],
+    [
+      /^env add (?<name>\S+) --environment (?<target>production|preview|development) (?<stored>--sensitive|--no-sensitive) --yes$/,
+      ({ name = "", target = "", stored }, input) => {
+        if (!cwd) throw new Error("vercel env add, in a test that gives services() no folder");
+        if (!input) throw new Error(`an empty value for ${name}`);
+        // It follows the folder's link.
+        const { id } = linkedProject({ cwd });
+        const project = state.projects.find((p) => p.id === id);
+        const there = project?.envs.some(
+          (v) => v.key === name && v.target.includes(target) && !v.gitBranch,
+        );
+        if (!project || there) return refused;
+        const type = stored === "--sensitive" ? "sensitive" : "encrypted";
+        if (type === "sensitive") secrets.push(input);
+        const env = { id: `env_${project.envs.length + 1}`, key: name, type, target: [target] };
+        project.envs.push({ ...env, value: input });
+        change(`vercel env add ${name} ${target}`);
+        return text("");
+      },
     ],
     [
       /^api \/v6\/deployments(?<query>\?\S+&limit=1(?!\d)\S*) --raw$/,
@@ -259,7 +298,10 @@ export function services(opts: ServiceOptions = {}) {
     changes.push(line);
     if (changes.length === cut) throw new Error(`cut short after "${line}"`);
   };
-  const tools: Record<string, Answers> = { gh: gh(), vercel: vercel(state, change) };
+  const tools: Record<string, Answers> = {
+    gh: gh(),
+    vercel: vercel(state, change, secrets, opts.cwd),
+  };
 
   const exec: CommandContext["exec"] = async (command, args, options) => {
     calls.push({ command, args, options });
