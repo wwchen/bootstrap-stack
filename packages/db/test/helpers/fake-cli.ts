@@ -45,6 +45,7 @@ export async function run(argv: string[], deps: FakeDeps): Promise<number> {
 }
 
 type Branch = { id: string; name: string; default: boolean; parent_id?: string };
+type Project = { id: string; name: string; org_id: string; region_id: string };
 
 /** Neon hosts: a branch's endpoint is `ep-<name>-1`, pooled adds `-pooler`. */
 export const hostOf = (branch: string, pooled: boolean): string =>
@@ -52,7 +53,7 @@ export const hostOf = (branch: string, pooled: boolean): string =>
 export const urlOf = (branch: string, pooled: boolean): string =>
   `postgres://user:s3cret@${hostOf(branch, pooled)}/db`;
 
-/** A fake `exec` that plays the Neon CLI over an in-memory branch list; other commands just succeed. */
+/** A fake `exec` that plays the Neon CLI over an in-memory list of projects and one of branches, which every project answers with; other commands just succeed. */
 export function fakeCli(
   opts: {
     env?: Env;
@@ -75,6 +76,16 @@ export function fakeCli(
     vercelEnvAddCode?: number;
     /** What `vercel api …/env` lists for the linked project: variable metadata, no values. */
     vercelEnvs?: unknown[];
+    /** The account's organizations; `Mine` alone by default. */
+    orgs?: { id: string; name: string }[];
+    /** The projects in them, in the first unless `org_id` says otherwise; none by default. */
+    projects?: (Partial<Project> & { id: string; name: string })[];
+    /** What `neon me` answers; undefined when nobody is signed in. */
+    me?: Record<string, unknown>;
+    /** Exit code of the child that runs `stack neon seed`; 0 by default. */
+    seedCode?: number;
+    /** `neon` commands, by their first words, that answer with the end of a connection string. */
+    garbled?: string[];
   } = {},
 ) {
   const defaultBranch = opts.defaultBranch ?? "production";
@@ -88,6 +99,14 @@ export function fakeCli(
     if (parent) b.parent_id = parent.id;
   }
   let nextId = branches.length;
+  const orgs = opts.orgs ?? [{ id: "org-1", name: "Mine" }];
+  const projects: Project[] = (opts.projects ?? []).map((project) => ({
+    org_id: orgs[0]?.id ?? "",
+    region_id: "aws-us-east-1",
+    ...project,
+  }));
+  /** What the tools wrote on the terminal about themselves: nothing of a `quiet` call. */
+  const screen: string[] = [];
   const calls: Call[] = [];
   const out: string[] = [];
   const err: string[] = [];
@@ -132,8 +151,51 @@ export function fakeCli(
         if (code === 0) vercelEnv[args[2] as string] = options?.input;
         return { stdout: "", code };
       }
+      if (command === "pnpm" && args.join(" ") === "exec stack neon seed") {
+        const code = opts.seedCode ?? 0;
+        const parent = branches.find((b) => b.default)?.id;
+        if (code === 0) {
+          branches.push({ id: `br-${nextId++}`, name: "seed", default: false, parent_id: parent });
+        }
+        return { stdout: "", code };
+      }
       if (command !== "neon") return { stdout: "", code: 0 };
       const [group, verb] = args;
+      const failed = (stderr: string) => {
+        if (options?.quiet) return { stdout: "", stderr, code: 1 };
+        screen.push(stderr);
+        return { stdout: "", code: 1 };
+      };
+      /** As the tool prints it with `--output json`; without that it is a table. */
+      const json = (value: unknown) => ({
+        stdout: args.join(" ").includes("--output json") ? JSON.stringify(value) : "a table",
+        code: 0,
+      });
+      const given = (option: string) => args[args.indexOf(option) + 1] as string;
+      if (opts.garbled?.some((words) => args.join(" ").startsWith(words))) {
+        return { stdout: "s3cret@ep-cut-off", code: 0 };
+      }
+      if (group === "me") return opts.me ? json(opts.me) : failed("ERROR: not signed in");
+      if (group === "orgs" && verb === "list") return json(orgs);
+      if (group === "projects" && verb === "list") {
+        if (!args.includes("--org-id")) return json({ projects, shared_with_you: [] });
+        return json(projects.filter((project) => project.org_id === given("--org-id")));
+      }
+      if (group === "projects" && verb === "get") {
+        const project = projects.find(({ id }) => id === args[2]);
+        return project ? json(project) : failed("ERROR: project not found");
+      }
+      if (group === "projects" && verb === "create") {
+        const project = {
+          id: `proj-new-${projects.length + 1}`,
+          name: given("--name"),
+          org_id: given("--org-id"),
+          region_id: given("--region-id"),
+        };
+        projects.push(project);
+        const secrets = { connection_uris: [{ connection_uri: urlOf(defaultBranch, false) }] };
+        return json(args.includes("--no-secrets") ? { project } : { project, ...secrets });
+      }
       if (group === "branches" && verb === "list") {
         return { stdout: JSON.stringify(branches), code: 0 };
       }
@@ -144,7 +206,9 @@ export function fakeCli(
         const parent = branches.find((b) => b.name === args[args.indexOf("--parent") + 1]);
         const branch = { id: `br-${nextId++}`, name, default: false, parent_id: parent?.id };
         branches.push(branch);
-        return { stdout: JSON.stringify({ branch }), code: 0 };
+        const endpoints = [{ id: `ep-${name}-1`, host: hostOf(name, false) }];
+        const connection_uris = [{ connection_uri: urlOf(name, false) }];
+        return { stdout: JSON.stringify({ branch, endpoints, connection_uris }), code: 0 };
       }
       if (group === "branches" && verb === "delete") {
         const i = branches.findIndex((b) => b.name === args[2] || b.id === args[2]);
@@ -201,7 +265,9 @@ export function fakeCli(
     calls,
     out,
     err,
+    screen,
     branches,
+    projects,
     statements,
     sqlUrls,
     schemas,

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import type { CommandContext } from "@wwchen/stack";
@@ -45,6 +45,13 @@ export function linkedNeonProject(cwd: string): { projectId: string; orgId?: str
   if (!projectId) return undefined;
   const orgId = nonEmptyString(link?.orgId);
   return orgId ? { projectId, orgId } : { projectId };
+}
+
+/** Links the folder to a project in `.neon`, whatever else is kept there but a branch: Neon's own tool would take a pinned one for every command that names none. */
+export function writeNeonLink(cwd: string, link: { projectId: string; orgId?: string }): void {
+  const path = join(cwd, ".neon");
+  const { branch: _branch, branchId: _branchId, ...kept } = readJsonFile(path) ?? {};
+  writeFileSync(path, `${JSON.stringify({ ...kept, ...link }, null, 2)}\n`);
 }
 
 /** The two places that name the Neon project. */

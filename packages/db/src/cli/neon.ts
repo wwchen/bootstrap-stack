@@ -92,7 +92,7 @@ export async function branchEnv(
 }
 
 /** Cuts `name` from `parent`; undefined when the Neon CLI refuses. */
-async function createBranch(cli: DbCli, name: string, parent: string, extra: string[] = []) {
+export async function createBranch(cli: DbCli, name: string, parent: string, extra: string[] = []) {
   const created = await neon(cli, [
     "branches",
     "create",
