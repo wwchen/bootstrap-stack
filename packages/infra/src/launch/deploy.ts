@@ -181,7 +181,7 @@ export function deployStep(run: Run): LaunchStep {
     },
 
     async do() {
-      // The yes, and the steps before this one, have passed since the look.
+      // The steps before this one have passed since Vercel was read.
       await run.refresh();
       if (run.live) return undefined;
       if (await lookForBuild()) {

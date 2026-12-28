@@ -293,7 +293,7 @@ export function repositoryStep(run: Run): LaunchStep {
     },
 
     async do() {
-      // The yes, the deploy and what the owner was waited for have passed since the look.
+      // The steps before this one have passed since Vercel was read.
       await run.refresh();
       let found = await survey();
       if (!("is" in found) && found.origin) {

@@ -310,7 +310,7 @@ function firstAdmin(run: LaunchRun): LaunchStep {
     },
 
     async do() {
-      // The yes has passed since the look, so the host is compared again.
+      // The host is compared again right before the one write to production's database.
       const reached = await reachProduction();
       if ("hidden" in reached) return undefined;
       if ("owner" in reached) return reached.owner;

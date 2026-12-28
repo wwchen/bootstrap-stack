@@ -13,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { writeProjectLink } from "@wwchen/stack/vercel";
 import { afterAll, afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 // By their source: infra depends on no other package of the stack's, not even for its tests.
 import { migrationStatus } from "../../db/src/migration-status.ts";
@@ -156,7 +157,10 @@ const site =
     const given = new Headers(init?.headers).get("authorization");
     if (!token || given !== `Bearer ${token}`) return Response.json({ ok: true });
     if (state.databaseDown) return Response.json({ ok: true, db: "down", migrations: "unknown" });
-    const applied = state.neonProjects.find(({ name }) => name === "my-app")?.branches[0];
+    const host = production(state, "PRODUCTION_DATABASE_HOST");
+    const applied = state.neonProjects
+      .flatMap(({ branches }) => branches)
+      .find(({ id }) => host?.startsWith(`ep-${id}.`));
     const database = { execute: async () => ({ rows: [{ count: applied?.migrations }] }) };
     const migrations = await migrationStatus(database as never, join(cwd, "drizzle"));
     return Response.json({ ok: true, db: "up", migrations });
@@ -505,6 +509,86 @@ describe("an app that is live", () => {
       expect(code).toBe(1);
     },
   );
+});
+
+describe("an app that changes while the run waits", () => {
+  /** Answers as the owner does, once `change` has happened during the question that holds `text`. */
+  const during =
+    (text: string, change: () => void): typeof owner =>
+    (question) => {
+      if (question.includes(text)) change();
+      if (question.includes("Press Enter")) return "";
+      return question.includes("Send mail from?") ? FROM : undefined;
+    };
+
+  /** An app its owner committed and linked by hand to a Vercel project that has nothing yet. */
+  function linkedByHand(options: ServiceOptions): App {
+    const at = app("members", { projects: [{ name: "my-app" }], ...options });
+    git(at.cwd, "add", "--all");
+    git(at.cwd, "commit", "--quiet", "--message", "chore: start");
+    writeProjectLink(at.cwd, { projectId: "prj_1", orgId: "team_1", projectName: "my-app" });
+    return at;
+  }
+
+  it("is given nothing at Neon, Resend or Vercel once it went live during the yes", async () => {
+    const at = linkedByHand({ mailDomains: [] });
+    const answer = during("Go ahead?", () => at.on.goLive("my-app"));
+    const { code, out, asked, changes } = await launch(at, { answer });
+    expect(asked).toEqual(["Send mail from?", ASKS.admin, ASKS.yes]);
+    expect(changes).toEqual(REPOSITORY_MADE);
+    const left = out.slice(out.indexOf("Still to do:")).join("\n");
+    expect(left).toContain("Production has no database");
+    expect(left).toContain("Mail is not set up");
+    expect(code).toBe(1);
+  });
+
+  it("is given no mail domain, key or setting once it went live while its owner was waited for", async () => {
+    const at = app("members", {
+      mailDomains: [],
+      neonProjects: [{ name: "my-app", branches: ["main", "seed", "preview"] }],
+    });
+    const [main, seed, preview] = at.on.state.neonProjects[0]?.branches ?? [];
+    Object.assign(preview ?? {}, { parent_id: main?.id });
+    const answer = during("Press Enter", () => {
+      Object.assign(preview ?? {}, { parent_id: seed?.id });
+      at.on.goLive("my-app");
+    });
+    const { code, asked, changes } = await launch(at, { answer });
+    expect(asked.at(-1)).toMatch(/^Press Enter/);
+    expect(changes).toEqual(["vercel project my-app", ...REPOSITORY_MADE]);
+    expect(code).toBe(1);
+  });
+
+  it("goes on with the database Production was given during the yes, and gets no other", async () => {
+    const at = linkedByHand(OTHER_DATABASE);
+    const { state } = at.on;
+    const answer = during("Go ahead?", () => {
+      const host = "ep-br-p-1-1.us-east-1.aws.neon.tech";
+      const url = (at: string) =>
+        `postgresql://owner:npg_password_of_p-1@${at}/neondb?sslmode=require`;
+      const given = {
+        PRODUCTION_DATABASE_HOST: ["encrypted", host],
+        DATABASE_URL: ["sensitive", url(host.replace(".", "-pooler."))],
+      };
+      for (const [key, [type = "", value]] of Object.entries(given)) {
+        projectOf(state).envs.push({ id: key, key, type, target: ["production"], value });
+      }
+    });
+    const { code, out, asked, changes } = await launch(at, {
+      answer: (question) =>
+        question.includes("Production has a database.") ? "1" : answer(question),
+    });
+    expect(asked).toEqual([
+      ASKS.mail,
+      ASKS.admin,
+      ASKS.yes,
+      expect.stringMatching(/^Production has a database\. Which Neon project is it\?/),
+    ]);
+    expect(changes.filter((line) => line.startsWith("neon project"))).toEqual([]);
+    expect(state.neonProjects.map(({ name }) => name)).toEqual(["other-app"]);
+    expect(out).toContain(LIVE);
+    expect(code).toBe(0);
+  });
 });
 
 describe("another app in the same accounts", () => {

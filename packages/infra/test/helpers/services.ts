@@ -772,7 +772,7 @@ const production = (state: State, project: VercelProject): Deployment => ({
 });
 
 /**
- * The services and the owner's terminal. `changes` has a line for each thing changed at a service, and `secrets` every value a service handed out or was given as a secret. `cutAfter(n)` ends the run by throwing right after the nth change; `cutAfter()` lets it go on. A call no table has throws, so a call no test expects fails.
+ * The services and the owner's terminal. `changes` has a line for each thing changed at a service, and `secrets` every value a service handed out or was given as a secret. `cutAfter(n)` ends the run by throwing right after the nth change; `cutAfter()` lets it go on. `goLive(name)` has production run for a Vercel project by another hand than the run's. A call no table has throws, so a call no test expects fails.
  */
 export function services(opts: ServiceOptions = {}) {
   const state: State = {
@@ -857,6 +857,11 @@ export function services(opts: ServiceOptions = {}) {
     secrets,
     cutAfter(n?: number) {
       cut = n;
+    },
+    goLive(name: string) {
+      const project = state.projects.find((there) => there.name === name);
+      if (!project) throw new Error(`no Vercel project ${name}`);
+      state.deployments.push(production(state, project));
     },
   };
 }

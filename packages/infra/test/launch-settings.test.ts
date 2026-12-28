@@ -63,28 +63,27 @@ const packages = (lists: LaunchVariable[][]): StackPackage[] =>
     launch: async () => ({ variables }),
   }));
 
-/** `launch` with `variables` and a step that waits for the owner, during which `meanwhile` happens. */
-async function launchedAfterWait(
+/** `launch` with `variables`, behind a step that takes a while, during which `meanwhile` happens. */
+async function launchedAfterSlowStep(
   at: ReturnType<typeof app>,
   variables: LaunchVariable[],
   meanwhile: () => void,
 ) {
-  let looked = 0;
-  const waits: LaunchStep = {
-    name: "wait",
+  let done = false;
+  const slow: LaunchStep = {
+    name: "slow",
     when: "before-settings",
-    async look() {
-      looked += 1;
-      if (looked === 1) return { is: "owner", what: "do this", pause: true };
-      if (looked === 2) meanwhile();
-      return { is: "done" };
+    look: async () => (done ? { is: "done" } : { is: "todo", line: "take a while", byHand: "" }),
+    async do() {
+      meanwhile();
+      done = true;
+      return undefined;
     },
-    do: async () => undefined,
   };
   const { ctx, out, err } = fakeContext({
     cwd: at.cwd,
     on: at.on,
-    packages: [{ name: "@acme/wait", launch: async () => ({ variables, steps: [waits] }) }],
+    packages: [{ name: "@acme/slow", launch: async () => ({ variables, steps: [slow] }) }],
   });
   const code = await launch(ctx, [], siteUp());
   return { code, out, err };
@@ -361,10 +360,10 @@ describe("stack launch's settings", () => {
     expect([...out, ...err].join("\n")).not.toContain("a-secret-value");
   });
 
-  it("sets nothing when production goes live while the run waits", async () => {
-    const at = app({ typed: ["y", ""] });
+  it("sets nothing when production goes live during an earlier step", async () => {
+    const at = app({ typed: ["y"] });
     const value = vi.fn(async () => "x");
-    const { code, out } = await launchedAfterWait(
+    const { code, out } = await launchedAfterSlowStep(
       at,
       [{ name: "B", environments: BOTH, value }],
       () => at.on.state.deployments.push(LIVE),
@@ -373,7 +372,7 @@ describe("stack launch's settings", () => {
     expect(value).not.toHaveBeenCalled();
     expect(at.on.changes).toEqual([]);
     expect(out).toContain(
-      "  ! 1  Only you can: Production has no B\n       Preview has no B\n       docs/runbook.md, §3 has how to set them.",
+      "  ! 2  Only you can: Production has no B\n       Preview has no B\n       docs/runbook.md, §3 has how to set them.",
     );
     expect(out.slice(-2)).toEqual([
       "Still to do:",
@@ -382,8 +381,10 @@ describe("stack launch's settings", () => {
   });
 
   it("notes the app's own that a run could not set on an app gone live", async () => {
-    const at = app({ own: "STRIPE_KEY=\n", typed: ["sk-1", "y", ""] });
-    const { code, out } = await launchedAfterWait(at, [], () => at.on.state.deployments.push(LIVE));
+    const at = app({ own: "STRIPE_KEY=\n", typed: ["sk-1", "y"] });
+    const { code, out } = await launchedAfterSlowStep(at, [], () =>
+      at.on.state.deployments.push(LIVE),
+    );
     expect(code).toBe(0);
     expect(at.on.changes).toEqual([]);
     expect(out).toContain(
@@ -391,11 +392,13 @@ describe("stack launch's settings", () => {
     );
   });
 
-  it("leaves a variable the owner adds while the run waits", async () => {
-    const at = app({ typed: ["y", ""] });
+  it("leaves a variable the owner adds during an earlier step", async () => {
+    const at = app({ typed: ["y"] });
     const value = vi.fn(async (environment: VercelTarget) => `for-${environment}`);
-    const { code } = await launchedAfterWait(at, [{ name: "B", environments: BOTH, value }], () =>
-      at.envs().push(there("B", ["preview"])),
+    const { code } = await launchedAfterSlowStep(
+      at,
+      [{ name: "B", environments: BOTH, value }],
+      () => at.envs().push(there("B", ["preview"])),
     );
     expect(code).toBe(0);
     expect(value.mock.calls).toEqual([["production"]]);

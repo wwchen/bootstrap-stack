@@ -159,7 +159,7 @@ export function settingsStep(run: Run, variables: LaunchVariable[]): LaunchStep 
     },
 
     async do() {
-      // The questions, the yes and any wait for the owner have passed since the look.
+      // The steps before this one have passed since Vercel was read.
       await run.refresh();
       if (run.live) {
         for (const name of ownNames()) noteOwn(name, false);

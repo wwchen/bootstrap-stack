@@ -1,5 +1,6 @@
 import { chmodSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { writeProjectLink } from "@wwchen/stack/vercel";
 import { describe, expect, it } from "vitest";
 import { launch } from "../src/launch/index.ts";
 import { takenName } from "../src/launch/names.ts";
@@ -603,6 +604,29 @@ describe("a repository Vercel deploys already", () => {
     );
     expect(on.changes).toEqual([]);
     expect(linkOf(cwd)).toBeUndefined();
+  });
+});
+
+describe("a folder its owner links during the yes", () => {
+  it.each([
+    ["with a commit", committedApp, []],
+    ["with none", newApp, ["chore: start from the template"]],
+  ])("keeps that link, and no project is made: %s", async (_, folder, made) => {
+    const cwd = folder();
+    const before = made.length > 0 ? [] : [commits(cwd)];
+    const on = services({ cwd, typed: ["y"], projects: [{ name: "by-hand" }] });
+    const { ask } = on;
+    const link = { projectId: "prj_1", orgId: "team_1", projectName: "by-hand" };
+    on.ask = (question, options) => {
+      if (question.includes(GO_AHEAD)) writeProjectLink(cwd, link);
+      return ask(question, options);
+    };
+    const { code, out } = await launched(cwd, {}, on);
+    expect(on.changes.filter((line) => line.startsWith("vercel project"))).toEqual([]);
+    expect(linkOf(cwd)).toEqual(link);
+    expect(commits(cwd)).toBe([...before, ...made].join("\n"));
+    expect(out).toContain("  ✓ 1  by-hand");
+    expect(code).toBe(0);
   });
 });
 

@@ -334,6 +334,8 @@ const createProject = async (run: Run, { name, account }: Target) =>
 export function projectStep(run: Run): LaunchStep {
   // Chosen by the first look, so that `do` links what the list said and a second look asks nothing.
   let target: Target | undefined;
+  /** The project the last look found the folder linked to. */
+  let linked: Project | undefined;
 
   return {
     name: "Vercel project",
@@ -341,7 +343,7 @@ export function projectStep(run: Run): LaunchStep {
 
     async look(): Promise<LaunchState> {
       await checkRepository(run);
-      const linked = await linkedTo(run);
+      linked = await linkedTo(run);
       if (!linked) {
         target ??= await chooseTarget(run);
         workIn(run, target.account);
@@ -381,7 +383,7 @@ export function projectStep(run: Run): LaunchStep {
         await git(run, ["add", "--all"]);
         await git(run, ["commit", "--message", "chore: start from the template"]);
       }
-      if (!target) return undefined;
+      if (linked || !target) return undefined;
       const project = target.project ?? (await createProject(run, target));
       writeProjectLink(run.cwd, {
         projectId: project.id,
