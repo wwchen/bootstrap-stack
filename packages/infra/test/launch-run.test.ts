@@ -40,6 +40,7 @@ const DOMAIN = "mail.example.com";
 const ADDRESS = "my-app.vercel.app";
 const FROM = `My App <login@${DOMAIN}>`;
 const LIVE = `Live: https://${ADDRESS}`;
+const CHECKED = "Checked: the site answers; setup check: no errors, no warnings";
 const GOOGLE = { GOOGLE_CLIENT_ID: "typed-client-id", GOOGLE_CLIENT_SECRET: "typed-secret" };
 
 /** The questions a run asks. */
@@ -97,7 +98,7 @@ const MADE: Partial<Record<Kind, (dir: string) => void>> = {
   },
 };
 
-/** An app of a kind as the template leaves it, a repository with nothing committed. It is made once, and each test works in a copy. */
+/** An app of a kind as the template leaves it, a repository with nothing committed. It is made once, and each test works in a copy. Nothing Git ignores comes with it but the packages: a link, a build or an `.env` left in the example would change what a run does. */
 function template(kind: Kind): string {
   const made = templates.get(kind);
   if (made) return made;
@@ -105,15 +106,16 @@ function template(kind: Kind): string {
   expect(existsSync(`${source}/package.json`), `${source}: run \`pnpm example\``).toBe(true);
   const dir = mkdtempSync(join(tmpdir(), "launch-template-"));
   templates.set(kind, dir);
-  cpSync(source, dir, {
-    recursive: true,
-    filter: (path) => !/\/(node_modules|\.next)$/.test(path),
-  });
+  git(dir, "init", "--quiet", "--template=", "--initial-branch", "main");
+  git(dir, "config", "user.email", YOU);
+  const example = ["--git-dir", join(dir, ".git"), "--work-tree", source];
+  const files = git(source, ...example, "ls-files", "--others", "--exclude-standard").split("\n");
+  for (const file of files) {
+    cpSync(join(source, file), join(dir, file), { verbatimSymlinks: true });
+  }
   symlinkSync(`${source}/node_modules`, join(dir, "node_modules"));
   edit(join(dir, "package.json"), (json) => Object.assign(json, { name: "my-app" }));
   MADE[kind]?.(dir);
-  git(dir, "init", "--quiet", "--template=", "--initial-branch", "main");
-  git(dir, "config", "user.email", YOU);
   return dir;
 }
 
@@ -139,10 +141,11 @@ function projectOf(state: State): VercelProject {
   return found;
 }
 
-/** What Vercel's Production has of a variable. */
-const production = (state: State, name: string) =>
-  projectOf(state).envs.find(({ key, target }) => key === name && target.includes("production"))
+/** What Vercel has of a variable for an environment. */
+const valueIn = (state: State, name: string, environment: string) =>
+  projectOf(state).envs.find(({ key, target }) => key === name && target.includes(environment))
     ?.value;
+const production = (state: State, name: string) => valueIn(state, name, "production");
 
 /** The app's site: its health route's answer, with what the database's check says for a request with the token Production holds. */
 const site =
@@ -295,6 +298,7 @@ describe("a new app", () => {
     const { code, out, err, asked, calls, changes } = await launch(at);
     expect(code, out.join("\n")).toBe(0);
     expect(err).toEqual([]);
+    expect(out).toContain(CHECKED);
     expect(out).toContain(LIVE);
     const { asked: questions, uses, settings } = EXPECTED[kind];
     expect(asked).toEqual(questions);
@@ -304,6 +308,31 @@ describe("a new app", () => {
     const run = new Set(calls.map(({ command }) => command));
     for (const tool of ["neon", "resend"]) expect(run.has(tool)).toBe(uses.includes(tool));
     expect(madeOf(at).settings).toEqual([...settings].sort());
+  });
+
+  it.each(KINDS)("gives Preview nothing of Production's: %s", async (kind) => {
+    const { state } = (await launched(kind)).on;
+    const names = [...new Set(projectOf(state).envs.map(({ key }) => key))].sort();
+    const values = (name: string) => BOTH.map((target) => valueIn(state, name, target));
+    const same = names.filter((name) => new Set(values(name)).size === 1);
+    // Neither is a secret: the address mail comes from, and the host that tells Preview's code which database is production's.
+    expect(same).toEqual(
+      names.filter((name) => ["EMAIL_FROM", "PRODUCTION_DATABASE_HOST"].includes(name)),
+    );
+
+    const branches = state.neonProjects.flatMap((project) => project.branches);
+    const main = branches.find((branch) => branch.default)?.id;
+    const preview = branches.find(({ name }) => name === "preview")?.id;
+    for (const [name, pooled] of [
+      ["DATABASE_URL", "-pooler"],
+      ["DATABASE_URL_UNPOOLED", ""],
+    ] as const) {
+      if (!names.includes(name)) continue;
+      expect(values(name)).toEqual([
+        expect.stringContaining(`@ep-${preview}${pooled}.`),
+        expect.stringContaining(`@ep-${main}${pooled}.`),
+      ]);
+    }
   });
 
   it.each(KINDS)("leaves the doctor with nothing to say about a new app: %s", async (kind) => {
@@ -342,6 +371,13 @@ describe("a new app", () => {
   });
 });
 
+/** What the next run asks about, by the change it made last before it had linked the folder to what it made. */
+const NOT_LINKED: Record<string, string> = {
+  "vercel project my-app": "Vercel already has my-app.",
+  "neon project my-app": "Neon already has my-app.",
+  "github repository you/my-app": "GitHub already has you/my-app.",
+};
+
 describe("a run that was cut short", () => {
   it("finishes from wherever it was cut", { timeout: 180_000 }, async () => {
     const uncut = await launched("everything");
@@ -360,9 +396,14 @@ describe("a run that was cut short", () => {
       const first = await launch(at);
       expect([first.code, first.changes.length]).toEqual([1, cut]);
       at.on.cutAfter();
-      const { code, out } = await launch(at);
-      const after = `cut after ${first.changes.at(-1)}`;
+      const { code, out, asked } = await launch(at);
+      const last = first.changes.at(-1) ?? "";
+      const after = `cut after ${last}`;
       expect(code, [after, ...out].join("\n")).toBe(0);
+      // One that was made and not linked is taken up only on its owner's word.
+      const taken = asked.filter((question) => question.includes(" already has "));
+      const there = NOT_LINKED[last];
+      expect(taken, after).toEqual(there ? [expect.stringContaining(there)] : []);
       expect(madeOf(at), after).toEqual(whole);
       // Nobody can use a key whose value was lost: its owner is told which one to delete.
       const used = at.on.state.projects.flatMap(({ envs }) => envs.map(({ value }) => value));
@@ -717,8 +758,17 @@ describe("a secret", () => {
     const shown = ["EMAIL_FROM", "PRODUCTION_DATABASE_HOST"].map((name) => production(state, name));
     const hidden = new Set(secrets.filter((value) => !shown.includes(value)));
     const { envs } = projectOf(state);
-    const readable = envs.filter(({ type }) => type !== "sensitive").map(({ key }) => key);
-    expect(readable).toContain("HEALTH_TOKEN");
+    const readable = envs
+      .filter(({ type }) => type !== "sensitive")
+      .flatMap(({ key, target }) => target.map((environment) => `${key} ${environment}`));
+    expect(readable.sort()).toEqual(
+      [
+        ...settings(["EMAIL_FROM", "HEALTH_TOKEN"]),
+        ...settings(["PRODUCTION_DATABASE_HOST"], ["development", ...BOTH]),
+        "PREVIEW_SIGN_IN_SECRET preview",
+        ...(kind === "everything" ? settings(["CRON_SECRET"]) : []),
+      ].sort(),
+    );
     for (const { key, value = "" } of envs) {
       if (!shown.includes(value)) expect(hidden, key).toContain(value);
     }

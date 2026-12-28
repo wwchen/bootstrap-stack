@@ -132,13 +132,18 @@ describe("a folder with no repository on GitHub", () => {
     expect(git(cwd, "remote")).toBe("");
   });
 
-  it.each([1, 2])("is carried on by the next run after change %i", async (changes) => {
+  // Cut right after the first, it is a repository that is nobody's `origin`, and its owner has to say that it is this app's.
+  it.each([
+    [1, ["--repo", "my-app"]],
+    [2, []],
+  ])("is carried on by the next run after change %i", async (changes, says) => {
     const cwd = linkedApp(null);
     const on = live(cwd);
     on.cutAfter(changes);
     expect((await launched(cwd, { args: ["--yes"] }, on)).code).toBe(1);
+    expect(git(cwd, "remote")).toBe(changes === 1 ? "" : "origin");
     on.cutAfter();
-    expect((await launched(cwd, { args: ["--yes"] }, on)).code).toBe(0);
+    expect((await launched(cwd, { args: ["--yes", ...says] }, on)).code).toBe(0);
     expect(on.changes).toEqual(REPOSITORY_MADE);
     expect(on.state.repositories).toHaveLength(1);
   });

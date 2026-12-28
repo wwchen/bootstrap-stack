@@ -177,8 +177,9 @@ const execGit = (cwd: string, args: string[], env?: Env, protocol = gitEnv.GIT_A
     });
   });
 
-/** What `exec` hands back: what the tool writes about itself only when it is quiet. */
+/** What `exec` hands back: nothing the tool writes when it inherits the terminal, and what it writes about itself only when it is quiet. */
 function handedBack({ stderr, ...rest }: Answer, options?: ExecOptions): ExecResult {
+  if (options?.inherit) return { stdout: "", code: rest.code };
   return options?.quiet && stderr !== undefined ? { ...rest, stderr } : rest;
 }
 
@@ -297,8 +298,8 @@ function gh(state: State, change: Change, cwd?: string): Answers {
         }
         state.repositories.push(repository(name, []));
         const start = state.ghProtocol === "ssh" ? "git@github.com:" : "https://github.com/";
-        git(cwd, "remote", "add", "origin", `${start}${name}.git`);
         change(`github repository ${name}`);
+        git(cwd, "remote", "add", "origin", `${start}${name}.git`);
         return text(`https://github.com/${name}`);
       },
     ],
