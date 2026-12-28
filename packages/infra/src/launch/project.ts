@@ -1,4 +1,5 @@
 // `launch`'s first step: the app's first commit, and the Vercel project its folder is linked to. The commit comes first, so a Git that refuses it stops the run before anything exists at Vercel. Every later step's rule about a live app rests on this step's look, which takes up the project as soon as it knows it.
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { LaunchState, LaunchStep } from "@wwchen/stack";
 import {
@@ -11,18 +12,28 @@ import {
   writeProjectLink,
 } from "@wwchen/stack/vercel";
 import { takenName } from "./names.ts";
-import { inTeam, type Project, type Run, repositoryOf } from "./run.ts";
+import { choiceOf, inTeam, type Project, type Run, repositoryOf } from "./run.ts";
 
-/** Where the owner's projects are looked for and made. */
+/** The root directory of a repository's Storybook project, whose files `@wwchen/stack-fe` puts there. */
+const STORYBOOK = "storybook-deploy";
+
+/** Where projects can be: a team, or the owner's personal account. */
 type Account = {
-  /** A team's id; undefined for a personal account. */
-  team: string | undefined;
-  /** What the list says of it: " in Work", or "" when there was no team to choose. */
-  within: string;
+  id: string;
+  /** What `--team` takes: a team's slug, or the owner's username. */
+  value: string;
+  label: string;
 };
 
-/** What an unlinked folder is to be linked to: a project that exists, or one to create by the name. */
-type Target = Account & { name: string; project?: Project };
+/** What an unlinked folder is to be linked to, in `account`: a project that exists, or one to create by the name. */
+type Target = {
+  /** An account's id. */
+  account: string;
+  /** What the list says of it: " in Work", or "" when it is the only one. */
+  within: string;
+  name: string;
+  project?: Project;
+};
 
 /** Runs a `git` command that has to work. Its own message is on the screen when it does not. */
 async function git(run: Run, args: string[]): Promise<string> {
@@ -98,16 +109,50 @@ function projectOf(found: Record<string, unknown>): Project {
   return { id, name, orgId };
 }
 
+/** The owner's Vercel account; `personal` when projects can be in it, beside or without a team. Accounts of the "northstar" version have teams alone. */
+async function readOwner(run: Run): Promise<{ id: string; username: string; personal: boolean }> {
+  const { user } = (await vercelApi(run, "/v2/user")) as { user?: Record<string, unknown> };
+  const [id, username] = [user?.id, user?.username].map(nonEmptyString);
+  if (!id || !username) throw new Error("Vercel's answer about the account lacks its username.");
+  return { id, username, personal: user?.version !== "northstar" };
+}
+
+/** Every account the owner's projects can be in. Two teams of one name have their slugs in their labels. */
+async function readAccounts(run: Run): Promise<Account[]> {
+  const { id, username, personal } = await readOwner(run);
+  const teams = (await vercelList(run, "/v2/teams")).map((team) => {
+    const slug = String(team.slug);
+    return { id: String(team.id), value: slug, label: nonEmptyString(team.name) ?? slug };
+  });
+  const alike = (label: string) => teams.filter((team) => team.label === label).length > 1;
+  return [
+    ...(personal ? [{ id, value: username, label: `your personal account (${username})` }] : []),
+    ...teams.map((team) =>
+      alike(team.label) ? { ...team, label: `${team.label} (${team.value})` } : team,
+    ),
+  ];
+}
+
 /** The project the folder is linked to; undefined with no link. A link to a project the account cannot see stops the run: taking it for no link would make the app a second project. */
 async function linkedTo(run: Run): Promise<Project | undefined> {
-  const link = readJsonFile(join(run.cwd, ".vercel", "project.json"));
-  if (!link) return undefined;
+  const path = join(run.cwd, ".vercel", "project.json");
+  if (!existsSync(path)) return undefined;
+  const link = readJsonFile(path);
+  if (!nonEmptyString(link?.projectId)) {
+    throw new Error(
+      ".vercel/project.json names no Vercel project: run `vercel link` if this app has one, or delete the file if it has none, then run this again.",
+    );
+  }
   const { id, query } = linkedProject(run);
+  if (query === "") {
+    const owner = await readOwner(run);
+    if (owner.personal) run.scope = owner.username;
+  }
   let found: Record<string, unknown>;
   try {
     found = await vercelApi(run, `/v9/projects/${encodeURIComponent(id)}${query}`);
   } catch {
-    const name = nonEmptyString(link.projectName) ?? id;
+    const name = nonEmptyString(link?.projectName) ?? id;
     throw new Error(
       `this folder is linked to the Vercel project ${name} (.vercel/project.json), and Vercel did not show it to this account. Sign in to the account that has it. Only if that project was deleted, delete .vercel/project.json and run this again.`,
     );
@@ -115,22 +160,38 @@ async function linkedTo(run: Run): Promise<Project | undefined> {
   return projectOf(found);
 }
 
-async function chooseAccount(run: Run): Promise<Account> {
-  const teams = (await vercelList(run, "/v2/teams")).map(({ id, slug, name }) => ({
-    id: String(id),
-    slug: String(slug),
-    name: String(name),
-  }));
-  const given = run.options.answers.team !== undefined;
-  if (given && teams.length === 0) throw new Error("--team: this Vercel account is in no team");
-  if (!given && teams.length < 2) return { team: teams[0]?.id, within: "" };
-  const slug = await run.answer({
-    question: "Which Vercel team is this app's?",
-    option: "team",
-    choices: teams.map((team) => ({ value: team.slug, label: team.name })),
-  });
-  const team = teams.find((t) => t.slug === slug);
-  return { team: team?.id, within: ` in ${team?.name}` };
+/** Stops the run when `--project` or `--team` names something else than what the folder is linked to, which is the app's one claim. */
+async function checkOptions(run: Run, linked: Project): Promise<void> {
+  const { project, team } = run.options.answers;
+  const refuse = (option: string, name: string) => {
+    throw new Error(
+      `${option}: this folder is linked to the Vercel project ${name} (.vercel/project.json). Run this again without the option to go on with that one.`,
+    );
+  };
+  if (project !== undefined && project !== linked.name) refuse(`--project ${project}`, linked.name);
+  if (team === undefined) return;
+  const accounts = await readAccounts(run);
+  const account = accounts.find(({ id }) => id === linked.orgId);
+  if (!account || choiceOf(accounts, team)?.value !== account.value) {
+    refuse(`--team ${team}`, `${linked.name} in ${account?.label ?? linked.orgId}`);
+  }
+}
+
+/** Where to look for the project and make it: asked when there is more than one place. */
+async function chooseAccount(run: Run): Promise<Pick<Target, "account" | "within">> {
+  const accounts = await readAccounts(run);
+  if (accounts.length === 0) {
+    throw new Error("this Vercel account has no team, and no project can be made without one.");
+  }
+  const several = accounts.length > 1;
+  const question = "Which Vercel account is this app's?";
+  const value =
+    several || run.options.answers.team !== undefined
+      ? await run.answer({ question, option: "team", choices: accounts })
+      : accounts[0]?.value;
+  const { id, label } = accounts.find((account) => account.value === value) as Account;
+  if (!inTeam(id, "?")) run.scope = value;
+  return { account: id, within: several ? ` in ${label}` : "" };
 }
 
 /** The "owner/name" at the end of `origin`'s address, whichever way that is spelled; undefined with no `origin`. */
@@ -140,40 +201,56 @@ async function originRepository(run: Run): Promise<string | undefined> {
 }
 
 /** The account's projects that `filter`, a query, finds. */
-const listProjects = (run: Run, { team }: Account, filter: Record<string, string>) =>
-  vercelList(run, `/v9/projects?${new URLSearchParams(filter)}${inTeam(team, "&")}`);
+const listProjects = (run: Run, account: string, filter: Record<string, string>) =>
+  vercelList(run, `/v9/projects?${new URLSearchParams(filter)}${inTeam(account, "&")}`);
 
-/** The project the owner picks of those `origin` deploys to; undefined when there is none, or none is this app's. The one with a root directory is the repository's Storybook. */
-async function chooseDeployed(run: Run, account: Account): Promise<Project | undefined> {
+/**
+ * The project the owner names or picks of those `origin` deploys to; undefined when there is none, or none is this app's. Every one Vercel gives is offered but the repository's Storybook, whatever its folder and whatever it calls the repository: leaving one out would make the app a second project. So another is made for such a repository only when a person says so.
+ */
+async function chooseDeployed(run: Run, account: string): Promise<Project | undefined> {
   const repository = await originRepository(run);
   if (!repository) return undefined;
-  const repoUrl = `https://github.com/${repository}`;
-  // GitHub's names are the same in either case.
-  const deployed = (await listProjects(run, account, { repoUrl }))
-    .filter(({ link }) => repositoryOf(link)?.toLowerCase() === repository.toLowerCase())
-    .filter(({ rootDirectory }) => !nonEmptyString(rootDirectory))
-    .map(projectOf);
+  const listed = await listProjects(run, account, {
+    repoUrl: `https://github.com/${repository}`,
+  });
+  const deployed = listed.filter(({ rootDirectory }) => rootDirectory !== STORYBOOK);
   if (deployed.length === 0) return undefined;
-  const none = { value: "none", label: "None of these" };
-  const id = await run.answer({
+
+  const choices = deployed.map(({ name, rootDirectory, link }) => {
+    const folder = nonEmptyString(rootDirectory);
+    // GitHub's names are the same in either case.
+    const other = repositoryOf(link);
+    const elsewhere = other && other.toLowerCase() !== repository.toLowerCase();
+    const about = [folder && `in ${folder}`, elsewhere && `connected to ${other}`].filter(Boolean);
+    return {
+      value: String(name),
+      label: about.length > 0 ? `${name} (${about.join(", ")})` : String(name),
+    };
+  });
+  const given = run.options.answers.project;
+  if (given !== undefined && !choices.some(({ value }) => value === given)) {
+    throw new Error(
+      `--project ${given}: ${repository} deploys to Vercel already, to ${choices.map(({ label }) => label).join(", ")}. Name one of its projects, or leave --project out and choose "None of these" at the terminal.`,
+    );
+  }
+  const name = await run.answer({
     question: `${repository} deploys to Vercel already. Which project is this app's?`,
     option: "project",
-    choices: [...deployed.map((project) => ({ value: project.id, label: project.name })), none],
+    choices: [...choices, { value: "", label: "None of these" }],
   });
+  const chosen = deployed.find((project) => project.name === name);
   // None of these leaves `--project` open: the name may still have to be asked for.
-  if (id === none.value) run.forget("project");
-  return deployed.find((project) => project.id === id);
+  if (!chosen) run.forget("project");
+  return chosen && projectOf(chosen);
 }
 
 /** Finds what an unlinked folder is to be linked to: a project its repository deploys to, before one by the app's name. */
 async function chooseTarget(run: Run): Promise<Target> {
-  const account = await chooseAccount(run);
-  if (run.options.answers.project === undefined) {
-    const deployed = await chooseDeployed(run, account);
-    if (deployed) return { ...account, name: deployed.name, project: deployed };
-  }
+  const at = await chooseAccount(run);
+  const deployed = await chooseDeployed(run, at.account);
+  if (deployed) return { ...at, name: deployed.name, project: deployed };
   const named = async (wanted: string) =>
-    (await listProjects(run, account, { search: wanted })).find(({ name }) => name === wanted);
+    (await listProjects(run, at.account, { search: wanted })).find(({ name }) => name === wanted);
   const { name, exists } = await takenName(run, {
     option: "project",
     service: "Vercel",
@@ -181,12 +258,12 @@ async function chooseTarget(run: Run): Promise<Target> {
     exists: async (wanted) => (await named(wanted)) !== undefined,
   });
   const found = exists ? await named(name) : undefined;
-  return { ...account, name, ...(found && { project: projectOf(found) }) };
+  return { ...at, name, ...(found && { project: projectOf(found) }) };
 }
 
-const createProject = async (run: Run, { name, team }: Target) =>
+const createProject = async (run: Run, { name, account }: Target) =>
   projectOf(
-    await vercelCreate(run, `/v11/projects${inTeam(team, "?")}`, { name, framework: "nextjs" }),
+    await vercelCreate(run, `/v11/projects${inTeam(account, "?")}`, { name, framework: "nextjs" }),
   );
 
 export function projectStep(run: Run): LaunchStep {
@@ -200,7 +277,8 @@ export function projectStep(run: Run): LaunchStep {
     async look(): Promise<LaunchState> {
       await checkRepository(run);
       const linked = await linkedTo(run);
-      if (!linked) target ??= await chooseTarget(run);
+      if (linked) await checkOptions(run, linked);
+      else target ??= await chooseTarget(run);
       const project = linked ?? target?.project;
       if (project) await run.use(project);
 

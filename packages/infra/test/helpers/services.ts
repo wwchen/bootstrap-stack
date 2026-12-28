@@ -1,11 +1,13 @@
-// The services `stack launch` reaches, as one fake that keeps state: a service is a table of the calls it answers, each in the shape the real tool gave against a stand-in server. `git` is the real program, in the test's folder.
+// The services `stack launch` reaches, as one fake that keeps state: a service is a table of the calls it answers, each in the shape the real tool gave against a stand-in server. `git` is the real program, in the test's folder, for what stays there.
 import { execFile, execFileSync } from "node:child_process";
 import type { CommandContext } from "@wwchen/stack";
 import { type Call, fakeTerminal } from "./context.ts";
 
 type Answer = { stdout: string; code: number };
-/** A service's calls: the arguments of each, joined by spaces, and its answer, from the pattern's named groups and what came on stdin. */
-type Answers = [args: RegExp, answer: (at: Record<string, string>, input?: string) => Answer][];
+/** What a call says: its pattern's named groups, and the account its `--scope` names. */
+type At = Partial<Record<string, string>>;
+/** A service's calls: the arguments of each, joined by spaces and without `--scope`, and its answer, from what the call says and what came on stdin. The first that answers does. */
+type Answers = [args: RegExp, answer: (at: At, input?: string) => Answer | undefined][];
 /** Adds a line to `changes`, once `state` holds the change. */
 type Change = (line: string) => void;
 
@@ -35,10 +37,12 @@ export type Deployment = {
 };
 
 export type State = {
-  /** Vercel's teams; with none, the owner works in their personal account. */
-  teams: { id: string; slug: string; name: string }[];
+  /** The owner's Vercel account. One of the "northstar" version has no personal account to work in, only teams. */
+  user: { id: string; username: string; version: "northstar" | null };
+  teams: { id: string; slug: string; name: string | null }[];
   /** Vercel's projects. */
   projects: VercelProject[];
+  /** Vercel's deployments, the newest last. */
   deployments: Deployment[];
 };
 
@@ -49,18 +53,18 @@ export type ServiceOptions = {
   typed?: string[];
   /** One team, `Mine`, by default. */
   teams?: State["teams"];
+  /** The owner has a personal account at Vercel beside the teams. */
+  personal?: true;
   /** Vercel projects that are there from the start, in the first team unless `accountId` says otherwise; production has run in a `live` one. */
   projects?: (Partial<VercelProject> & { name: string; live?: true })[];
 };
 
-/** The Vercel account a call without a team is about. */
-const VERCEL_USER = { id: "user_1", username: "acme" };
-
-/** Git without this machine's settings, and with an identity. */
+/** Git without this machine's settings, with an identity, and with no way to reach another repository: there is no protocol of the name it may use. */
 const gitEnv = {
   PATH: process.env.PATH,
   GIT_CONFIG_GLOBAL: "/dev/null",
   GIT_CONFIG_NOSYSTEM: "1",
+  GIT_ALLOW_PROTOCOL: "none",
   GIT_AUTHOR_NAME: "You",
   GIT_AUTHOR_EMAIL: "you@example.com",
   GIT_COMMITTER_NAME: "You",
@@ -69,7 +73,20 @@ const gitEnv = {
 
 /** Runs `git` in `cwd` for a test's own use, and gives its output without the last line break. */
 export const git = (cwd: string, ...args: string[]) =>
-  execFileSync("git", args, { cwd, env: gitEnv, encoding: "utf8" }).trimEnd();
+  execFileSync("git", args, { cwd, env: gitEnv, encoding: "utf8", stdio: "pipe" }).trimEnd();
+
+/** Git's own options that take a value of their own. */
+const VALUED = ["-c", "-C", "--git-dir", "--work-tree", "--namespace"];
+const REMOTE = ["push", "fetch", "pull", "ls-remote", "clone", "submodule"];
+const REMOTE_OF_REMOTE = ["update", "show", "prune", "set-head"];
+
+/** Whether a `git` command reaches a remote, whichever of Git's own options come before it. */
+function reachesRemote(args: string[]): boolean {
+  let at = 0;
+  while (args[at]?.startsWith("-")) at += VALUED.includes(args[at] as string) ? 2 : 1;
+  const [command = "", first = ""] = args.slice(at);
+  return REMOTE.includes(command) || (command === "remote" && REMOTE_OF_REMOTE.includes(first));
+}
 
 /** Runs `git` as `exec` does; its messages are dropped. */
 const execGit = (cwd: string, args: string[]) =>
@@ -83,6 +100,8 @@ const execGit = (cwd: string, args: string[]) =>
 const text = (stdout: string): Answer => ({ stdout: `${stdout}\n`, code: 0 });
 const json = (value: unknown): Answer => ({ stdout: JSON.stringify(value), code: 0 });
 const refused: Answer = { stdout: "", code: 1 };
+/** The CLI's answer to a call that does not say which of several accounts it is about. */
+const missingScope: Answer = { stdout: '{"reason":"missing_scope"}', code: 1 };
 
 function gh(): Answers {
   return [
@@ -97,7 +116,7 @@ const vercelProject = (
   given: Partial<VercelProject> & { name: string },
 ): VercelProject => ({
   id: `prj_${state.projects.length + 1}`,
-  accountId: state.teams[0]?.id ?? VERCEL_USER.id,
+  accountId: state.teams[0]?.id ?? state.user.id,
   rootDirectory: null,
   domains: [
     {
@@ -112,36 +131,59 @@ const vercelProject = (
 });
 
 function vercel(state: State, change: Change): Answers {
-  const accountOf = (query: URLSearchParams) => query.get("teamId") ?? VERCEL_USER.id;
-  /** The account's projects: one in a team is there only for a call that names the team. */
-  const projectsFor = (query: URLSearchParams) =>
-    state.projects.filter((project) => project.accountId === accountOf(query));
+  const { user } = state;
+  const personal = user.version === "northstar" ? [] : [user.id];
+
+  /**
+   * The account a call is about, or the refusal. The call has to say it when there is more than one, in a linked folder as well: `vercel api` does not read the link, and goes to the team the CLI last worked in.
+   */
+  function accountOf({ query, scope }: At): string | Answer {
+    const team = new URLSearchParams(query).get("teamId");
+    if (team) return state.teams.some(({ id }) => id === team) ? team : refused;
+    if (scope) return user.id;
+    const [only, other] = [...personal, ...state.teams.map(({ id }) => id)];
+    return only && !other ? only : missingScope;
+  }
+  /** An answer from the projects of the account a call is about. */
+  const within =
+    (
+      answer: (projects: VercelProject[], query: URLSearchParams, at: At, input: string) => Answer,
+    ): Answers[number][1] =>
+    (at, input = "") => {
+      const account = accountOf(at);
+      if (typeof account !== "string") return account;
+      const projects = state.projects.filter((project) => project.accountId === account);
+      return answer(projects, new URLSearchParams(at.query), at, input);
+    };
+  /** An answer about one project, which is refused when the account has no such project. */
+  const about = (answer: (project: VercelProject) => Answer) =>
+    within((projects, _, { id }) => {
+      const project = projects.find((p) => p.id === id);
+      return project ? answer(project) : refused;
+    });
   /** What the API says of a project; it has no `link` when it is connected to nothing. */
   const shown = ({ domains: _domains, envs: _envs, ...project }: VercelProject) => project;
   const addressOf = ({ link }: VercelProject) =>
     link && `https://github.com/${link.org}/${link.repo}`.toLowerCase();
-  /** An answer about one project, which is refused when the account has no such project. */
-  const about =
-    (answer: (project: VercelProject) => Answer): Answers[number][1] =>
-    ({ id, query }) => {
-      const project = projectsFor(new URLSearchParams(query)).find((p) => p.id === id);
-      return project ? answer(project) : refused;
-    };
 
   return [
     [/^--version$/, () => text("69.10.0")],
-    [/^api \/v2\/user --raw$/, () => json({ user: VERCEL_USER })],
+    [
+      /^api /,
+      ({ scope }) =>
+        scope && (scope !== user.username || personal.length === 0) ? refused : undefined,
+    ],
+    [/^api \/v2\/user --raw$/, () => json({ user })],
     [/^api \/v2\/teams --paginate --raw$/, () => json(state.teams)],
     [
       /^api \/v9\/projects(?<query>\?\S+) --paginate --raw$/,
-      ({ query }) => {
-        const asked = new URLSearchParams(query);
+      within((projects, asked) => {
         const [search, repoUrl] = [asked.get("search"), asked.get("repoUrl")];
-        const found = projectsFor(asked)
+        const found = projects
           .filter((project) => search === null || project.name.includes(search))
           .filter((project) => repoUrl === null || addressOf(project) === repoUrl.toLowerCase());
         return json(found.map(shown));
-      },
+      }),
     ],
     [
       /^api \/v9\/projects\/(?<id>[^/?\s]+)(?<query>\?\S+)? --raw$/,
@@ -149,15 +191,14 @@ function vercel(state: State, change: Change): Answers {
     ],
     [
       /^api \/v11\/projects(?<query>\?\S+)? -X POST --input - --raw$/,
-      ({ query }, input = "") => {
-        const asked = new URLSearchParams(query);
+      within((projects, _, at, input) => {
         const { name } = JSON.parse(input) as { name: string };
-        if (projectsFor(asked).some((project) => project.name === name)) return refused;
-        const project = vercelProject(state, { name, accountId: accountOf(asked) });
+        if (projects.some((project) => project.name === name)) return refused;
+        const project = vercelProject(state, { name, accountId: accountOf(at) as string });
         state.projects.push(project);
         change(`vercel project ${name}`);
         return json(shown(project));
-      },
+      }),
     ],
     [
       /^api \/v9\/projects\/(?<id>[^/?\s]+)\/domains(?<query>\?\S+)? --paginate --raw$/,
@@ -168,19 +209,18 @@ function vercel(state: State, change: Change): Answers {
       about(({ envs }) => json(envs)),
     ],
     [
-      /^api \/v6\/deployments(?<query>\?\S+&limit=1\S*) --raw$/,
-      ({ query }) => {
-        const asked = new URLSearchParams(query);
-        const states = asked.get("state")?.split(",");
-        const project = projectsFor(asked).find((p) => p.id === asked.get("projectId"));
+      /^api \/v6\/deployments(?<query>\?\S+&limit=1(?!\d)\S*) --raw$/,
+      within((projects, asked) => {
+        const [target, states] = [asked.get("target"), asked.get("state")?.split(",")];
+        const project = projects.find((p) => p.id === asked.get("projectId"));
         if (!project) return refused;
-        const found = state.deployments
-          .filter((d) => d.projectId === project.id && d.target === asked.get("target"))
+        const newest = state.deployments
+          .filter((d) => d.projectId === project.id && (target === null || d.target === target))
           .filter((d) => !states || states.includes(d.state))
-          .slice(0, 1)
+          .slice(-1)
           .map(({ uid, url, state, inspectorUrl }) => ({ uid, url, state, inspectorUrl }));
-        return json({ deployments: found, pagination: { count: found.length, next: null } });
-      },
+        return json({ deployments: newest, pagination: { count: newest.length, next: null } });
+      }),
     ],
   ];
 }
@@ -200,6 +240,7 @@ const production = (project: VercelProject): Deployment => ({
  */
 export function services(opts: ServiceOptions = {}) {
   const state: State = {
+    user: { id: "user_1", username: "acme", version: opts.personal ? null : "northstar" },
     teams: opts.teams ?? [{ id: "team_1", slug: "mine", name: "Mine" }],
     projects: [],
     deployments: [],
@@ -224,14 +265,15 @@ export function services(opts: ServiceOptions = {}) {
     calls.push({ command, args, options });
     if (command === "git") {
       if (!opts.cwd) throw new Error("git, in a test that gives services() no folder");
-      return execGit(opts.cwd, args);
+      if (!reachesRemote(args)) return execGit(opts.cwd, args);
     }
-    const given = args.join(" ");
+    const [given = "", scope] = args.join(" ").split(" --scope ");
     for (const [pattern, answer] of tools[command] ?? []) {
       const match = given.match(pattern);
-      if (match) return answer(match.groups ?? {}, options?.input);
+      const answered = match && answer({ ...match.groups, scope }, options?.input);
+      if (answered) return answered;
     }
-    throw new Error(`a call no test expects: ${command} ${given}`);
+    throw new Error(`a call no test expects: ${command} ${args.join(" ")}`);
   };
 
   return {

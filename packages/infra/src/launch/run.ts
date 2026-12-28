@@ -33,6 +33,8 @@ export type Run = LaunchRun &
   LaunchSeams & {
     options: LaunchOptions;
     project: Project | undefined;
+    /** The owner's username, while the project is in their personal account, linked or not: `exec` gives it to every `vercel api` call, which would go to the team the tool last worked in instead. */
+    scope: string | undefined;
     /** Takes up a project, then refreshes. */
     use(project: Project): Promise<void>;
     /** Reads the project, its variables and whether production has run. */
@@ -45,7 +47,7 @@ export type Run = LaunchRun &
     taken: string[];
   };
 
-/** A question nobody is there to answer; its message is the option or variable that would. */
+/** A question nobody is there to answer; its message is the option or variable that would, with the question. */
 export class Unanswered extends Error {}
 
 /** The owner ended the run at a question; its message is the one line to print. */
@@ -105,14 +107,29 @@ function promptOf({ question, choices, suggested }: LaunchQuestion): string {
   return `  ${question}\n${listed}  Type a number: ${offered ? `[${offered}] ` : ""}`;
 }
 
+type Choices = NonNullable<LaunchQuestion["choices"]>;
+
+/** The choices an option can name. */
+const nameable = (choices: Choices) => choices.filter(({ value }) => value !== "");
+
 /** The choice an option names, by its value or by a label only it has. */
-function choiceOf(choices: NonNullable<LaunchQuestion["choices"]>, given: string) {
-  const labelled = choices.filter(({ label }) => label === given);
+export function choiceOf(choices: Choices, given: string) {
+  const labelled = nameable(choices).filter(({ label }) => label === given);
   return (
-    choices.find(({ value }) => value === given) ??
+    nameable(choices).find(({ value }) => value === given) ??
     (labelled.length === 1 ? labelled[0] : undefined)
   );
 }
+
+/** What an option takes: each choice with its value, unless its label says it. */
+const valuesOf = (choices: Choices) =>
+  nameable(choices)
+    .map(({ value, label }) => (label.includes(value) ? label : `${label} (${value})`))
+    .join(", ");
+
+/** What a question still needs, on one line: `name`, the question, and what `name` takes when there are choices. */
+const needOf = ({ question, choices }: LaunchQuestion, name: string) =>
+  `${name}: ${question.replace(/:$/, "")}${choices ? ` One of ${valuesOf(choices)}` : ""}`;
 
 export async function createRun(
   ctx: CommandContext,
@@ -140,7 +157,7 @@ export async function createRun(
     const value = question.choices ? choiceOf(question.choices, given)?.value : given;
     const problem =
       value === undefined
-        ? `choose one of ${question.choices?.map((c) => `${c.label} (${c.value})`).join(", ")}`
+        ? `choose one of ${valuesOf(question.choices ?? [])}`
         : question.problem?.(value);
     if (problem) throw new Error(`${name}: ${problem}`);
     return value;
@@ -153,7 +170,7 @@ export async function createRun(
       const line = await run.ask(promptOf(question), secret ? { hidden: true } : undefined);
       if (line === undefined) {
         if (optional) return "";
-        throw new Unanswered(name);
+        throw new Unanswered(needOf(question, name));
       }
       const typed = line.trim();
       if (typed === "" && !suggested) {
@@ -178,14 +195,20 @@ export async function createRun(
     app: await readApp(ctx),
     env: withoutOtherApps(ctx.env),
     project: undefined,
+    scope: undefined,
     notes: [],
     taken: [],
     get live() {
       return live;
     },
 
-    exec: (command, args, opts) =>
-      ctx.exec(command, args, { ...opts, env: withoutOtherApps(opts?.env ?? run.env) }),
+    exec(command, args, opts) {
+      const scoped = run.scope !== undefined && command === "vercel" && args[0] === "api";
+      return ctx.exec(command, scoped ? [...args, "--scope", String(run.scope)] : args, {
+        ...opts,
+        env: withoutOtherApps(opts?.env ?? run.env),
+      });
+    },
 
     async ask(question, opts) {
       if (!terminal) return undefined;

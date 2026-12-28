@@ -23,11 +23,15 @@ const TWO_TEAMS = [
   { id: "team_2", slug: "work", name: "Work" },
 ];
 
-type Options = Omit<ServiceOptions, "cwd"> & { args?: string[] };
+type Options = Omit<ServiceOptions, "cwd"> & {
+  args?: string[];
+  /** Answers a call ahead of the services. */
+  answer?: NonNullable<Parameters<typeof fakeContext>[0]>["answer"];
+};
 
 /** `launch` in `cwd`, over services of its own or, to run again, over `on`. */
 async function launched(cwd: string, opts: Options = {}, on = services({ cwd, ...opts })) {
-  const { ctx, out } = fakeContext({ cwd, on });
+  const { ctx, out } = fakeContext({ cwd, on, answer: opts.answer });
   const code = await launch(ctx, opts.args ?? []);
   return { on, code, out, asked: on.asked.map((a) => a.question.trim()) };
 }
@@ -215,31 +219,124 @@ describe("the project's team", () => {
   it("asks which team when there is more than one", async () => {
     const cwd = committedApp();
     const { on, out, asked } = await launched(cwd, { typed: ["2", "y"], teams: TWO_TEAMS });
-    expect(asked).toHaveLength(2);
-    expect(asked[0]).toContain("1. Mine\n    2. Work\n");
+    expect(asked).toEqual([
+      "Which Vercel account is this app's?\n    1. Mine\n    2. Work\n  Type a number:",
+      GO_AHEAD,
+    ]);
     expect(out).toContain("  1. create the Vercel project my-app in Work");
     expect(on.state.projects[0]?.accountId).toBe("team_2");
   });
 
-  it("works in the personal account of an owner who is in no team", async () => {
-    const cwd = committedApp();
-    const { on, code } = await launched(cwd, { typed: ["y"], teams: [] });
-    expect(code).toBe(0);
-    expect(linkOf(cwd)?.orgId).toBe("user_1");
-    expect(on.calls.filter((c) => c.args.join(" ").includes("teamId"))).toEqual([]);
+  it("tells teams of one name apart, and shows the slug of one without a name", async () => {
+    const teams = [
+      { id: "team_1", slug: "work", name: "Work" },
+      { id: "team_2", slug: "work-2", name: "Work" },
+      { id: "team_3", slug: "third", name: null },
+    ];
+    const { out, asked } = await launched(committedApp(), { typed: ["2", "y"], teams });
+    expect(asked[0]).toContain("1. Work (work)\n    2. Work (work-2)\n    3. third\n");
+    expect(out).toContain("  1. create the Vercel project my-app in Work (work-2)");
   });
 
-  it.each([
-    ["the owner is in one other", TWO_TEAMS.slice(0, 1), "--team: choose one of Mine (mine)"],
-    ["the owner is in none", [], "--team: this Vercel account is in no team"],
-  ])("does not take another team for the one --team names: %s", async (_, teams, problem) => {
-    const { on, code, out } = await launched(committedApp(), {
-      args: ["--team", "work", "--yes"],
-      teams,
-    });
+  it("does not take another account for the one --team names", async () => {
+    const { on, code, out } = await launched(committedApp(), { args: ["--team", "work", "--yes"] });
     expect(code).toBe(1);
-    expect(out.at(-1)).toBe(`Vercel project: ${problem}`);
+    expect(out.at(-1)).toBe("Vercel project: --team: choose one of Mine (mine)");
     expect(on.changes).toEqual([]);
+  });
+});
+
+describe("a personal account at Vercel", () => {
+  const PERSONAL = "your personal account (acme)";
+  const WHICH = `Which Vercel account is this app's?\n    1. ${PERSONAL}\n    2. Mine\n  Type a number:`;
+  const live = {
+    name: "other-name",
+    accountId: "user_1",
+    link: connected("my-app"),
+    live: true,
+  } as const;
+
+  it("is asked about beside a single team, and a live project in it is found", async () => {
+    const cwd = committedApp(ORIGIN);
+    const { on, code, out, asked } = await launched(cwd, {
+      personal: true,
+      typed: ["1", "1", "y"],
+      projects: [live],
+    });
+    expect(code).toBe(0);
+    expect(asked[0]).toBe(WHICH);
+    expect(asked[1]).toContain("1. other-name\n");
+    expect(out).toContain(`  1. link this folder to the Vercel project other-name in ${PERSONAL}`);
+    expect(on.changes).toEqual([]);
+    expect(linkOf(cwd)).toEqual({ projectId: "prj_1", orgId: "user_1", projectName: "other-name" });
+  });
+
+  it("is where the run knows by the look that production has run", async () => {
+    const { step: project, run } = await step(committedApp(ORIGIN), {
+      personal: true,
+      args: ["--team", "acme", "--project", "other-name"],
+      projects: [live],
+    });
+    expect(await project.look()).toMatchObject({ is: "todo", live: true });
+    expect(run.live).toBe(true);
+  });
+
+  it("gets the project when it is chosen, and the next run finds it there", async () => {
+    const cwd = newApp();
+    const on = services({ cwd, personal: true, typed: ["y"] });
+    const args = ["--team", "acme"];
+    const { code, out } = await launched(cwd, { args }, on);
+    expect(code).toBe(0);
+    expect(out).toContain(
+      `  1. commit these files and create the Vercel project my-app in ${PERSONAL}`,
+    );
+    expect(on.state.projects.map((p) => p.accountId)).toEqual(["user_1"]);
+    expect(linkOf(cwd)?.orgId).toBe("user_1");
+    expect(on.calls.filter((c) => c.args.join(" ").includes("teamId"))).toEqual([]);
+    // The link alone does not take `vercel api` to the personal account.
+    const again = await launched(cwd, {}, on);
+    expect(again.code).toBe(0);
+    expect(again.out.at(-1)).toBe("Everything is in place.");
+  });
+
+  it("is not asked about when there is no team", async () => {
+    const cwd = committedApp();
+    const { code, out, asked } = await launched(cwd, { personal: true, teams: [], typed: ["y"] });
+    expect(code).toBe(0);
+    expect(asked).toEqual([GO_AHEAD]);
+    expect(out).toContain("  1. create the Vercel project my-app");
+    expect(linkOf(cwd)?.orgId).toBe("user_1");
+  });
+
+  it("is never offered to an owner who has only teams", async () => {
+    const one = await launched(committedApp(), { typed: ["y"] });
+    expect(one.asked).toEqual([GO_AHEAD]);
+    const two = await launched(committedApp(), { typed: ["1", "y"], teams: TWO_TEAMS });
+    expect(two.asked[0]).not.toContain("personal");
+    const named = await launched(committedApp(), { args: ["--team", "acme", "--yes"] });
+    expect(named.code).toBe(1);
+    expect(named.on.changes).toEqual([]);
+    for (const { on } of [one, two, named]) {
+      expect(on.calls.filter((c) => c.args.includes("--scope"))).toEqual([]);
+    }
+  });
+
+  it("is not looked in for an owner who has only teams, whatever the link says", async () => {
+    const cwd = committedApp();
+    const link = { projectId: "prj_1", orgId: "user_1", projectName: "my-app" };
+    writeFiles(cwd, { ".vercel/project.json": JSON.stringify(link) });
+    const { on, code, out } = await launched(cwd, { typed: [] });
+    expect(code).toBe(1);
+    expect(out.at(-1)).toContain("Vercel did not show it to this account");
+    expect(on.calls.filter((c) => c.args.includes("--scope"))).toEqual([]);
+  });
+
+  it("stops when there is no account to work in", async () => {
+    const { code, out } = await launched(committedApp(), { typed: [], teams: [] });
+    expect(code).toBe(1);
+    expect(out.at(-1)).toBe(
+      "Vercel project: this Vercel account has no team, and no project can be made without one.",
+    );
   });
 });
 
@@ -291,8 +388,16 @@ describe("a project that has the name", () => {
   it("with no terminal says what would answer, and creates nothing", async () => {
     const { on, code, out } = await launched(committedApp(), { args: ["--yes"], projects });
     expect(code).toBe(1);
-    expect(out.slice(-2)).toEqual(["This run needs:", "  --project"]);
+    expect(out.slice(-2)).toEqual([
+      "This run needs:",
+      "  --project: Vercel already has my-app. Type it again to use that one, or another name",
+    ]);
     expect(on.changes).toEqual([]);
+
+    const teams = await launched(committedApp(), { args: ["--yes"], teams: TWO_TEAMS });
+    expect(teams.out.at(-1)).toBe(
+      "  --team: Which Vercel account is this app's? One of Mine (mine), Work (work)",
+    );
   });
 
   it("asks about the project a run made and could not link", async () => {
@@ -323,11 +428,12 @@ describe("a repository Vercel deploys already", () => {
         { name: "unrelated", link: connected("unrelated") },
         { name: "my-app" },
         live,
+        { name: "docs", link: connected("my-app"), rootDirectory: "apps/docs" },
       ],
     });
     expect(code).toBe(0);
     expect(asked).toEqual([
-      `${DEPLOYED}    1. other-name\n    2. None of these\n  Type a number:`,
+      `${DEPLOYED}    1. other-name\n    2. docs (in apps/docs)\n    3. None of these\n  Type a number:`,
       GO_AHEAD,
     ]);
     expect(out).toContain("  1. link this folder to the Vercel project other-name");
@@ -349,26 +455,31 @@ describe("a repository Vercel deploys already", () => {
     expect(run.project?.name).toBe("other-name");
   });
 
-  it("offers none that is connected to another repository, whatever the search answers", async () => {
+  it("offers one that names the repository otherwise, as after a rename", async () => {
     const cwd = committedApp(ORIGIN);
-    const on = services({ cwd, typed: [] });
-    const others = [connected("my-app-2"), connected("my-app", "someone"), undefined];
-    const found = others.map((link, n) => ({
-      id: `prj_${n}`,
-      name: `n${n}`,
-      accountId: "t",
-      link,
-    }));
-    const { run } = await fakeRun({
-      cwd,
-      on,
+    const old = { link: connected("old-name"), rootDirectory: "web" };
+    const found = [{ id: "prj_1", name: "other-name", accountId: "team_1", ...old }];
+    const { on, asked, code } = await launched(cwd, {
+      typed: ["1", "y"],
+      projects: [{ name: "other-name", live: true, ...old }],
       answer: (_, args) =>
         args[1]?.includes("repoUrl=") ? { stdout: JSON.stringify(found), code: 0 } : undefined,
     });
-    expect(await projectStep(run).look()).toMatchObject({
-      line: "create the Vercel project my-app",
+    expect(asked[0]).toContain("1. other-name (in web, connected to you/old-name)\n");
+    expect(code).toBe(0);
+    expect(on.changes).toEqual([]);
+    expect(linkOf(cwd)?.projectId).toBe("prj_1");
+  });
+
+  it("with no terminal, names the projects --project takes", async () => {
+    const { code, out } = await launched(committedApp(ORIGIN), {
+      args: ["--yes"],
+      projects: [live],
     });
-    expect(on.asked).toEqual([]);
+    expect(code).toBe(1);
+    expect(out.at(-1)).toBe(
+      "  --project: you/my-app deploys to Vercel already. Which project is this app's? One of other-name",
+    );
   });
 
   it.each([
@@ -389,6 +500,8 @@ describe("a repository Vercel deploys already", () => {
     });
     await project.look();
     expect(on.asked).toHaveLength(1);
+    // Vercel's link has the names in lower case: the same repository, not another.
+    expect(on.asked[0]?.question).toContain("1. other-name\n");
     expect(run.project?.name).toBe("other-name");
   });
 
@@ -429,19 +542,34 @@ describe("a repository Vercel deploys already", () => {
     expect(on.asked).toHaveLength(1);
   });
 
-  it.each([
-    ["one of them", "other-name", []],
-    ["another", "third-name", ["vercel project third-name"]],
-  ])("does not ask when --project names %s", async (_, name, changes) => {
+  it("does not ask when --project names one of them", async () => {
     const cwd = committedApp(ORIGIN);
     const { on, asked } = await launched(cwd, {
-      args: ["--project", name],
+      args: ["--project", "other-name"],
       typed: ["y"],
       projects: [live],
     });
     expect(asked).toEqual([GO_AHEAD]);
-    expect(on.changes).toEqual(changes);
-    expect(linkOf(cwd)?.projectName).toBe(name);
+    expect(on.changes).toEqual([]);
+    expect(linkOf(cwd)?.projectName).toBe("other-name");
+  });
+
+  it.each([
+    ["is free", "third-name"],
+    ["another project has", "my-app"],
+    ["is the choice of none", "None of these"],
+  ])("makes no further project for --project, whose name %s", async (_, name) => {
+    const cwd = committedApp(ORIGIN);
+    const { on, code, out } = await launched(cwd, {
+      args: ["--project", name, "--yes"],
+      projects: [live, { name: "my-app" }],
+    });
+    expect(code).toBe(1);
+    expect(out.at(-1)).toBe(
+      `Vercel project: --project ${name}: you/my-app deploys to Vercel already, to other-name. Name one of its projects, or leave --project out and choose "None of these" at the terminal.`,
+    );
+    expect(on.changes).toEqual([]);
+    expect(linkOf(cwd)).toBeUndefined();
   });
 });
 
@@ -460,6 +588,48 @@ describe("a linked folder", () => {
     expect(gone.on.changes).toEqual([]);
     expect(linkOf(cwd)?.projectId).toBe("prj_1");
   });
+
+  it.each([
+    ["--project", ["--project", "second"], "--project second", "first"],
+    ["--team", ["--team", "work"], "--team work", "first in Mine"],
+    ["a --team there is not", ["--team", "other"], "--team other", "first in Mine"],
+  ])("stops for an option that names something else: %s", async (_, given, option, linked) => {
+    const { on, code, out } = await launched(linkedApp(), {
+      args: [...given, "--yes"],
+      teams: TWO_TEAMS,
+      projects: [{ name: "first" }, { name: "second" }],
+    });
+    expect(code).toBe(1);
+    expect(out.at(-1)).toBe(
+      `Vercel project: ${option}: this folder is linked to the Vercel project ${linked} (.vercel/project.json). Run this again without the option to go on with that one.`,
+    );
+    expect(on.changes).toEqual([]);
+  });
+
+  it.each(["work", "Work"])("takes the same command twice: --team %s", async (team) => {
+    const cwd = newApp();
+    const on = services({ cwd, teams: TWO_TEAMS });
+    const args = ["--team", team, "--project", "other-name", "--yes"];
+    expect((await launched(cwd, { args }, on)).code).toBe(0);
+    const again = await launched(cwd, { args }, on);
+    expect(again.code).toBe(0);
+    expect(again.out.at(-1)).toBe("Everything is in place.");
+    expect(on.changes).toEqual(["vercel project other-name"]);
+  });
+
+  it.each(["null", "{}", '{"projectId":""}'])(
+    "stops at a link file that names no project: %s",
+    async (text) => {
+      const cwd = committedApp();
+      writeFiles(cwd, { ".vercel/project.json": text });
+      const { on, code, out } = await launched(cwd, { args: ["--yes"] });
+      expect(code).toBe(1);
+      expect(out.at(-1)).toBe(
+        "Vercel project: .vercel/project.json names no Vercel project: run `vercel link` if this app has one, or delete the file if it has none, then run this again.",
+      );
+      expect(on.changes).toEqual([]);
+    },
+  );
 
   it("knows by the look whether production has run", async () => {
     const cwd = linkedApp();

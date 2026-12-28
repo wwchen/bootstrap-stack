@@ -81,6 +81,21 @@ describe("what the run knows of the project", () => {
     expect(paths.join("\n")).not.toContain("teamId");
   });
 
+  // The other commands follow the folder's link by themselves.
+  it("names a personal account to every `vercel api` call, and to nothing else", async () => {
+    const { run, calls } = await onVercel({});
+    run.scope = "acme";
+    await run.use({ ...project, orgId: "user_1" });
+    expect(calls).toHaveLength(3);
+    for (const { args } of calls) expect(args.slice(-2)).toEqual(["--scope", "acme"]);
+    await run.exec("vercel", ["env", "add", "A"]);
+    await run.exec("gh", ["api", "user"]);
+    expect(calls.slice(3).map((c) => c.args)).toEqual([
+      ["env", "add", "A"],
+      ["api", "user"],
+    ]);
+  });
+
   it("does not take a project connected elsewhere for one connected to nothing", async () => {
     const { run } = await onVercel({ link: { type: "gitlab", projectName: "my-app" } });
     await run.use(project);

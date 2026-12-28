@@ -197,6 +197,7 @@ export type LaunchQuestion = {
   question: string;
   /** Offered in brackets; Enter takes it. */
   suggested?: string;
+  /** One with a blank value is picked at the terminal alone: no option can name it. */
   choices?: readonly { value: string; label: string }[];
   /** A blank answer is an answer, "". */
   optional?: true;

@@ -136,11 +136,32 @@ describe("an answer", () => {
       expect(error).toBeInstanceOf(Unanswered);
       return (error as Error).message;
     };
-    expect(await thrown({ ...mailFrom, suggested: "a@example.com" })).toBe("--mail-from");
-    expect(await thrown(googleSecret)).toBe("GOOGLE_CLIENT_SECRET");
+    expect(await thrown({ ...mailFrom, suggested: "a@example.com" })).toBe(
+      "--mail-from: Send mail from?",
+    );
+    expect(await thrown(googleSecret)).toBe("GOOGLE_CLIENT_SECRET: Google's client secret");
+    expect(await thrown(organization)).toBe(
+      "--neon-org: Which Neon organization? One of Mine (org-1), Work (org-2)",
+    );
     expect(
       await run.answer({ question: "STRIPE_KEY:", secret: "STRIPE_KEY", optional: true }),
     ).toBe("");
+  });
+
+  it("leaves a choice with a blank value to the terminal", async () => {
+    const choices = [
+      { value: "one", label: "one (in web)" },
+      { value: "", label: "None of these" },
+    ];
+    const question = { ...organization, choices };
+    const typed = await fakeRun({ typed: ["2"] });
+    expect(await typed.run.answer(question)).toBe("");
+    const given = await fakeRun({ args: ["--neon-org", "None of these"] });
+    await expect(given.run.answer(question)).rejects.toThrow(
+      /^--neon-org: choose one of one \(in web\)$/,
+    );
+    const nobody = await fakeRun();
+    await expect(nobody.run.answer(question)).rejects.toThrow(/One of one \(in web\)$/);
   });
 
   it("asks nothing more once a question found no terminal", async () => {
