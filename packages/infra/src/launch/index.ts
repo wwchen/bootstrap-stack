@@ -5,7 +5,7 @@ import { deployStep } from "./deploy.ts";
 import { type LaunchOptions, parseOptions } from "./options.ts";
 import { projectStep } from "./project.ts";
 import { repositoryStep } from "./repository.ts";
-import { createRun, messageOf, type Run } from "./run.ts";
+import { createRun, messageOf, type Run, withholdVariables } from "./run.ts";
 import { settingsStep } from "./settings.ts";
 import { inset, orderSteps, runSteps } from "./steps.ts";
 import { checkTools, infraTools } from "./tools.ts";
@@ -64,6 +64,8 @@ export async function launch(
   for (const pkg of ctx.packages) {
     if (pkg.launch) parts.push(await pkg.launch(run));
   }
+  const variables = parts.flatMap((part) => part.variables ?? []);
+  withholdVariables(run, variables);
 
   const tools = [...infraTools, ...parts.flatMap((part) => part.tools ?? [])];
   const commands = tools.map((tool) => tool.command);
@@ -82,10 +84,7 @@ export async function launch(
     parts.flatMap((part) => part.steps ?? []),
     {
       project: projectStep(run),
-      settings: settingsStep(
-        run,
-        parts.flatMap((part) => part.variables ?? []),
-      ),
+      settings: settingsStep(run, variables),
       deploy: deployStep(run),
       repository: repositoryStep(run),
     },

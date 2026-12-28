@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { launch } from "../src/launch/index.ts";
 import type { Run } from "../src/launch/run.ts";
 import { fakeContext } from "./helpers/context.ts";
-import { appFolder, liveEnding, readyApp, siteUp } from "./helpers/launch.ts";
+import { appFolder, liveEnding, readyApp, siteUp, writeFiles } from "./helpers/launch.ts";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -141,6 +141,54 @@ describe("stack launch", () => {
       "neon",
     ]);
     expect(out[1]).toBe("Signed in: GitHub you, Vercel acme, first Mine");
+  });
+
+  it("starts nothing with a variable that a package sets, whatever the shell has in it", async () => {
+    const env = { PATH: "/bin", WIDGET_KEY: "another app's", OWN_KEY: "this app's" };
+    const app = readyApp();
+    writeFiles(app.cwd, { ".env.example": "OWN_KEY=\n" });
+    const given: (string | undefined)[] = [];
+    const { ctx, calls } = fakeContext({
+      ...app,
+      env,
+      answer: (command) => (command === "pnpm" ? ok("") : undefined),
+      packages: [
+        {
+          name: "first",
+          launch: async (run) => ({
+            steps: [
+              {
+                ...step("child", { is: "done" }),
+                async look() {
+                  given.push(run.given("WIDGET_KEY"));
+                  await run.exec("pnpm", ["shell"]);
+                  // What a caller puts in a child's environment is its own.
+                  await run.exec("pnpm", ["own"], { env: { ...run.env, WIDGET_KEY: "its own" } });
+                  return { is: "done" };
+                },
+              },
+            ],
+          }),
+        },
+        // The variable of one package is kept from the children of another.
+        brings("second", {
+          variables: [
+            { name: "WIDGET_KEY", environments: ["production"], optional: true, value: "made" },
+          ],
+        }),
+      ],
+    });
+    expect(await launch(ctx, [], siteUp())).toBe(0);
+    const envOf = (args: string) => calls.find((c) => c.args.join(" ") === args)?.options?.env;
+    expect(envOf("shell")).toEqual({
+      PATH: "/bin",
+      OWN_KEY: "this app's",
+      GH_HOST: "github.com",
+    });
+    expect(envOf("own")).toMatchObject({ WIDGET_KEY: "its own" });
+    expect(calls.filter((c) => c.options?.env?.WIDGET_KEY === "another app's")).toEqual([]);
+    expect(given).toEqual(["another app's"]);
+    expect(ctx.env).toEqual(env);
   });
 
   it("exits 1 at a tool that is not ready, before any step looks", async () => {

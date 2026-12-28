@@ -7,6 +7,7 @@ import type {
   ExecResult,
   LaunchQuestion,
   LaunchRun,
+  LaunchVariable,
   VercelTarget,
 } from "@wwchen/stack";
 import {
@@ -72,6 +73,11 @@ const envOfRun = (env: Env): Env => ({
   ),
   GH_HOST: "github.com",
 });
+
+/** Takes the variables the parts set on Vercel out of `run.env`, once every part is known. In the owner's shell such a value is production's or another app's: `given` answers it, and what a run starts has it only when the call's own `env` does. */
+export function withholdVariables(run: Run, variables: LaunchVariable[]): void {
+  for (const { name } of variables) delete run.env[name];
+}
 
 /** The app's name, in the lower case and hyphens every service accepts and in words, and the path it is served under. */
 async function readApp(ctx: CommandContext): Promise<LaunchRun["app"]> {
