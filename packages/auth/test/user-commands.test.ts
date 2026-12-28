@@ -560,17 +560,21 @@ describe("stack user:first-admin", () => {
     expect(await people()).toEqual(["member@example.com user", "boss@example.com admin"]);
   });
 
-  it.each([[[]], [["you@example.com", "boss@example.com"]], [["--check", "you@example.com"]]])(
-    "refuses no email, or two: %j",
-    async (args) => {
-      const t = real();
-      expect(await t.run("user:first-admin", args)).toBe(2);
-      expect(t.err).toEqual(["usage: stack user:first-admin <email> | --check"]);
-      expect(t.out).toEqual([]);
-      expect(t.databaseUrls).toEqual([]);
-      expect(await people()).toEqual([]);
-    },
-  );
+  it.each([
+    [[]],
+    [["you@example.com", "boss@example.com"]],
+    [["--check", "you@example.com"]],
+    // A mistyped flag, and an address that reads as one.
+    [["--chekc"]],
+    [[" -you@example.com"]],
+  ])("refuses no email, two, or a flag it does not have: %j", async (args) => {
+    const t = real();
+    expect(await t.run("user:first-admin", args)).toBe(2);
+    expect(t.err).toEqual(["usage: stack user:first-admin <email> | --check"]);
+    expect(t.out).toEqual([]);
+    expect(t.databaseUrls).toEqual([]);
+    expect(await people()).toEqual([]);
+  });
 
   it("refuses what is no address, adding no one", async () => {
     const t = real();

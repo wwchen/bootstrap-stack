@@ -57,7 +57,7 @@ type Options = {
 /** Every run of a test, for what holds of each of them. */
 const runs: { said: () => string[]; cwd: string }[] = [];
 
-/** Sign-in's part over a `LaunchRun` in a temp folder. Questions, options and the environment are answered as infra's run answers them. */
+/** Sign-in's part over a `LaunchRun` in a temp folder. Questions, options and the environment are answered as infra's run answers them, and `run.env` is without the part's variables. */
 async function signIn({
   live = false,
   env = {},
@@ -114,7 +114,7 @@ async function signIn({
 
   const run: LaunchRun = {
     ...t.ctx,
-    env: { PATH: "/bin" },
+    env: { PATH: "/bin", ...env },
     exec,
     importApp: () => Promise.reject(new Error("the part imports nothing of the app's")),
     app: { name: "my-app", title: "My App", basePath },
@@ -165,6 +165,8 @@ async function signIn({
   const settings = preview === undefined ? {} : { assume: { signInWithoutMail: { preview } } };
   const composed = auth({ auth: async () => ({}) as never, ...settings });
   const part = (await composed.launch(run)) as Required<LaunchPart>;
+  // As infra does once it has every part.
+  for (const { name } of part.variables) delete run.env[name];
   /** What a step found or threw, kept with what the run said. */
   const kept = async <T>(result: Promise<T>): Promise<T> => {
     try {
@@ -328,7 +330,7 @@ describe("Google's keys", () => {
       expect(t.notes).toEqual([]);
       expect(await step.do()).toBeUndefined();
       expect(t.asked).toHaveLength(asked);
-      expect(await step.look()).toEqual({ is: "done" });
+      expect(await step.look()).toEqual({ is: "done", detail: "Google's keys: skipped" });
       expect([await t.value(ID), await t.value(CLIENT_SECRET)]).toEqual([undefined, undefined]);
       expect(t.notes).toEqual([OFF]);
       expect(t.out).toEqual([]);
@@ -441,18 +443,21 @@ describe("the first admin", () => {
     // Its tables come with the first build.
     expect(t.calls.map(({ line }) => line)).toEqual(["git config user.email"]);
 
-    // Git has none, or one that is no address.
-    for (const git of [undefined, "you"]) {
+    // Git has none, one that is no address, or GitHub's, which gets no mail.
+    for (const git of [undefined, "you", "1234+You@users.noreply.GitHub.com"]) {
       const typed = await signIn({ git, typed: [" You@Example.com "] });
       expect(await typed.step(STEP).look()).toMatchObject({ line: LINE });
       expect(typed.questions[0]?.suggested).toBeUndefined();
     }
     const option = await signIn({ options: { admin: YOU } });
     expect(await option.step(STEP).look()).toMatchObject({ line: LINE });
-    const wrong = await signIn({ options: { admin: "you" } });
-    await expect(wrong.step(STEP).look()).rejects.toThrow(
-      "--admin: write an email address, as in you@example.com",
-    );
+    // The command takes the second for a flag.
+    for (const admin of ["you", "-you@example.com"]) {
+      const wrong = await signIn({ options: { admin } });
+      await expect(wrong.step(STEP).look()).rejects.toThrow(
+        "--admin: write an email address, as in you@example.com",
+      );
+    }
     const nobody = await signIn({ git: YOU });
     await expect(nobody.step(STEP).look()).rejects.toThrow("this run needs --admin");
   });
@@ -483,6 +488,49 @@ describe("the first admin", () => {
     expect(t.run.env).toEqual({ PATH: "/bin" });
     expect(t.asked).toHaveLength(1);
     expect(t.notes).toEqual([]);
+  });
+
+  it("gives the child neither of Google's keys when the shell had one and the other was typed", async () => {
+    const t = await signIn({
+      google: true,
+      link: LINKED,
+      vercel: SET,
+      env: { [ID]: "the-id" },
+      typed: [YOU, "the-secret"],
+    });
+    await t.step(STEP).look();
+    await t.step("Google's keys").look();
+    await t.step("Google's keys").do();
+    expect([await t.value(ID), await t.value(CLIENT_SECRET)]).toEqual(["the-id", "the-secret"]);
+    t.state.live = true;
+    await t.step(STEP).look();
+    await t.step(STEP).do();
+    expect(t.children()).toEqual([CHECK, MAKE]);
+    for (const { options } of t.calls) {
+      expect(options?.env ?? {}).not.toHaveProperty(ID);
+      expect(options?.env ?? {}).not.toHaveProperty(CLIENT_SECRET);
+    }
+  });
+
+  it("gives the child none of the shell's own settings for Postgres", async () => {
+    const env = { PGPORT: "1", PGOPTIONS: "-c search_path=other", PGHOST: "elsewhere", OWN: "x" };
+    const t = await signIn({ live: true, link: LINKED, vercel: SET, env, typed: [YOU] });
+    await t.step(STEP).look();
+    await t.step(STEP).do();
+    expect(t.children()).toEqual([CHECK, MAKE]);
+    for (const { options } of t.calls.filter(({ line }) => line.startsWith("pnpm"))) {
+      expect(Object.keys(options?.env ?? {}).sort()).toEqual(
+        [
+          "PATH",
+          "OWN",
+          "DATABASE_URL",
+          "DATABASE_URL_UNPOOLED",
+          HOST,
+          "ALLOW_REMOTE_DATABASE",
+        ].sort(),
+      );
+    }
+    expect(t.run.env).toEqual({ PATH: "/bin", ...env });
   });
 
   it("is done when production has an admin", async () => {
@@ -538,6 +586,24 @@ describe("the first admin", () => {
     expect(lacks.children()).toEqual([CHECK, MAKE]);
     expect(await lacks.step(STEP).look()).toEqual({ is: "done", detail: YOU });
 
+    // With an address given up front, the yes is to making them an admin.
+    for (const admin of [false, true]) {
+      const t = await signIn({ live: true, vercel: SET, options: { admin: YOU }, admin });
+      expect(await t.step(STEP).look()).toMatchObject({
+        is: "todo",
+        line: `make ${YOU} the first admin, if production has none`,
+        live: true,
+      });
+      expect([t.calls, t.asked]).toEqual([[], []]);
+      t.link(LINKED);
+      expect(await t.step(STEP).do()).toBeUndefined();
+      expect(await t.step(STEP).look()).toEqual({ is: "done", detail: admin ? undefined : YOU });
+      expect(t.children()).toEqual([MAKE, CHECK]);
+      expect(t.notes).toEqual(
+        admin ? [`Production has an admin already, so nothing was changed for ${YOU}.`] : [],
+      );
+    }
+
     // The folder is still linked to none, or its database cannot be asked.
     const still = await at({ typed: [] });
     expect(await still.step(STEP).do()).toEqual({
@@ -560,7 +626,6 @@ describe("the first admin", () => {
         { [HOST]: elsewhere },
         `${UNCHECKED} Production's ${HOST} is ${elsewhere}, and this folder's Neon project is at ${ours}.`,
       ],
-      [{ [HOST]: SECRET }, unread],
       [{}, unread],
       // A value that is no host can be anything, so it is not repeated.
       [{ [HOST]: `${PASSWORD} or so` }, unread],
@@ -576,6 +641,27 @@ describe("the first admin", () => {
     const vercel = { [HOST]: hostOf("production", true) };
     const same = await signIn({ live: true, link: LINKED, vercel, admin: true });
     expect(await same.step(STEP).look()).toEqual({ is: "done" });
+  });
+
+  it("notes a host that Vercel does not show, and changes nothing", async () => {
+    const hidden = { is: "done", detail: "first admin: not checked" };
+    const note = `Not checked: whether production has an admin. Vercel does not show Production's ${HOST}. docs/runbook.md, "First admin (production)" has how to make one.`;
+    // Whether the folder names a Neon project or not.
+    for (const link of [LINKED, undefined]) {
+      const vercel = { [HOST]: SECRET };
+      const t = await signIn({ live: true, link, vercel, options: { admin: YOU } });
+      expect(await t.step(STEP).look()).toEqual(hidden);
+      expect([t.calls, t.asked, t.notes]).toEqual([[], [], [note]]);
+    }
+    // Made a secret since the look.
+    const vercel: Record<string, string | null> = { ...SET };
+    const t = await signIn({ live: true, link: LINKED, vercel, typed: [YOU] });
+    expect(await t.step(STEP).look()).toEqual(TODO);
+    vercel[HOST] = SECRET;
+    expect(await t.step(STEP).do()).toBeUndefined();
+    expect(await t.step(STEP).look()).toEqual(hidden);
+    expect(t.children()).toEqual([CHECK]);
+    expect(t.notes).toEqual([note]);
   });
 
   it("compares the host again before it changes anything", async () => {
@@ -631,6 +717,18 @@ describe("the first admin", () => {
     await expect(t.step(STEP).do()).rejects.toThrow(
       new Error(`${MAKE} failed (exit 1): what it said is above.`),
     );
+  });
+
+  it("stops at an answer that does not say whether the admin was made, and repeats nothing of it", async () => {
+    const said = `${YOU} is the first admin. They can sign in now.\n`;
+    for (const stdout of ["", `${said}${PASSWORD}\n`, said.replace(YOU, "me@example.com")]) {
+      const child = (args: string[]) => (args.includes(YOU) ? { stdout, code: 0 } : undefined);
+      const t = await signIn({ live: true, link: LINKED, vercel: SET, typed: [YOU], child });
+      await t.step(STEP).look();
+      await expect(t.step(STEP).do()).rejects.toThrow(
+        new Error(`${MAKE} gave an answer that was not understood.`),
+      );
+    }
   });
 
   it("names an answer of Neon's that cannot be read, and repeats nothing of it", async () => {

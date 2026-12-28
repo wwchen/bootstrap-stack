@@ -17,7 +17,7 @@ import {
 import { linkedNeonProject, productionEnv } from "@wwchen/stack-db/branches";
 import type { dbEnv } from "@wwchen/stack-db/env";
 import { connectionHostOf, endpointOf, productionHostOf } from "@wwchen/stack-db/target";
-import { HAS_ADMIN } from "./commands/users.ts";
+import { HAS_ADMIN, madeFirstAdmin } from "./commands/users.ts";
 import type { AuthConfig } from "./config.ts";
 import { normaliseEmail, validEmail } from "./email.ts";
 import type { authEnv } from "./env.ts";
@@ -117,7 +117,8 @@ function googleKeys(run: LaunchRun): { step: LaunchStep; variables: LaunchVariab
         if (given) held.set(name, given);
       }
       const [first, second] = lacked.filter((name) => !held.has(name));
-      if (!first || skipped) return { is: "done" };
+      if (!first) return { is: "done" };
+      if (skipped) return { is: "done", detail: "Google's keys: skipped" };
       return {
         is: "todo",
         line: `ask you for Google's ${second ? "keys" : TITLES[first]}, which ${hasOther ? "Production lacks" : "you can skip"}`,
@@ -159,6 +160,19 @@ function googleKeys(run: LaunchRun): { step: LaunchStep; variables: LaunchVariab
   return { step, variables };
 }
 
+/** The address in its one form; undefined when it is none, or one `user:first-admin` takes for a flag. */
+function addressOf(text: string): string | undefined {
+  const address = validEmail(text);
+  return address && !address.startsWith("-") ? address : undefined;
+}
+
+/** GitHub's private address, which Git often has and which gets no mail: its owner could not sign in by link. */
+const NO_MAIL = "@users.noreply.github.com";
+
+/** `env` without the settings that Postgres's driver takes beside a URL (`PGPORT`, `PGOPTIONS`). */
+const withoutPostgres = (env: Env): Env =>
+  Object.fromEntries(Object.entries(env).filter(([name]) => !name.startsWith("PG")));
+
 /** The last line a child printed: the app's own modules may print before it. */
 const lastLine = (stdout: string) => stdout.trimEnd().split("\n").at(-1)?.trim();
 
@@ -174,14 +188,22 @@ function firstAdmin(run: LaunchRun): LaunchStep {
   // The address this run made an admin.
   let made: string | undefined;
 
-  async function askForAddress(): Promise<string> {
+  const isGiven = () => run.option("admin") !== undefined;
+
+  /** Git's own address, when it can be suggested. */
+  async function addressInGit(): Promise<string | undefined> {
     const { stdout, code } = await run.exec("git", ["config", "user.email"], { quiet: true });
+    const found = code === 0 ? addressOf(stdout) : undefined;
+    return found?.endsWith(NO_MAIL) ? undefined : found;
+  }
+
+  async function askForAddress(): Promise<string> {
     const answer = await run.answer({
       question: "First admin's email?",
       option: "admin",
-      suggested: (code === 0 && validEmail(stdout)) || undefined,
+      suggested: isGiven() ? undefined : await addressInGit(),
       problem: (typed) =>
-        validEmail(typed) ? undefined : "write an email address, as in you@example.com",
+        addressOf(typed) ? undefined : "write an email address, as in you@example.com",
     });
     return normaliseEmail(answer);
   }
@@ -207,11 +229,18 @@ function firstAdmin(run: LaunchRun): LaunchStep {
     return { env, hosts };
   }
 
-  /** The environment of a child that reaches production's database, or what is left to its owner: the database of a Neon project that is not Production's gets no child. */
+  /** The environment of a child that reaches production's database, or why there is no child: the database of a Neon project that may not be Production's gets none. An app whose host Vercel does not show gets a note, because its owner has nothing to do. */
   async function reachProduction(): Promise<
-    { env: Env } | { owner: LaunchOwner; unlinked?: true }
+    { env: Env } | { owner: LaunchOwner; unlinked?: true } | { hidden: true }
   > {
-    const stored = productionHostOf(await run.read(PRODUCTION_HOST, production));
+    const value = await run.read(PRODUCTION_HOST, production);
+    if (value === undefined && run.has(PRODUCTION_HOST, production)) {
+      run.note(
+        `Not checked: whether production has an admin. Vercel does not show Production's ${PRODUCTION_HOST}. ${RUNBOOK} has how to make one.`,
+      );
+      return { hidden: true };
+    }
+    const stored = productionHostOf(value);
     if (!stored) {
       return { owner: unchecked(`Vercel shows no host in Production's ${PRODUCTION_HOST}`) };
     }
@@ -224,7 +253,7 @@ function firstAdmin(run: LaunchRun): LaunchStep {
       const found = `Production's ${PRODUCTION_HOST} is ${stored}, and this folder's Neon project is at ${other}`;
       return { owner: unchecked(found) };
     }
-    return { env: { ...run.env, ...env, [OPT_IN]: "1" } };
+    return { env: { ...withoutPostgres(run.env), ...env, [OPT_IN]: "1" } };
   }
 
   /** Whether production has an admin, or what is left to its owner when its database could not be asked. */
@@ -247,11 +276,15 @@ function firstAdmin(run: LaunchRun): LaunchStep {
     async look(): Promise<LaunchState> {
       if (run.live) {
         const reached = await reachProduction();
+        if ("hidden" in reached) return { is: "done", detail: "first admin: not checked" };
         // The database's step links the folder, ahead of this one's `do`.
         if ("owner" in reached && reached.unlinked) {
+          if (isGiven()) address ??= await askForAddress();
           return {
             is: "todo",
-            line: "check that production has an admin",
+            line: address
+              ? `make ${address} the first admin, if production has none`
+              : "check that production has an admin",
             byHand: `Not known: whether production has an admin. ${RUNBOOK} has how to make one.`,
             live: true,
           };
@@ -279,6 +312,7 @@ function firstAdmin(run: LaunchRun): LaunchStep {
     async do() {
       // The yes has passed since the look, so the host is compared again.
       const reached = await reachProduction();
+      if ("hidden" in reached) return undefined;
       if ("owner" in reached) return reached.owner;
       const { env } = reached;
       if (!address) {
@@ -288,12 +322,15 @@ function firstAdmin(run: LaunchRun): LaunchStep {
         address = await askForAddress();
       }
       const args = [...FIRST_ADMIN, address];
+      const command = `pnpm ${args.join(" ")}`;
       const { stdout, code } = await run.exec("pnpm", args, { env });
-      if (code !== 0) {
-        throw new Error(`pnpm ${args.join(" ")} failed (exit ${code}): what it said is above.`);
-      }
+      if (code !== 0) throw new Error(`${command} failed (exit ${code}): what it said is above.`);
+      const answer = lastLine(stdout);
+      if (answer === madeFirstAdmin(address)) made = address;
       // Someone else may have become one first.
-      if (lastLine(stdout) !== HAS_ADMIN) made = address;
+      else if (answer !== HAS_ADMIN) {
+        throw new Error(`${command} gave an answer that was not understood.`);
+      }
       return undefined;
     },
   };

@@ -70,8 +70,12 @@ export async function userCreate(
   }
 }
 
-/** What `user:first-admin` says when it changes nothing, which `stack launch` tells from its other answer. */
+// What `user:first-admin` says last, which `stack launch` reads.
+/** It changed nothing. */
 export const HAS_ADMIN = "There is an admin already. Nothing changed.";
+/** It made `email`, in its one form, an admin. */
+export const madeFirstAdmin = (email: string) =>
+  `${email} is the first admin. They can sign in now.`;
 
 const isAdmin = ({ role }: AppUser) => role === "admin";
 
@@ -84,8 +88,10 @@ export async function userFirstAdmin(
   load: AuthLoader,
 ): Promise<number> {
   const check = args.includes(CHECK_FLAG);
-  const [email, ...rest] = args.filter((arg) => arg !== CHECK_FLAG);
-  if (check ? args.length > 1 : !email || rest.length > 0) {
+  const [email = "", ...rest] = args.filter((arg) => arg !== CHECK_FLAG);
+  const wanted = normaliseEmail(email);
+  // One that begins with "-" is a mistyped flag.
+  if (check ? args.length > 1 : !wanted || wanted.startsWith("-") || rest.length > 0) {
     ctx.error("usage: stack user:first-admin <email> | --check");
     return 2;
   }
@@ -103,7 +109,6 @@ export async function userFirstAdmin(
     return 0;
   }
 
-  const wanted = normaliseEmail(email);
   const there = before.find((user) => user.email === wanted);
   if (there) await users.setRole(there.id, "admin");
   const { id } = there ?? (await users.add(email, "admin"));
@@ -119,7 +124,7 @@ export async function userFirstAdmin(
       if (!(error instanceof Error && error.name === "LastAdminError")) throw error;
     }
   }
-  ctx.log(`${wanted} is the first admin. They can sign in now.`);
+  ctx.log(madeFirstAdmin(wanted));
   return 0;
 }
 
