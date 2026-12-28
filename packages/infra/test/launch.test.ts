@@ -3,7 +3,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { launch } from "../src/launch/index.ts";
 import type { Run } from "../src/launch/run.ts";
 import { fakeContext } from "./helpers/context.ts";
-import { appFolder, liveEnding, readyApp, siteUp, writeFiles } from "./helpers/launch.ts";
+import {
+  appFolder,
+  liveEnding,
+  RUNBOOK_AT,
+  readyApp,
+  siteUp,
+  writeFiles,
+} from "./helpers/launch.ts";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -215,6 +222,17 @@ describe("stack launch", () => {
     expect(out).toEqual([]);
   });
 
+  it("says what it wants of next.config.app.ts when that cannot be loaded", async () => {
+    const { ctx, calls } = fakeContext({ cwd: appFolder() });
+    ctx.importApp = async () => {
+      throw new SyntaxError("Unexpected token '}'");
+    };
+    await expect(launch(ctx, [], siteUp())).rejects.toThrow(
+      /^next\.config\.app\.ts, which `stack launch` reads for basePath, cannot be loaded: Unexpected token '}'$/,
+    );
+    expect(calls).toEqual([]);
+  });
+
   it("fetches and waits with what the process has when it is used", async () => {
     let run: Run | undefined;
     const { ctx } = fakeContext({
@@ -240,5 +258,76 @@ describe("stack launch", () => {
     await run?.wait(5000);
     expect(fetched).toHaveBeenCalledWith("https://my-app.vercel.app", init);
     expect(waited).toHaveBeenCalledWith(expect.any(Function), 5000);
+  });
+});
+
+describe("the runbook's address", () => {
+  const NAMED = "add a database: docs/runbook.md §2.";
+  const throwing = async () => {
+    throw new Error(NAMED);
+  };
+  const make: LaunchState = { is: "todo", line: "make preview", byHand: "", live: true };
+
+  /** A run with one package's part, and what is typed in it; `launch` replaces how the part is made. */
+  function run(part: LaunchPart, typed?: string[], launchPart?: StackPackage["launch"]) {
+    const { cwd, on } = readyApp({ typed });
+    const { ctx, out, err } = fakeContext({
+      cwd,
+      on,
+      packages: [{ ...brings("db", part), ...(launchPart && { launch: launchPart }) }],
+    });
+    return { out, err, ctx, code: () => launch(ctx, [], siteUp()) };
+  }
+
+  it.each<[string, LaunchStep, string[]?]>([
+    ["what is left to do", step("db", { is: "owner", what: NAMED })],
+    ["a look that stops it before its list", { ...step("db", make), look: throwing }],
+    ["a step that fails", { ...step("db", make), do: throwing }, ["y"]],
+    ["a list that is not agreed to", step("db", { ...make, line: NAMED }), ["n"]],
+  ])("ends the run, once, after %s", async (_, given, typed) => {
+    const { out, code } = run(
+      { steps: [given, step("again", { is: "owner", what: NAMED })] },
+      typed,
+    );
+    expect(await code()).toBe(1);
+    expect(out.join("\n")).toContain(NAMED);
+    expect(out.at(-1)).toBe(RUNBOOK_AT);
+    expect(out.filter((line) => line.includes(RUNBOOK_AT))).toHaveLength(1);
+  });
+
+  it("ends a run that has nothing left, after a note", async () => {
+    const { out, code } = run({}, undefined, async (given) => {
+      given.note(NAMED);
+      return {};
+    });
+    expect(await code()).toBe(0);
+    expect(out.slice(-2)).toEqual([NAMED, RUNBOOK_AT]);
+  });
+
+  it("ends a run its owner stops at a question that names it", async () => {
+    const { ctx, out, code } = run({}, undefined, async (given) => {
+      const look = async (): Promise<LaunchState> => {
+        await given.answer({ question: NAMED, option: "region" });
+        return { is: "done" };
+      };
+      return { steps: [{ ...step("db", make), look }] };
+    });
+    ctx.ask = async () => {
+      throw new Error("Stopped: nothing more was done.");
+    };
+    expect(await code()).toBe(1);
+    expect(out.slice(-2)).toEqual(["Stopped: nothing more was done.", RUNBOOK_AT]);
+  });
+
+  it("ends the message of an error that ends the run, which the CLI prints", async () => {
+    const { out, err, code } = run({}, undefined, throwing);
+    await expect(code()).rejects.toThrow(new Error(`${NAMED}\n${RUNBOOK_AT}`));
+    expect([...out, ...err]).toEqual([]);
+  });
+
+  it("is not in a run that names the runbook nowhere", async () => {
+    const { out, code } = run({ steps: [step("db", { is: "owner", what: "add these" })] });
+    expect(await code()).toBe(1);
+    expect(out.join("\n")).not.toContain("runbook");
   });
 });

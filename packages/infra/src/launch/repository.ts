@@ -41,7 +41,7 @@ type Work = {
   main: string;
   /** How a folder without an `origin` gets it. */
   origin?: "create" | "add";
-  /** Whether everyone can read the one to add. */
+  /** Whether everyone can read the one that is there, as the list is to say of a push. */
   open?: boolean;
   push: boolean;
   connect: boolean;
@@ -141,12 +141,12 @@ function lineOf({ repository, main, origin, open, push, connect }: Work): string
   if (origin === "create") {
     return `create the private repository ${repository}, push, and connect it to Vercel`;
   }
+  if (!push) return `connect ${repository} to Vercel`;
+  const named = open ? `the public repository ${repository}` : repository;
   if (origin === "add") {
-    const named = open ? `the public repository ${repository}` : repository;
     return `push ${main} to ${named}, which is there and empty, and connect it to Vercel`;
   }
-  if (!push) return `connect ${repository} to Vercel`;
-  return `push ${main} to ${repository}${connect ? " and connect it to Vercel" : ""}`;
+  return `push ${main} to ${named}${connect ? " and connect it to Vercel" : ""}`;
 }
 
 export function repositoryStep(run: Run): LaunchStep {
@@ -283,6 +283,10 @@ export function repositoryStep(run: Run): LaunchStep {
     async look(): Promise<LaunchState> {
       const found = await survey();
       if ("is" in found) return found;
+      // Git, which `origin` is asked with, does not say whether everyone can read it. One that GitHub does not show `gh` is not public.
+      if (found.push && !found.origin) {
+        found.open = (await findOnGitHub(run, found.repository))?.open;
+      }
       return {
         is: "todo",
         line: lineOf(found),

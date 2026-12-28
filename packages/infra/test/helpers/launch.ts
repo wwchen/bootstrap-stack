@@ -32,6 +32,10 @@ export const REPOSITORY_MADE = [
 /** What a run says of the repository once it is in place. */
 export const REPOSITORY_DONE = "github.com/you/my-app: a push to main now deploys";
 
+/** What a run ends with when a line of it names the runbook. */
+export const RUNBOOK_AT =
+  "docs/runbook.md is at https://github.com/wwchen/bootstrap-stack/blob/main/docs/runbook.md";
+
 /** A folder that holds an app's package.json, gone when the test ends. */
 export function appFolder(name = "my-app"): string {
   const dir = mkdtempSync(join(tmpdir(), "launch-"));

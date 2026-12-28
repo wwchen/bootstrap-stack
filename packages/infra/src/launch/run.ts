@@ -64,6 +64,7 @@ export class Stopped extends Error {}
 export const OTHER_APPS_VARIABLES = [
   "VERCEL_ORG_ID",
   "VERCEL_PROJECT_ID",
+  "VERCEL_TEAM_ID",
   "NEON_PROJECT_ID",
   "RESEND_API_KEY",
 ];
@@ -84,6 +85,19 @@ export function withholdVariables(run: Run, variables: LaunchVariable[]): void {
   for (const { name } of variables) delete run.env[name];
 }
 
+/** What the app's own Next config exports. */
+async function readNextConfig(ctx: CommandContext): Promise<{ basePath?: unknown } | undefined> {
+  const file = "next.config.app.ts";
+  try {
+    return (await ctx.importApp(file)).default as { basePath?: unknown } | undefined;
+  } catch (error) {
+    throw new Error(
+      `${file}, which \`stack launch\` reads for basePath, cannot be loaded: ${messageOf(error)}`,
+      { cause: error },
+    );
+  }
+}
+
 /** The app's name, in the lower case and hyphens every service accepts and in words, and the path it is served under. */
 async function readApp(ctx: CommandContext): Promise<LaunchRun["app"]> {
   const name = nonEmptyString(readJsonFile(join(ctx.cwd, "package.json"))?.name) ?? "";
@@ -94,9 +108,7 @@ async function readApp(ctx: CommandContext): Promise<LaunchRun["app"]> {
   if (words.length === 0) {
     throw new Error("package.json has no name: `stack launch` names the app's projects after it.");
   }
-  const config = (await ctx.importApp("next.config.app.ts")).default as
-    | { basePath?: unknown }
-    | undefined;
+  const config = await readNextConfig(ctx);
   return {
     name: words.join("-").toLowerCase(),
     title: words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" "),

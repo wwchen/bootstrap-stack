@@ -18,6 +18,7 @@ import {
   ORIGIN,
   REPOSITORY_DONE,
   REPOSITORY_MADE,
+  RUNBOOK_AT,
   siteUp,
   TWO_TEAMS,
   writeFiles,
@@ -207,9 +208,10 @@ describe("the folder", () => {
     writeFiles(cwd, { "package.json": JSON.stringify({ name: "my-app" }) });
     const { on, code, out } = await launched(cwd, { typed: [] });
     expect(code).toBe(1);
-    expect(out.at(-1)).toBe(
+    expect(out.slice(-2)).toEqual([
       "Vercel project: this app is in apps/web, a subfolder of its repository, which `stack launch` does not take live: docs/runbook.md, §3 has the steps.",
-    );
+      RUNBOOK_AT,
+    ]);
     // Only the accounts were asked for: no team, and no project.
     expect(on.calls.filter((c) => /projects|teams/.test(c.args.join(" ")))).toEqual([]);
   });
@@ -911,6 +913,43 @@ describe("a linked folder", () => {
       "vercel deploy other-name",
       ...REPOSITORY_MADE,
     ]);
+  });
+
+  describe("when one account's name begins another's", () => {
+    const teams = [
+      { id: "team_1", slug: "acme", name: "Acme" },
+      { id: "team_2", slug: "acme-staging", name: "Acme (staging)" },
+    ];
+    /** `launch --project <given>` in a folder that is linked to the `my-app` of `team`. */
+    const linkedIn = (team: string, given: string) => {
+      const cwd = linkedApp();
+      writeProjectLink(cwd, { projectId: "prj_1", orgId: team, projectName: "my-app" });
+      const projects = [{ name: "my-app", accountId: team, ...CONNECTED, live: true as const }];
+      return launched(cwd, { args: ["--project", given, "--yes"], teams, projects });
+    };
+
+    it.each(["my-app in Acme (staging)", "my-app in Acme (staging) (in web)"])(
+      "stops for a --project in the other: %s",
+      async (given) => {
+        const { on, code, out } = await linkedIn("team_1", given);
+        expect(code).toBe(1);
+        expect(out.at(-1)).toBe(
+          `Vercel project: --project ${given}: this folder is linked to the Vercel project my-app in Acme (.vercel/project.json). Run this again without the option to go on with that one.`,
+        );
+        expect(on.changes).toEqual([]);
+      },
+    );
+
+    it.each([
+      ["team_1", "my-app in Acme"],
+      ["team_1", "my-app in Acme (in web)"],
+      ["team_1", "my-app in Acme (connected to you/other-app)"],
+      ["team_2", "my-app in Acme (staging)"],
+      ["team_2", "my-app in Acme (staging) (in web)"],
+    ])("takes what a question offers for the linked project: %s, %s", async (team, given) => {
+      const { code, out } = await linkedIn(team, given);
+      expect(code, out.join("\n")).toBe(0);
+    });
   });
 
   it.each(["null", "{}", '{"projectId":""}'])(

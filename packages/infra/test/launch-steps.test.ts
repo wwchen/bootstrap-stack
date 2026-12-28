@@ -6,7 +6,7 @@ import { fakeRun } from "./helpers/launch.ts";
 
 const GO_AHEAD = "Go ahead? [y/N] ";
 const WENT_LIVE =
-  "  !    This app became live while this run waited, so its settings, database, mail and deploys are left as they are.";
+  "  !    This app went live while this run waited: its settings are left as they are, and this run deploys nothing itself.";
 const done: LaunchState = { is: "done" };
 const todo = (name: string, more: { live?: true } = {}): LaunchState => ({
   is: "todo",

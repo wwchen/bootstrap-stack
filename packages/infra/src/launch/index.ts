@@ -13,6 +13,10 @@ import { checkTools, infraTools } from "./tools.ts";
 /** What `launch` does outside `exec`, so a test can replace it. */
 export type LaunchSeams = { fetch: typeof fetch; wait(ms: number): Promise<void> };
 
+/** The file messages point at, the packages' among them, and where it is: an app's folder does not have it. */
+const RUNBOOK = "docs/runbook.md";
+const RUNBOOK_AT = `${RUNBOOK} is at https://github.com/wwchen/bootstrap-stack/blob/main/${RUNBOOK}`;
+
 const processSeams: LaunchSeams = {
   fetch: (input, init) => fetch(input, init),
   wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -51,11 +55,7 @@ async function ending(
   return live && finished ? 0 : 1;
 }
 
-export async function launch(
-  ctx: CommandContext,
-  args: string[],
-  seams: LaunchSeams = processSeams,
-): Promise<number> {
+async function takeLive(ctx: CommandContext, args: string[], seams: LaunchSeams): Promise<number> {
   let options: LaunchOptions;
   try {
     options = parseOptions(args);
@@ -94,4 +94,41 @@ export async function launch(
     },
   );
   return ending(run, await runSteps(run, steps));
+}
+
+/** Runs `launch`, and ends with where the runbook is when anything on the screen named it. */
+export async function launch(
+  ctx: CommandContext,
+  args: string[],
+  seams: LaunchSeams = processSeams,
+): Promise<number> {
+  let named = false;
+  const see = (text: string) => {
+    named ||= text.includes(RUNBOOK);
+  };
+  const seen: CommandContext = {
+    ...ctx,
+    log(text) {
+      see(text);
+      ctx.log(text);
+    },
+    error(text) {
+      see(text);
+      ctx.error(text);
+    },
+    ask(question, options) {
+      see(question);
+      return ctx.ask(question, options);
+    },
+  };
+  let code: number;
+  try {
+    code = await takeLive(seen, args, seams);
+  } catch (error) {
+    // The CLI prints its message after this.
+    see(messageOf(error));
+    throw named ? new Error(`${messageOf(error)}\n${RUNBOOK_AT}`, { cause: error }) : error;
+  }
+  if (named) ctx.log(RUNBOOK_AT);
+  return code;
 }

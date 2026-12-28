@@ -118,8 +118,9 @@ async function lookListDo(run: Run, steps: LaunchStep[], left: string[]): Promis
     const sayLive = () => {
       if (foundLive || liveBefore || !run.live) return;
       foundLive = true;
-      const kept = "its settings, database, mail and deploys are left as they are";
-      run.log(`${leadOf("!")}This app became live while this run waited, so ${kept}.`);
+      // It does not say that nothing changes: a step a live app may still do can push, which starts a build at Vercel, or write to production's database.
+      const kept = "its settings are left as they are, and this run deploys nothing itself";
+      run.log(`${leadOf("!")}This app went live while this run waited: ${kept}.`);
     };
     if (run.waited) {
       run.waited = false;

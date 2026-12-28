@@ -179,10 +179,16 @@ async function checkOptions(run: Run, linked: Project): Promise<void> {
   if (isNamed && team === undefined) return;
   const accounts = await readAccounts(run);
   const account = accounts.find(({ id }) => id === linked.orgId);
-  // The run that linked the folder may have been given the project as a question offers it.
-  const offered = linked.name + (account?.within ?? "");
-  if (!isNamed && project !== offered && !project.startsWith(`${offered} (`)) {
-    refuse(`--project ${project}`, linked.name);
+  if (!isNamed) {
+    const own = account?.within ?? "";
+    // The run that linked the folder may have been given the project as a question offers it, with more in brackets.
+    const isOffered = (within: string) =>
+      project === linked.name + within || project.startsWith(`${linked.name}${within} (`);
+    if (!isOffered(own)) refuse(`--project ${project}`, linked.name);
+    // One account's name can begin another's, "Acme" and "Acme (staging)": the text names the longest it has.
+    if (accounts.some(({ within }) => within.length > own.length && isOffered(within))) {
+      refuse(`--project ${project}`, linked.name + own);
+    }
   }
   if (team === undefined) return;
   if (!account || choiceOf(accounts, team)?.value !== account.value) {

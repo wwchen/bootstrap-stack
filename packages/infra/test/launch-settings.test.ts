@@ -8,6 +8,7 @@ import {
   fakeRun,
   linkedApp,
   liveEnding,
+  RUNBOOK_AT,
   siteUp,
   unfinishedEnding,
   writeFiles,
@@ -332,9 +333,10 @@ describe("stack launch's settings", () => {
     expect(asked).toEqual([]);
     expect(at.on.changes).toEqual([]);
     expect(value).not.toHaveBeenCalled();
-    expect(out.slice(-2)).toEqual([
+    expect(out.slice(-3)).toEqual([
       "Still to do:",
       "  Preview has no A\n  Production has no B\n  docs/runbook.md, §3 has how to set them.",
+      RUNBOOK_AT,
     ]);
   });
 
@@ -374,9 +376,10 @@ describe("stack launch's settings", () => {
     expect(out).toContain(
       "  ! 2  Only you can: Production has no B\n       Preview has no B\n       docs/runbook.md, §3 has how to set them.",
     );
-    expect(out.slice(-2)).toEqual([
+    expect(out.slice(-3)).toEqual([
       "Still to do:",
       "  Production has no B\n  Preview has no B\n  docs/runbook.md, §3 has how to set them.",
+      RUNBOOK_AT,
     ]);
   });
 

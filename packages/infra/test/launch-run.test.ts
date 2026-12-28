@@ -18,7 +18,7 @@ import { afterAll, afterEach, describe, expect, it, onTestFinished, vi } from "v
 // By their source: infra depends on no other package of the stack's, not even for its tests.
 import { migrationStatus } from "../../db/src/migration-status.ts";
 import { runCli } from "../../stack/src/cli/index.ts";
-import { REPOSITORY_MADE, TWO_TEAMS } from "./helpers/launch.ts";
+import { REPOSITORY_MADE, RUNBOOK_AT, TWO_TEAMS } from "./helpers/launch.ts";
 import {
   git,
   type ServiceOptions,
@@ -627,7 +627,7 @@ describe("an app that changes while the run waits", () => {
     }
   }
   const WENT_LIVE =
-    "  !    This app became live while this run waited, so its settings, database, mail and deploys are left as they are.";
+    "  !    This app went live while this run waited: its settings are left as they are, and this run deploys nothing itself.";
 
   it("is given nothing at Neon, Resend or Vercel once it went live during the yes", async () => {
     const at = linkedByHand({ mailDomains: [] });
@@ -711,6 +711,7 @@ describe("another app in the same accounts", () => {
     const env = {
       VERCEL_ORG_ID: project?.accountId ?? "",
       VERCEL_PROJECT_ID: project?.id ?? "",
+      VERCEL_TEAM_ID: project?.accountId ?? "",
       NEON_PROJECT_ID: state.neonProjects[0]?.id ?? "",
       RESEND_API_KEY: "re_other",
     };
@@ -899,6 +900,22 @@ describe("Google's keys", () => {
 });
 
 describe("the ending", () => {
+  it("gives the runbook's address once, whichever packages name the runbook", async () => {
+    const at = await launched("members");
+    projectOf(at.on.state).envs = [];
+    rmSync(join(at.cwd, ".neon"));
+    const { code, out, changes } = await launch(at);
+    const lines = out.join("\n");
+    // The database's, mail's and infra's own.
+    for (const section of ["docs/runbook.md §2", "docs/runbook.md §5", "docs/runbook.md, §3"]) {
+      expect(lines).toContain(section);
+    }
+    expect(out.at(-1)).toBe(RUNBOOK_AT);
+    expect(out.filter((line) => line === RUNBOOK_AT)).toHaveLength(1);
+    expect(changes).toEqual([]);
+    expect(code).toBe(1);
+  });
+
   it("says that a site which is up is not finished while something is left", async () => {
     const at = app("members", { mailDomains: [] });
     const { code, out } = await launch(at, {

@@ -351,6 +351,47 @@ describe("a folder whose origin is on GitHub", () => {
     expect(on.changes).toEqual(["github push main", "vercel connect you/my-app"]);
   });
 
+  it.each([
+    ["and connects it", {}, " and connect it to Vercel"],
+    ["when the project deploys from it already", CONNECTED, ""],
+  ])("says that an empty origin is public, before the yes: %s", async (_, project, connects) => {
+    const repositories = [{ name: "you/my-app", branches: [], private: false }];
+    const { on, out } = await launched(linkedApp(), { typed: ["n"], repositories, project });
+    expect(out).toContain(`  1. push main to the public repository you/my-app${connects}`);
+    expect(on.changes).toEqual([]);
+  });
+
+  it("asks GitHub whether origin is public only for the line of a push", async () => {
+    const isAsked = isCall("gh", "api repos/you/my-app");
+    const holds = await step(linkedApp(), { repositories: [{ name: "you/my-app" }] });
+    expect(await holds.step.look()).toMatchObject({ line: "connect you/my-app to Vercel" });
+    expect(holds.calls.filter(isAsked)).toEqual([]);
+
+    const repositories = [{ name: "you/my-app", branches: [], private: false }];
+    const empty = await step(linkedApp(), { repositories });
+    await empty.step.look();
+    await empty.step.do();
+    expect(empty.on.changes).toEqual(["github push main", "vercel connect you/my-app"]);
+    expect(empty.calls.filter(isAsked)).toHaveLength(1);
+  });
+
+  // `gh` can be signed in as someone else than the key that Git reaches it with.
+  it("does not call public an origin that GitHub does not show gh, and stops when GitHub gives no answer", async () => {
+    const answers = [
+      { stdout: "", stderr: "gh: Not Found (HTTP 404)\n", code: 1 },
+      { stdout: "", stderr: "error connecting to api.github.com\n", code: 1 },
+    ];
+    const t = await step(linkedApp(), {
+      repositories: [{ name: "you/my-app", branches: [] }],
+      answer: (command) => (command === "gh" ? answers.shift() : undefined),
+    });
+    expect(await t.step.look()).toMatchObject({
+      line: "push main to you/my-app and connect it to Vercel",
+    });
+    await expect(t.step.look()).rejects.toThrow("gh api repos/you/my-app failed (exit 1)");
+    expect(t.err).toEqual(["error connecting to api.github.com"]);
+  });
+
   it("pushes to one the project deploys from already", async () => {
     const repositories = [{ name: "you/my-app", branches: [] }];
     const { on, code, out, calls } = await launched(linkedApp(), {
