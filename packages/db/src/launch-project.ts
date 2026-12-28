@@ -152,6 +152,7 @@ export function projectChooser(run: LaunchRun, hasDatabase: () => boolean) {
         const exported = await projectNamedBy(run, PROJECT_VARIABLE, id, otherwise);
         exportedIsOurs ??= await confirm(exported);
         if (exportedIsOurs) return exported;
+        run.unused(PROJECT_VARIABLE);
         refused = exported;
       }
       if (hasDatabase()) return chooseProductions(refused);

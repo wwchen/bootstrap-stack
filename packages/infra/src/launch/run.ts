@@ -329,6 +329,10 @@ export async function createRun(
       return value;
     },
 
+    unused(name) {
+      if (run.taken.includes(name)) run.taken.splice(run.taken.indexOf(name), 1);
+    },
+
     option: (name) => options.answers[name],
 
     async answer(question) {

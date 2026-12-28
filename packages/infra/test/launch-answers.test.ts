@@ -87,6 +87,20 @@ describe("an answer", () => {
     expect(run.taken).toEqual(["GOOGLE_CLIENT_SECRET"]);
   });
 
+  it("lists no variable that is not used, until it is given again", async () => {
+    const env = { NEON_PROJECT_ID: "p-1", GOOGLE_CLIENT_ID: "id" };
+    const { run } = await fakeRun({ env });
+    run.unused("NEON_PROJECT_ID");
+    expect(run.taken).toEqual([]);
+    const { taken } = run;
+    for (const name of Object.keys(env)) run.given(name);
+    run.unused("NEON_PROJECT_ID");
+    expect(run.taken).toEqual(["GOOGLE_CLIENT_ID"]);
+    expect(taken).toBe(run.taken);
+    run.given("NEON_PROJECT_ID");
+    expect(run.taken).toEqual(["GOOGLE_CLIENT_ID", "NEON_PROJECT_ID"]);
+  });
+
   it("asks for a secret with hidden typing", async () => {
     const { run, asked, out } = await fakeRun({ typed: ["GOCSPX-abc", "a@example.com"] });
     expect(await run.answer(googleSecret)).toBe("GOCSPX-abc");

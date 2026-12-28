@@ -630,6 +630,8 @@ describe("another app in the same accounts", () => {
       Object.keys(env).some((name) => name in (options?.env ?? env)),
     );
     expect(reached).toEqual([]);
+    // What its owner refused is not on the list.
+    expect(out.filter((line) => line.startsWith("Taken from your environment"))).toEqual([]);
     expect(production(state, "RESEND_API_KEY")).toMatch(/^re_token_of_/);
   });
 

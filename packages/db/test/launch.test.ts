@@ -75,6 +75,9 @@ async function launchRun({
       if (env[name] !== undefined && !taken.includes(name)) taken.push(name);
       return env[name];
     },
+    unused(name) {
+      if (taken.includes(name)) taken.splice(taken.indexOf(name), 1);
+    },
     option: (name) => options[name],
     async answer({ question, option = "", choices, suggested, problem }) {
       const held = answers.get(option);
@@ -430,8 +433,10 @@ describe("the Neon project", () => {
     expect(await no.project.look()).toMatchObject({
       line: "link this folder to the Neon project shop",
     });
+    expect(no.taken).toEqual([]);
     await no.project.look();
     expect(no.asked).toEqual([EXPORTED, which]);
+    expect(no.taken).toEqual([]);
     const none = await launchRun({ env, projects, typed: ["", ""] });
     expect(await none.project.look()).toMatchObject({
       line: "create the Neon project my-app (aws-us-east-1)",
@@ -558,6 +563,7 @@ describe("the Neon project", () => {
     const env = { NEON_PROJECT_ID: "p-2" };
     const refused = await launchRun({ env, projects, vercel, typed: ["n", "1"] });
     expect(await refused.project.look()).toEqual(link);
+    expect(refused.taken).toEqual([]);
     for (const t of [work, org, none, refused]) expect(t.made()).toEqual([]);
   });
 

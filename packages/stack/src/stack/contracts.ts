@@ -230,6 +230,8 @@ export type LaunchRun = CommandContext & {
   read(name: string, environment: VercelTarget): Promise<string | undefined>;
   /** A variable of launch's own environment. The list names each one taken. `env` is without the variables the parts set, so a child has one only when the call's own `env` does. */
   given(name: string): string | undefined;
+  /** Says that what `given` gave is not used, so that the list does not name it. */
+  unused(name: string): void;
   /** What an option says up front, `region` for `--region`; undefined when it was not given. For a choice that is not asked about. */
   option(name: string): string | undefined;
   /** Asks once a run; a second call has the same answer. */

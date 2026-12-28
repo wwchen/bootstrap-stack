@@ -135,6 +135,9 @@ async function signIn({
       if (env[name] !== undefined && !taken.includes(name)) taken.push(name);
       return env[name];
     },
+    unused(name) {
+      if (taken.includes(name)) taken.splice(taken.indexOf(name), 1);
+    },
     option: (name) => options[name],
     async answer(question) {
       const name = question.secret ?? `--${question.option}`;
