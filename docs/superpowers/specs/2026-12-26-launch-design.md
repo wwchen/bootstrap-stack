@@ -143,7 +143,7 @@ The wording is a starting point. The order, the numbering, the single yes and wh
 
 ## How a run goes
 
-1. **Tools.** The tools the app's packages need, each installed and at least the lowest version the stack knows. One missing or too old stops the run with the line that installs it. One not signed in: `launch` offers to run that tool's own sign-in, and the tool opens the browser. The tools run without the variables that would point them at another app: `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID`, which Vercel's tool obeys before the folder's own link, `NEON_PROJECT_ID`, and `RESEND_API_KEY`, which replaces Resend's sign-in. `launch` passes each id itself.
+1. **Tools.** The tools the app's packages need, each installed and at least the lowest version the stack knows. One missing or too old stops the run with the line that installs it. One not signed in: `launch` offers to run that tool's own sign-in, and the tool opens the browser. The tools run without the variables that would point them at another app: `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID`, which Vercel's tool obeys before the folder's own link, `VERCEL_TEAM_ID`, which it adds to every request, `NEON_PROJECT_ID`, and `RESEND_API_KEY`, which replaces Resend's sign-in. `launch` passes each id itself.
 2. **Look.** Every step looks at what exists and answers *done*, *to do* (a line for the list) or *only you* (what, where and why). The looks run in the steps' order, because one can need another's answer: the Vercel project says whether Production has a database, and that decides what the database step asks. A step that depends on something not made yet says *to do*. A list a service gives in pages is read to its end.
 3. **Ask.** Everything it needs to know, before anything is made, so the owner can say yes and walk away until an *only you* step stops it. A question with one possible answer is not asked. The one thing asked later is Google's keys, because the address Google needs exists only once the Vercel project does.
 4. **List, then one yes.** The list names the account it will use at GitHub, Vercel and Neon (Resend's tool cannot say whose it is), and every value it uses from the environment, by name: not one its owner said is not this app's. Anything but yes ends the run with nothing made.
@@ -248,7 +248,7 @@ Every question has an option: `--repo`, `--team`, `--project`, `--neon-org`, `--
 - Each run cut short after each step, then run again to the end: one repository, one Vercel project, one Neon project, one value of each variable.
 - A run cut short after the settings and before the deploy: the next one deploys.
 - An app that is already live: linked and complete; linked with settings missing; live with no `.neon`; and a fresh clone with neither link, whose Vercel project has another name. In each, nothing is created, set or deployed at any service.
-- Another app's ids and keys exported (`VERCEL_ORG_ID` with `VERCEL_PROJECT_ID`, `NEON_PROJECT_ID`, `RESEND_API_KEY`): nothing reaches that app.
+- Another app's ids and keys exported (`VERCEL_ORG_ID` with `VERCEL_PROJECT_ID`, `VERCEL_TEAM_ID`, `NEON_PROJECT_ID`, `RESEND_API_KEY`): nothing reaches that app.
 - Every file Git ignores present in the folder: the upload holds the commit's files and no other.
 - A name already taken at each service; a `preview` cut from production; a repository created whose push failed; a project connected to another repository; an app in a subfolder.
 - A database that is down: the ending does not say "Live".

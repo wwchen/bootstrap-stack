@@ -26,17 +26,17 @@ Once Production has a deployment that is ready, the app is live: `launch` change
 
 ### Options
 
-`stack launch [--yes]` and options that answer its questions: `--repo <name>`, `--team <team>`, `--project <name>`, `--neon-org <organization>`, `--neon-project <project>`, `--region <region>`, `--mail-from <address>`, `--admin <email>`. `--yes` is the yes to the list. A secret has no option, because other programs can see arguments: `launch` reads Google's keys and the app's own variables from the variables of the same names in its environment, and names each one it took in the list. With no terminal it asks nothing and opens no browser: while an answer or `--yes` is missing it says what it needs and exits 1, and with all of them it goes live and exits 0. Three things have no option and need a terminal: choosing "None of these" where a question offers it, another name for the Neon project when the app's is taken, and pressing Enter after something only its owner can do.
+`stack launch [--yes]` and options that answer its questions: `--repo <name>`, `--team <team>`, `--project <name>`, `--neon-org <organization>`, `--neon-project <project>`, `--region <region>`, `--mail-from <address>`, `--admin <email>`. `--yes` is the yes to the list. A secret has no option, because other programs can see arguments: `launch` reads Google's keys and the app's own variables from the variables of the same names in its environment, and names each one it took in the list. With no terminal it asks nothing and opens no browser: while an answer or `--yes` is missing it says what it needs and exits 1, and with all of them it goes ahead and ends as "Exit code" says, which can still be 1. Three things have no option and need a terminal: choosing "None of these" where a question offers it, another name for the Neon project when the app's is taken, and pressing Enter after something only its owner can do.
 
 ### Exit code
 
-0 when no step is left and the check passed; 1 when a step is left, the check failed or the run stopped; 2 for an option it does not have. Google's keys, once skipped, and the app's own variables are notes, not steps left.
+0 when no step is left and the check passed; 1 when a step is left, the check failed or the run stopped; 2 for an option it does not have. Google's keys, once skipped, and the app's own variables are notes, not steps left. When anything it printed names `docs/runbook.md`, which is in this repository and not in the app's, its last line gives the address.
 
 ### What it reads and what it runs without
 
 It reads three values back from Vercel and no others: `EMAIL_FROM`, `PRODUCTION_DATABASE_HOST` and `HEALTH_TOKEN`, which it sends to the production address alone. It never overwrites or deletes anything at a service (but for a half-built `seed-next` branch, which `stack neon seed` removes before it builds `seed`), and no secret is in an argument, a message or a file: each goes to Vercel's tool on stdin, and what a child process needs is in its environment.
 
-The tools and child processes run without what another app may have left in the shell (`VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `NEON_PROJECT_ID`, `RESEND_API_KEY`) and without any variable a package sets on Vercel. `gh` is kept on github.com.
+The tools and child processes run without what another app may have left in the shell (`VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `VERCEL_TEAM_ID`, `NEON_PROJECT_ID`, `RESEND_API_KEY`) and without any variable a package sets on Vercel. `gh` is kept on github.com.
 
 ### Limits
 

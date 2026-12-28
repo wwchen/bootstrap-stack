@@ -9,7 +9,7 @@ Operating the stack: standing up an app's database and Vercel project, and relea
 ### Once per machine
 
 - [Node 24](https://nodejs.org), pnpm (`corepack enable` gives it), [uv](https://docs.astral.sh/uv/) (for `uvx`) and Git. Where the system's own Node needs it, run `corepack enable` and the installs below with `sudo`.
-- Git knows who commits: `git config --global user.name "Your Name"` and `git config --global user.email you@example.com`.
+- Git knows who commits: `git config --global user.name "Your Name"` and `git config --global user.email you@example.com`. Use an email that is on your GitHub account, and connect that GitHub account to Vercel in [your account's settings](https://vercel.com/account/settings/authentication): on Vercel's Hobby plan, a commit is built only when Vercel can match its author to the account's owner, and `launch`'s deploy sends the author too.
 - An account at GitHub and at Vercel. An app with a database needs one at Neon. An app with mail needs one at Resend, and a domain whose DNS records you can edit.
 - The tools. `launch` asks only for those the app needs: `neon` with a database, `resend` with mail.
 
@@ -31,6 +31,8 @@ resend login
 
 ### From nothing to a live address
 
+For the first launch on a machine, take a site with no database, sign-in or mail: it needs only GitHub and Vercel, and shows that both work before any database or key exists.
+
 Run Copier outside any other repository: an app in a subfolder of one is not taken live.
 
 ```sh
@@ -43,12 +45,12 @@ pnpm exec stack launch
 - **The yes.** It lists what it will do and asks `Go ahead? [y/N]`. The line at the top names the account it uses at GitHub, Vercel and Neon.
 - **What it asks after the yes.** An app with Google sign-in is shown the redirect address to register [at Google](https://console.cloud.google.com/auth/clients) and asked for the client ID and secret; Enter goes on without Google. When Vercel cannot see the new repository, it shows where to allow that and waits for Enter.
 - **A new mail domain.** It adds the domain to Resend and ends with the DNS records to add. The site is live, but until Resend has checked them it mails nothing, so nobody can sign in by mail; run `launch` again to see.
-- **The end** is one of these:
+- **The end** is one of these, and then this page's address when a line above it names `docs/runbook.md`:
   - Live, with nothing left: `Checked: the site answers; …` and `Live: https://…`. Exit 0.
   - Live, but not finished: `Live: https://…, but not finished.` and a `Still to do:` list. Exit 1.
-  - A step that failed: `✗` with the step's name and why, then `Run this again to carry on from here.` Exit 1.
+  - A step that failed: `✗` with the step's name and why. `Run this again to carry on from here.` follows when the step could not be done; one that ran and left its work undone says `it ran, and "…" is still to do.` instead. Exit 1.
   - A check that failed: its reasons, such as `database check: db is down`, and no `Live:` line. Exit 1.
-- **Running it again** is safe: it does what is missing. If the first deploy fails to build, fix it, commit, and run it again. It never changes a variable Vercel already has, so before the first deploy delete a mistyped one in Vercel and run it again. A mistyped sender is more than one variable, because the two Resend keys are limited to its domain and a key that Vercel has is not made again: delete `EMAIL_FROM` and `RESEND_API_KEY`, in Production and in Preview, and in Resend the wrong domain and the two keys, then run it again. Once the app is live, `launch` sets nothing: after the same deletions, follow §5.
+- **Running it again** is safe: it does what is missing. If the first deploy fails to build, fix it, commit, and run it again. If Vercel says that it couldn't match the commit's author to a Vercel account, or that the author has no access, set the email and connect the account as under "Once per machine", make a commit that has the right author (`git commit --allow-empty -m "chore: deploy"`), and run it again: the same commit is blocked again. It never changes a variable Vercel already has, so before the first deploy delete a mistyped one in Vercel and run it again. A mistyped sender is more than one variable, because the two Resend keys are limited to its domain and a key that Vercel has is not made again: delete `EMAIL_FROM` and `RESEND_API_KEY`, in Production and in Preview, and the two keys in Resend, then run it again. Delete the domain in Resend only when the run added it, it is the wrong one, and no other app sends from it. Once the app is live, `launch` sets nothing: after the same deletions, follow §5.
 
 For a run with no terminal, the questions have options, and each secret is read from the variable of its name. Three things have no option and need a terminal: choosing "None of these" where a question offers it, another name for the Neon project when the app's is taken, and pressing Enter after something only you can do. More in [`@wwchen/stack-infra`'s README](../packages/infra/README.md#stack-launch).
 
