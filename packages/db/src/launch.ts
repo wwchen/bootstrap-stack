@@ -153,6 +153,8 @@ export async function databaseLaunch(run: LaunchRun): Promise<LaunchPart> {
       const link = linkedNeonProject(run.cwd);
       doubt = undefined;
       if (!link && run.live && !hasDatabase()) {
+        // One found before the app went live is not this app's.
+        target = project = undefined;
         return { is: "todo", line: "create its Neon project", byHand: NO_DATABASE };
       }
       if (!link) {

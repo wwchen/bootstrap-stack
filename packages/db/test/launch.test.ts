@@ -667,6 +667,20 @@ describe("the Neon project", () => {
     expect(t.taken).toEqual([]);
   });
 
+  it("says nothing of a project found before the app went live without a database", async () => {
+    // The app's name at Neon, with a `preview` that may hold production's data.
+    const strange = { branches: BRANCHES.branches, parents: { preview: "production" } };
+    const t = await launchRun({ projects: [MY_APP], ...strange, typed: ["my-app"] });
+    const [, before] = await t.look();
+    expect(before).toMatchObject({ is: "owner" });
+    Object.assign(t.run, { live: true });
+    expect(await t.look()).toEqual([
+      expect.objectContaining({ byHand: "Production has no database: docs/runbook.md §2." }),
+      { is: "done" },
+    ]);
+    expect(t.made()).toEqual([]);
+  });
+
   it("does not take a list it cannot read for an empty one", async () => {
     const t = await launchRun();
     const { exec } = t.run;
