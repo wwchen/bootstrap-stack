@@ -1,6 +1,7 @@
 import { chmodSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import type { LaunchStep } from "@wwchen/stack";
 import { describe, expect, it } from "vitest";
 import { deployStep } from "../src/launch/deploy.ts";
 import { launch } from "../src/launch/index.ts";
@@ -37,11 +38,17 @@ async function deploying(opts: Options = {}, builds: Deployment[] = [], live = f
 const isDeploy = (args: string[]) => args[0] === "deploy";
 const deploys = (calls: Call[]) => calls.filter((call) => isDeploy(call.args));
 
-const isAdd = (args: string[]) => args.slice(-5, -2).join(" ") === "worktree add --detach";
+/** Whether a `git` call is `command`, whichever options come before it. */
+const runsGit = (args: string[], command: string) => ` ${args.join(" ")} `.includes(` ${command} `);
+const isAdd = (args: string[]) => runsGit(args, "worktree add");
+const isReset = (args: string[]) => runsGit(args, "reset --hard");
+const isRemove = (args: string[]) => runsGit(args, "worktree remove");
+
+const copyOf = (calls: Call[]) => calls.find((call) => isAdd(call.args))?.args.at(-2) ?? "";
 
 /** The copy was in the system's temp folder, and nothing is left of it. */
 function expectNoCopy({ cwd, calls }: { cwd: string; calls: Call[] }) {
-  const copy = calls.find((call) => isAdd(call.args))?.args.at(-2) ?? "";
+  const copy = copyOf(calls);
   expect(dirname(dirname(copy))).toBe(tmpdir());
   expect(existsSync(dirname(copy))).toBe(false);
   expect(git(cwd, "worktree", "list").split("\n")).toHaveLength(1);
@@ -119,31 +126,173 @@ describe("stack launch's deploy", () => {
     expectNoCopy(t);
   });
 
-  // Such a hook is how many repositories get `.env` into each new worktree.
-  it("uploads nothing that a hook of the repository's puts in the copy", async () => {
-    const t = await deploying();
-    writeFiles(t.cwd, { ".git/hooks/post-checkout": `#!/bin/sh\ncp "${t.cwd}/.env" .env\n` });
-    chmodSync(join(t.cwd, ".git/hooks/post-checkout"), 0o755);
-    await t.step.do();
-    expect(t.on.state.uploads).toEqual([git(t.cwd, "ls-files").split("\n")]);
+  // The first is how many repositories get `.env` into each new worktree; the others run as the files are written and as they are looked at.
+  it.each([
+    ["post-checkout", []],
+    ["post-index-change", []],
+    ["fsmonitor", ["core.fsmonitor", ".git/hooks/fsmonitor"]],
+  ])(
+    "uploads nothing that a hook of the repository's puts in the copy: %s",
+    async (name, config) => {
+      const t = await deploying();
+      const hook = `.git/hooks/${name}`;
+      writeFiles(t.cwd, { [hook]: `#!/bin/sh\ncp "${t.cwd}/.env" .env\n` });
+      chmodSync(join(t.cwd, hook), 0o755);
+      const [key, value] = config;
+      if (key && value) git(t.cwd, "config", key, join(t.cwd, value));
+      await t.step.do();
+      expect(t.on.state.uploads).toEqual([git(t.cwd, "ls-files").split("\n")]);
+    },
+  );
+
+  // A hook in Git's own configuration, or a filter, is not turned off with the repository's.
+  it.each([
+    ["one Git ignores", { ".env": "DATABASE_URL=postgres://production\n" }, ".env"],
+    ["one it does not", { "notes.txt": "a note of mine" }, "notes.txt"],
+    [
+      "a committed one with other text",
+      { "src/app/page.tsx": "a note of mine" },
+      "src/app/page.tsx",
+    ],
+  ])(
+    "uploads nothing when the copy holds a file the commit does not: %s",
+    async (_, files, named) => {
+      const t = await deploying({
+        answer: (_, args) => {
+          if (!isReset(args)) return undefined;
+          git(t.cwd, ...args);
+          writeFiles(copyOf(t.calls), files);
+          return { stdout: "", stderr: "", code: 0 };
+        },
+      });
+      const stopped = await t.step.do().then(
+        () => "",
+        (error: Error) => error.message,
+      );
+      expect(stopped).toMatch(/holds what the commit does not, so nothing was uploaded: /);
+      expect(stopped).toContain(`: ${named}. `);
+      for (const text of Object.values(files)) expect(stopped).not.toContain(text.trim());
+      expect(deploys(t.calls)).toEqual([]);
+      expect(t.on.changes).toEqual([]);
+      expectNoCopy(t);
+    },
+  );
+
+  it("names ten of the files at most", async () => {
+    const t = await deploying({
+      answer: (_, args) => {
+        if (!isReset(args)) return undefined;
+        git(t.cwd, ...args);
+        const names = Array.from({ length: 12 }, (_, index) => `node_modules/${index + 10}.js`);
+        writeFiles(copyOf(t.calls), Object.fromEntries(names.map((name) => [name, ""])));
+        return { stdout: "", stderr: "", code: 0 };
+      },
+    });
+    await expect(t.step.do()).rejects.toThrow("node_modules/19.js and 2 more. ");
   });
 
+  it("uploads the whole commit from a folder that holds a part of it", async () => {
+    const t = await deploying();
+    writeFiles(t.cwd, { "docs/a.md": "" });
+    git(t.cwd, "add", "docs");
+    git(t.cwd, "commit", "--quiet", "--message", "docs: a page");
+    git(t.cwd, "sparse-checkout", "set", "src");
+    expect(existsSync(join(t.cwd, "docs"))).toBe(false);
+    await t.step.do();
+    expect(t.on.state.uploads).toEqual([git(t.cwd, "ls-files").split("\n")]);
+    expect(t.on.state.uploads[0]).toContain("docs/a.md");
+    expectNoCopy(t);
+  });
+
+  const SIGNALS = ["SIGINT", "SIGHUP", "SIGTERM"] as const;
+  const listeners = () => SIGNALS.map((name) => process.listenerCount(name));
+
   // The terminal sends Ctrl-C to the tool too, whose end is then a deploy that failed.
-  it("outlives Ctrl-C while there is a copy to remove", async () => {
-    const listeners = () => ["SIGINT", "SIGHUP"].map((name) => process.listenerCount(name));
+  it("outlives a signal while there is a copy to remove", async () => {
     const before = listeners();
     let during: number[] = [];
     const t = await deploying({
       answer: (_, args) => {
         if (!isDeploy(args)) return undefined;
         during = listeners();
+        process.emit("SIGINT", "SIGINT");
         return { stdout: "", code: 1 };
       },
     });
     await expect(t.step.do()).rejects.toThrow("vercel deploy failed");
     expect(during).toEqual(before.map((count) => count + 1));
     expect(listeners()).toEqual(before);
+    expectNoCopy(t);
   });
+
+  it.each(SIGNALS)(
+    "stops there, once the copy is gone, at a %s after the deploy",
+    async (signal) => {
+      const { cwd, on } = readyApp({ live: false, typed: ["y"] });
+      let later = 0;
+      const look = async () => ({ is: "todo", line: "make the first admin", byHand: "" }) as const;
+      const admin: LaunchStep = {
+        name: "first admin",
+        when: "after-deploy",
+        look,
+        do: async () => {
+          later += 1;
+          return undefined;
+        },
+      };
+      const { ctx, calls, out } = fakeContext({
+        cwd,
+        on,
+        packages: [{ name: "@acme/admin", launch: async () => ({ steps: [admin] }) }],
+        answer: (_, args) => {
+          if (isRemove(args)) process.emit(signal, signal);
+          return undefined;
+        },
+      });
+      expect(await launch(ctx, [], siteUp())).toBe(1);
+      expect(on.changes).toEqual(["vercel deploy my-app"]);
+      expect(out.at(-1)).toBe("Stopped: nothing more was done.");
+      expect(later).toBe(0);
+      expectNoCopy({ cwd, calls });
+    },
+  );
+
+  // SIGTERM reaches this program alone, so Git goes on.
+  it("uploads nothing after a signal that came while the copy was made", async () => {
+    const t = await deploying({
+      answer: (_, args) => {
+        if (isReset(args)) process.emit("SIGTERM", "SIGTERM");
+        return undefined;
+      },
+    });
+    await expect(t.step.do()).rejects.toThrow("Stopped: nothing more was done.");
+    expect(deploys(t.calls)).toEqual([]);
+    expect(t.on.changes).toEqual([]);
+    expectNoCopy(t);
+  });
+
+  it.each([
+    ["fails", { stdout: "", code: 1 }, "vercel deploy failed (exit 1)"],
+    ["works", undefined, undefined],
+  ])(
+    "leaves no copy when Git cannot be run to remove it, and the deploy %s",
+    async (_, answer, why) => {
+      const before = listeners();
+      const t = await deploying({
+        answer: (_, args) => {
+          if (isRemove(args)) throw new Error("spawn git EAGAIN");
+          return isDeploy(args) ? answer : undefined;
+        },
+      });
+      const end = await t.step.do().then(
+        () => undefined,
+        (error: Error) => error.message,
+      );
+      expect(end).toEqual(why && expect.stringContaining(why));
+      expect(existsSync(dirname(copyOf(t.calls)))).toBe(false);
+      expect(listeners()).toEqual(before);
+    },
+  );
 
   it("stops with the tool's message on the screen", async () => {
     const { cwd, on } = readyApp({ live: false, typed: ["y"] });
@@ -184,6 +333,111 @@ describe("stack launch's deploy", () => {
     expect(await t.step.do()).toBeUndefined();
     expect(t.on.changes).toEqual([]);
     expect(t.run.live).toBe(true);
+  });
+});
+
+// Vercel's tool returns when the build says that it is over, which is not when the list of deployments does.
+describe("a deploy that Vercel is slow to list", () => {
+  /** A step whose deploy works and records nothing: `after` is what each wait changes in `builds`. */
+  async function slow(builds: Deployment[], after: (waited: number, builds: Deployment[]) => void) {
+    const waits: number[] = [];
+    const listed: Deployment[] = [];
+    const t = await deploying({
+      answer: (_, args) => {
+        if (!isDeploy(args)) return undefined;
+        t.on.state.deployments.push(...listed.splice(0));
+        return { stdout: "https://my-app-going.vercel.app\n", code: 0 };
+      },
+      seams: {
+        wait: async (ms) => {
+          waits.push(ms);
+          after(waits.length, t.on.state.deployments);
+        },
+      },
+    });
+    listed.push(...builds);
+    return { ...t, waits };
+  }
+
+  it("waits for one that is listed as still building", async () => {
+    const going = build("BUILDING");
+    const t = await slow([going], (waited) => {
+      if (waited === 2) going.state = "READY";
+    });
+    expect(await t.step.do()).toBeUndefined();
+    expect(t.waits).toEqual([5000, 5000]);
+    expect(t.run.live).toBe(true);
+    expect(deploys(t.calls)).toHaveLength(1);
+  });
+
+  it("waits for one that is not listed", async () => {
+    const t = await slow([], (waited, builds) => {
+      if (waited === 2) builds.push(build("READY"));
+    });
+    expect(await t.step.do()).toBeUndefined();
+    expect(t.waits).toEqual([5000, 5000]);
+    expect(t.run.live).toBe(true);
+  });
+
+  it("does not take an earlier one that failed for it", async () => {
+    const t = await slow([], (waited, builds) => {
+      if (waited === 2) builds.push(build("READY"));
+    });
+    t.on.state.deployments.push(build("ERROR", { uid: "dpl_earlier" }));
+    expect(await t.step.do()).toBeUndefined();
+    expect(t.waits).toEqual([5000, 5000]);
+    expect(t.run.live).toBe(true);
+  });
+
+  // The list of those that are ready is another request.
+  it("waits for one that is not yet among those that are ready", async () => {
+    let deployed = false;
+    let looks = 0;
+    const waits: number[] = [];
+    const t = await deploying({
+      answer: (_, args) => {
+        if (isDeploy(args)) {
+          deployed = true;
+          t.on.state.deployments.push(build("READY"));
+          return { stdout: "", code: 0 };
+        }
+        const ready = args.some((arg) => arg.includes("state=READY"));
+        if (!ready || !deployed) return undefined;
+        looks += 1;
+        return looks < 3 ? { stdout: '{"deployments":[]}', code: 0 } : undefined;
+      },
+      seams: { wait: async (ms) => void waits.push(ms) },
+    });
+    expect(await t.step.do()).toBeUndefined();
+    expect(waits).toEqual([5000, 5000]);
+    expect(t.run.live).toBe(true);
+  });
+
+  it("says that the deploy worked when it is never listed, and stops", async () => {
+    const t = await slow([], () => {});
+    await expect(t.step.do()).rejects.toThrow(
+      "vercel deploy worked, and Vercel does not list it yet: run this again in a few minutes.",
+    );
+    expect(t.waits).toEqual(Array(12).fill(5000));
+    expect(deploys(t.calls)).toHaveLength(1);
+  });
+
+  // Of a build that took a while, the minute starts when it leaves the list.
+  it("gives a build that took a while the same minute", async () => {
+    const going = build("BUILDING");
+    const t = await slow([going], (waited, builds) => {
+      if (waited === 20) builds.length = 0;
+      if (waited === 22) builds.push(build("READY"));
+    });
+    expect(await t.step.do()).toBeUndefined();
+    expect(t.waits).toHaveLength(22);
+    expect(t.run.live).toBe(true);
+  });
+
+  it("stops at one that is listed as failed", async () => {
+    const t = await slow([build("ERROR")], () => {});
+    await expect(t.step.do()).rejects.toThrow(`ended in ERROR: ${INSPECT}`);
+    expect(t.waits).toEqual([]);
   });
 });
 

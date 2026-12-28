@@ -24,6 +24,8 @@ export type VercelProject = {
   link?: { type: string; org: string; repo: string };
   domains: {
     name: string;
+    /** Vercel serves the project at a domain only once it is. */
+    verified: boolean;
     redirect: string | null;
     gitBranch: string | null;
     customEnvironmentId: string | null;
@@ -155,6 +157,7 @@ const vercelProject = (
   domains: [
     {
       name: `${given.name}.vercel.app`,
+      verified: true,
       redirect: null,
       gitBranch: null,
       customEnvironmentId: null,

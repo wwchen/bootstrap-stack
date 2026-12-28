@@ -165,7 +165,9 @@ async function lookListDo(run: Run, steps: LaunchStep[], left: string[]): Promis
       run.log(inset(lead("✓"), state.detail ?? step.name));
     }
   }
-  if (!changed && left.length === 0) run.log("Everything is in place.");
+  // What the run did is set apart from what it ends by saying.
+  if (changed) run.log("");
+  else if (left.length === 0) run.log("Everything is in place.");
   return true;
 }
 

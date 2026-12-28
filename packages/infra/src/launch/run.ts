@@ -101,7 +101,7 @@ export function repositoryOf(link: unknown): string | undefined {
 }
 
 /** A deployment to production, as Vercel lists it. */
-type Deployment = { state: string; inspectorUrl: string };
+type Deployment = { uid: string; state: string; inspectorUrl: string };
 
 /** Production's newest deployment, of those in `states` when they are given; undefined when there is none, or no project. */
 export async function newestDeployment(
@@ -119,7 +119,13 @@ export async function newestDeployment(
     throw new Error("vercel api /v6/deployments did not answer with a list of deployments.");
   }
   const [newest] = deployments;
-  return newest && { state: String(newest.state), inspectorUrl: String(newest.inspectorUrl) };
+  return (
+    newest && {
+      uid: String(newest.uid),
+      state: String(newest.state),
+      inspectorUrl: String(newest.inspectorUrl),
+    }
+  );
 }
 
 /** Puts on the screen what a program that failed said, when its call kept that off it. */
@@ -273,12 +279,13 @@ export async function createRun(
 
     query: (joiner) => inTeam(run.project?.orgId, joiner),
 
-    // The rule Vercel's own VERCEL_PROJECT_PRODUCTION_URL follows.
+    // The rule Vercel's own VERCEL_PROJECT_PRODUCTION_URL follows, of the domains Vercel serves the project at: at one it has not verified, another account's app may be what answers.
     async address() {
       const { project } = run;
       if (!project) return undefined;
       const domains = await vercelList(run, `${projectPath(project)}/domains${run.query("?")}`);
       const names = domains
+        .filter((d) => d.verified !== false)
         .filter((d) => !d.redirect && !d.gitBranch && !d.customEnvironmentId)
         .map((d) => String(d.name))
         .sort((a, b) => a.length - b.length);

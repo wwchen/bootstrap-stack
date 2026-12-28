@@ -1,6 +1,7 @@
 import type { StackPackage } from "@wwchen/stack";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { check } from "../src/launch/check.ts";
+import { deployStep } from "../src/launch/deploy.ts";
 import { launch } from "../src/launch/index.ts";
 import { fakeContext } from "./helpers/context.ts";
 import { fakeRun, liveEnding, readyApp, siteUp, writeFiles } from "./helpers/launch.ts";
@@ -29,6 +30,15 @@ const token = (more: Partial<VercelProject["envs"][number]> = {}) => ({
   value: TOKEN,
   ...more,
 });
+
+/** Vercel's own domain and one of the app's. */
+const domains = ({ verified }: { verified: boolean }) => {
+  const serves = { redirect: null, gitBranch: null, customEnvironmentId: null };
+  return [
+    { name: "my-app.vercel.app", verified: true, ...serves },
+    { name: "www.my-app.example.com", verified, ...serves },
+  ];
+};
 
 const redirect = (status: number, location: string) =>
   new Response(null, { status, headers: { location } });
@@ -95,11 +105,22 @@ describe("what the site is asked", () => {
 
   it("asks at the app's own domain", async () => {
     const at = site(Response.json({ ok: true }));
-    const domain = { redirect: null, gitBranch: null, customEnvironmentId: null };
-    const names = ["my-app.vercel.app", "www.my-app.example.com"];
-    await checked(at, { project: { domains: names.map((name) => ({ name, ...domain })) } });
+    await checked(at, { project: { domains: domains({ verified: true }) } });
     expect(at.urls()).toEqual(["https://www.my-app.example.com/api/health"]);
     expect(at.requests[0]?.authorization).toBeNull();
+  });
+
+  // Another account's app is what may answer there, and would be sent the token.
+  it("does not ask at a domain that Vercel has not verified", async () => {
+    const at = site(Response.json({ ok: true }));
+    const project = { envs: [token()], domains: domains({ verified: false }) };
+    const { ok, run } = await checked(at, { project });
+    expect(at.urls()).toEqual([URL_ASKED]);
+    expect(ok).toBe(true);
+    expect(await deployStep(run).look()).toEqual({
+      is: "done",
+      detail: "https://my-app.vercel.app",
+    });
   });
 
   it("follows a redirect on the same origin, the token with it", async () => {

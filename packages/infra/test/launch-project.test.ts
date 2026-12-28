@@ -59,9 +59,10 @@ describe("the commit", () => {
     expect(code).toBe(0);
     expect(asked).toEqual([GO_AHEAD]);
     expect(out).toContain("  1. commit these files and create the Vercel project my-app");
-    expect(out.slice(-4)).toEqual([
+    expect(out.slice(-5)).toEqual([
       "  ✓ 1  my-app",
       "  ✓ 2  https://my-app.vercel.app",
+      "",
       ...liveEnding(),
     ]);
     expect(git(cwd, "status", "--porcelain")).toBe("");

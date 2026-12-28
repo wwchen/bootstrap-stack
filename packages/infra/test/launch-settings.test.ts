@@ -11,7 +11,7 @@ const BOTH: VercelTarget[] = ["production", "preview"];
 /** The first line of the list when no setting is on it. */
 const DEPLOY_ALONE = "  1. deploy to production";
 /** What a run does after the settings of an app that has never run. */
-const DEPLOYED = ["  ✓ 2  https://my-app.vercel.app", ...liveEnding()];
+const DEPLOYED = ["  ✓ 2  https://my-app.vercel.app", "", ...liveEnding()];
 const LINE = "set Production's and Preview's settings on Vercel, with different secrets";
 const STRIPE = "STRIPE_KEY for Production, this app's own (Enter leaves it out):";
 
@@ -154,7 +154,7 @@ describe("stack launch's settings", () => {
     ]);
     expect(code).toBe(0);
     expect(out).toContain(`  1. ${LINE}`);
-    expect(out.slice(-4)).toEqual(["  ✓ 1  6 settings", ...DEPLOYED]);
+    expect(out.slice(-5)).toEqual(["  ✓ 1  6 settings", ...DEPLOYED]);
     expect(adds(at).map((call) => call.args)).toEqual([
       added("A", "production"),
       added("A", "preview"),
@@ -227,7 +227,7 @@ describe("stack launch's settings", () => {
     const { out } = await launched(at, [[made("A")]]);
     expect(out).toContain("  1. set Preview's settings on Vercel");
     expect(at.on.changes).toEqual(["vercel env add A preview", "vercel deploy my-app"]);
-    expect(out.slice(-4)).toEqual(["  ✓ 1  2 settings", ...DEPLOYED]);
+    expect(out.slice(-5)).toEqual(["  ✓ 1  2 settings", ...DEPLOYED]);
   });
 
   it("names only Production when it is the one that is written", async () => {
@@ -270,7 +270,7 @@ describe("stack launch's settings", () => {
       "vercel env add A preview",
       "vercel deploy my-app",
     ]);
-    expect(out.slice(-7)).toEqual([
+    expect(out.slice(-8)).toEqual([
       "  ! 1  Only you can: Preview has no DATABASE_URL",
       ...DEPLOYED,
       "",
@@ -294,7 +294,7 @@ describe("stack launch's settings", () => {
     const without = await launched(at, variables);
     expect(without.code).toBe(0);
     expect(at.on.changes).toEqual(["vercel deploy my-app"]);
-    expect(without.out.slice(-4)).toEqual(["  ✓ 1  0 settings", ...DEPLOYED]);
+    expect(without.out.slice(-5)).toEqual(["  ✓ 1  0 settings", ...DEPLOYED]);
 
     key = "a-key";
     const next = { ...at, on: services({ cwd: at.cwd, typed: ["y"] }) };

@@ -36,6 +36,7 @@ async function onVercel(api: Api) {
 
 const domain = (name: string, more: Record<string, unknown> = {}) => ({
   name,
+  verified: true,
   redirect: null,
   gitBranch: null,
   customEnvironmentId: null,
@@ -153,6 +154,8 @@ describe("what the run knows of the project", () => {
         domain("a.co", { redirect: "www.my-app.example.com" }),
         domain("b.co", { gitBranch: "topic" }),
         domain("c.co", { customEnvironmentId: "env_1" }),
+        // Another account's app may be what answers there.
+        domain("d.co", { verified: false }),
         domain("www.my-app.example.com"),
       ],
     ],
