@@ -181,6 +181,7 @@ describe("stack launch's deploy", () => {
     await t.step.do();
     const given = {
       ...own,
+      GH_HOST: "github.com",
       GIT_CONFIG_COUNT: "5",
       GIT_CONFIG_KEY_2: "core.hooksPath",
       GIT_CONFIG_VALUE_2: "/dev/null",

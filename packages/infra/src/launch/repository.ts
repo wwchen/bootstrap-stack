@@ -30,6 +30,9 @@ const AS_GH = [
 /** A state with nothing in it for `launch` to do. */
 type Settled = Exclude<LaunchState, { is: "todo" }>;
 
+/** What GitHub says of a repository: `open` when everyone can read it. */
+type Found = { open: boolean };
+
 /** What there is to do for `repository`, "owner/name" on GitHub. */
 type Work = {
   repository: string;
@@ -38,6 +41,8 @@ type Work = {
   main: string;
   /** How a folder without an `origin` gets it. */
   origin?: "create" | "add";
+  /** Whether everyone can read the one to add. */
+  open?: boolean;
   push: boolean;
   connect: boolean;
 };
@@ -46,6 +51,13 @@ type Work = {
 const same = (one: string, other: string) => one.toLowerCase() === other.toLowerCase();
 
 const httpsAddress = (repository: string) => `https://github.com/${repository}.git`;
+
+/** The "owner/name" of an address on GitHub; undefined for one elsewhere. */
+const nameOnGitHub = (address: string) =>
+  ON_GITHUB.test(address) ? repositoryAt(address) : undefined;
+
+/** A name without the ending it has in an address, which is no part of it. */
+const withoutEnding = (name: string) => name.replace(/\.git$/, "");
 
 /** The names of `origin`'s branches. */
 async function originBranches(run: Run): Promise<string[]> {
@@ -59,13 +71,20 @@ async function originBranches(run: Run): Promise<string[]> {
     .map((line) => line.replace(/^\S+\s+refs\/heads\//, ""));
 }
 
-/** Whether GitHub has the repository. Only its 404 says that it has not: `gh` exits in the same way when it cannot ask, or is refused. */
-async function isOnGitHub(run: Run, repository: string): Promise<boolean> {
+/** Whether a push to `origin` goes to `repository` and nowhere else. Git pushes to every push address `origin` has, and those can be others than the one it reads from. */
+async function pushesOnlyTo(run: Run, repository: string): Promise<boolean> {
+  const listed = await lookUp(run, ["remote", "get-url", "--push", "--all", "origin"]);
+  const addresses = (listed ?? "").split("\n");
+  return addresses.every((address) => same(nameOnGitHub(address) ?? "", repository));
+}
+
+/** What GitHub says of a repository, undefined when it has none of the name. Only its 404 says that: `gh` exits in the same way when it cannot ask, or is refused. */
+async function findOnGitHub(run: Run, repository: string): Promise<Found | undefined> {
   const path = `repos/${repository}`;
   const asked = await run.exec("gh", ["api", path], { quiet: true });
-  if (asked.code !== 0 && /\bHTTP 404\b/.test(asked.stderr ?? "")) return false;
+  if (asked.code !== 0 && /\bHTTP 404\b/.test(asked.stderr ?? "")) return undefined;
   mustWork(run, `gh api ${path}`, asked);
-  return true;
+  return { open: JSON.parse(asked.stdout).private !== true };
 }
 
 /** Whether a repository that is not `origin` has a branch. */
@@ -118,12 +137,13 @@ async function connect(run: Run, { repository, address }: Work): Promise<LaunchO
 }
 
 /** What the list says. */
-function lineOf({ repository, main, origin, push, connect }: Work): string {
+function lineOf({ repository, main, origin, open, push, connect }: Work): string {
   if (origin === "create") {
     return `create the private repository ${repository}, push, and connect it to Vercel`;
   }
   if (origin === "add") {
-    return `push ${main} to ${repository}, which is there and empty, and connect it to Vercel`;
+    const named = open ? `the public repository ${repository}` : repository;
+    return `push ${main} to ${named}, which is there and empty, and connect it to Vercel`;
   }
   if (!push) return `connect ${repository} to Vercel`;
   return `push ${main} to ${repository}${connect ? " and connect it to Vercel" : ""}`;
@@ -131,31 +151,36 @@ function lineOf({ repository, main, origin, push, connect }: Work): string {
 
 export function repositoryStep(run: Run): LaunchStep {
   // Chosen by the first look, so that `do` makes what the list said and a second look asks nothing.
-  let chosen: { repository: string; exists: boolean } | undefined;
+  let chosen: { repository: string; found: Found | undefined } | undefined;
 
-  /** "owner/name" for a name that may lack its owner, who is then the one `gh` is signed in as. */
-  async function withOwner(name: string): Promise<string> {
+  /** "owner/name" for a name as the owner gives it, which may end as an address does, and may lack its owner, who is then the one `gh` is signed in as. */
+  async function fullName(given: string): Promise<string> {
+    const name = withoutEnding(given);
     if (name.includes("/")) return name;
     const asked = await run.exec("gh", ["api", "user", "--jq", ".login"], { quiet: true });
     mustWork(run, "gh api user", asked);
     return `${asked.stdout.trim()}/${name}`;
   }
 
-  /** The repository a folder without an `origin` is to have, and whether it is there. */
+  /** The repository a folder without an `origin` is to have, and what GitHub says of it. */
   async function chooseRepository() {
     if (!chosen) {
-      const { name, exists } = await takenName(run, {
+      let found: Found | undefined;
+      const { name } = await takenName(run, {
         option: "repo",
         service: "GitHub",
-        wanted: await withOwner(run.app.name),
-        exists: async (wanted) => isOnGitHub(run, await withOwner(wanted)),
+        wanted: await fullName(run.app.name),
+        async exists(wanted) {
+          found = await findOnGitHub(run, await fullName(wanted));
+          return found !== undefined;
+        },
         problem: (answer) =>
-          NAME.test(answer)
+          NAME.test(withoutEnding(answer))
             ? undefined
             : "type a name, or owner/name, of letters, digits, hyphens, dots and underscores alone",
       });
-      chosen = { repository: await withOwner(name), exists };
-    } else if (!chosen.exists && (await isOnGitHub(run, chosen.repository))) {
+      chosen = { repository: await fullName(name), found };
+    } else if (!chosen.found && (await findOnGitHub(run, chosen.repository))) {
       throw new Error(
         `GitHub did not have ${chosen.repository} when this run looked, and has it now.`,
       );
@@ -167,7 +192,7 @@ export function repositoryStep(run: Run): LaunchStep {
   async function checkOption(repository: string | undefined): Promise<void> {
     const given = run.options.answers.repo;
     if (given === undefined) return;
-    if (repository && same(await withOwner(given), repository)) return;
+    if (repository && same(await fullName(given), repository)) return;
     throw new Error(
       `--repo ${given}: this folder's \`origin\` is ${repository ?? "not on github.com"}. Run this again without the option to go on with that one.`,
     );
@@ -184,23 +209,23 @@ export function repositoryStep(run: Run): LaunchStep {
         what: `run \`git remote add origin ${lost}\`: the Vercel project deploys from ${deploysFrom}, and this folder has no \`origin\`.`,
       };
     }
-    const { repository, exists } = await chooseRepository();
+    const { repository, found } = await chooseRepository();
     const address = httpsAddress(repository);
-    if (exists && (await hasBranches(run, repository))) {
+    if (found && (await hasBranches(run, repository))) {
       return {
         is: "owner",
         what: `run \`git remote add origin ${address}\` if ${repository} is this app's, then run this again, or name another with --repo: it holds something, and \`stack launch\` pushes only to an empty repository.`,
       };
     }
     const main = await mainBranch(run);
-    const origin = exists ? "add" : "create";
-    return { repository, address, main, origin, push: true, connect: true };
+    const origin = found ? "add" : "create";
+    return { repository, address, main, origin, open: found?.open, push: true, connect: true };
   }
 
   /** What a folder with an `origin` needs, which is at `address`. */
   async function lookAtOrigin(address: string): Promise<Work | Settled> {
     const deploysFrom = run.project?.repository;
-    const repository = ON_GITHUB.test(address) ? repositoryAt(address) : undefined;
+    const repository = nameOnGitHub(address);
     await checkOption(repository);
     if (!repository) {
       if (deploysFrom) return { is: "done" };
@@ -216,6 +241,13 @@ export function repositoryStep(run: Run): LaunchStep {
       run.note(`Repository: the Vercel project deploys from ${deploysFrom}, not ${repository}.`);
     }
     const [branches, main] = [await originBranches(run), await mainBranch(run)];
+    // Ahead of the next state, because the push that one asks of the owner would go there too.
+    if (!branches.includes(main) && !(await pushesOnlyTo(run, repository))) {
+      return {
+        is: "owner",
+        what: `make \`origin\` push to ${repository} alone, then run this again: it pushes to another repository than it reads from. \`git remote get-url --push --all origin\` shows where.`,
+      };
+    }
     if (branches.length > 0 && !branches.includes(main)) {
       return {
         is: "owner",

@@ -86,8 +86,8 @@ export type ServiceOptions = {
   personal?: true;
   /** Vercel projects that are there from the start, in the first team unless `accountId` says otherwise; production has run in a `live` one. The GitHub repository one is connected to is there too, with `main`. */
   projects?: (Partial<VercelProject> & { name: string; live?: true })[];
-  /** GitHub repositories that are there from the start; each has `main` alone unless `branches` says otherwise. */
-  repositories?: { name: string; branches?: string[] }[];
+  /** GitHub repositories that are there from the start; each is private and has `main` alone unless it says otherwise. */
+  repositories?: { name: string; branches?: string[]; private?: boolean }[];
 };
 
 /** Git without this machine's settings, with an identity, and with no way to reach another repository: there is no protocol of the name it may use. */
@@ -182,7 +182,7 @@ const branchesOf = ({ folder }: Repository) =>
     .filter(Boolean);
 
 /** A bare repository in a temp folder that is gone when the test ends, with a commit on each of `branches`. */
-function repository(name: string, branches: string[]): Repository {
+function repository(name: string, branches: string[], hidden = true): Repository {
   const folder = mkdtempSync(join(tmpdir(), "github-"));
   onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
   git(folder, "init", "--quiet", "--bare", "--initial-branch", "main");
@@ -191,7 +191,7 @@ function repository(name: string, branches: string[]): Repository {
     const commit = git(folder, "commit-tree", tree, "-m", "chore: start");
     for (const branch of branches) git(folder, "update-ref", `refs/heads/${branch}`, commit);
   }
-  return { name, private: true, folder };
+  return { name, private: hidden, folder };
 }
 
 /**
@@ -206,8 +206,9 @@ async function reachGitHub(
   const [command = "", ...rest] = commandOf(args);
   const remote = rest.find((arg) => !arg.startsWith("-"));
   if (!["push", "ls-remote"].includes(command) || remote !== "origin") return undefined;
-  const way = command === "push" ? ["--push"] : [];
-  const asked = await execGit(cwd, ["remote", "get-url", "--all", ...way, "origin"], env);
+  // Git reads from the first address, and pushes to every one.
+  const way = command === "push" ? ["--push", "--all"] : [];
+  const asked = await execGit(cwd, ["remote", "get-url", ...way, "origin"], env);
   const address = asked.stdout.trim();
   const name = nameOnGitHub(address);
   if (!name) return undefined;
@@ -447,22 +448,24 @@ function vercel(state: State, change: Change, secrets: string[], cwd?: string): 
         if (!project) return refused;
         const remotes = git(cwd, "remote").split("\n").filter(Boolean);
         // It asks which of them, and nobody can answer: `--yes` does not.
-        if (!address && remotes.length > 1) return failed("Found multiple remote URLs.");
+        if (!address && remotes.length > 1) return failed("> Found multiple remote URLs.");
         const given = address ?? git(cwd, "remote", "get-url", String(remotes[0]));
         const name = nameOnGitHub(given);
         const [org, repo] = name?.split("/") ?? [];
-        if (!org || !repo) return failed(`Error: Failed to parse URL "${given}".`);
+        if (!org || !repo) {
+          return failed(`✗ Failed to parse URL "${given}". Please ensure the URL is valid.`);
+        }
         if (project.link?.org === org && project.link.repo === repo) {
-          return failed(`${name} is already connected to your project.`);
+          return failed(`> ${name} is already connected to your project.`);
         }
         // Another connection goes first, whether or not this one can be made.
         project.link = undefined;
         if (!state.vercelSeesRepository || !repositoryIn(state, name)) {
-          return failed(`Error: Couldn't find Git repository https://github.com/${name}.`);
+          return failed(`✗ Couldn't find Git repository https://github.com/${name}.`);
         }
         project.link = { type: "github", org, repo };
         change(`vercel connect ${name}`);
-        return { ...text(""), stderr: `Connected GitHub repository ${name}!\n` };
+        return { ...text(""), stderr: "> Connected\n" };
       },
     ],
     [
@@ -516,8 +519,8 @@ export function services(opts: ServiceOptions = {}) {
     link?.type === "github" ? [{ name: `${link.org}/${link.repo}` }] : [],
   );
   const repositories: ServiceOptions["repositories"] = [...(opts.repositories ?? []), ...connected];
-  for (const { name, branches = ["main"] } of repositories) {
-    if (!repositoryIn(state, name)) state.repositories.push(repository(name, branches));
+  for (const { name, branches = ["main"], private: hidden } of repositories) {
+    if (!repositoryIn(state, name)) state.repositories.push(repository(name, branches, hidden));
   }
 
   const calls: Call[] = [];

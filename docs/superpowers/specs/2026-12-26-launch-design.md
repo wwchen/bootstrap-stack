@@ -236,7 +236,7 @@ Every question has an option: `--repo`, `--team`, `--project`, `--neon-org`, `--
 
 ## Constraints
 
-- Lowest versions, those this design was checked against: `vercel` 69.10.0, `neonctl` 9.23.0, `resend-cli` 2.36.0. `gh` at any 2.x.
+- Lowest versions: `vercel` 69.10.0, `neonctl` 9.23.0 and `resend-cli` 2.36.0, those this design was checked against, and `gh` 2.6.0, the first with every option `launch` gives it.
 - The tools run through the context's `exec`, with an argument array and never a shell.
 - Neon's free plan and Resend's have limits on projects, domains and mail. A refusal is the tool's own message; `launch` does not count for them.
 - An app that never runs `stack launch` changes in one way: the database commands read `.neon` before `NEON_PROJECT_ID`, as the rule above says. It has that file only if someone linked the folder with Neon's own tool. An upgrade needs no codemod.

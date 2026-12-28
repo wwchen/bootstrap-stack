@@ -1,4 +1,4 @@
-// The `LaunchRun` every step and every package's part works with: what is known of the app and its Vercel project, the owner's answers, and the context's `exec` without another app's ids and keys.
+// The `LaunchRun` every step and every package's part works with: what is known of the app and its Vercel project, the owner's answers, and the context's `exec` without another app's ids and keys, with `gh` on github.com.
 import { join } from "node:path";
 import type {
   CommandContext,
@@ -65,8 +65,13 @@ export const OTHER_APPS_VARIABLES = [
 export const messageOf = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
-const withoutOtherApps = (env: Env): Env =>
-  Object.fromEntries(Object.entries(env).filter(([name]) => !OTHER_APPS_VARIABLES.includes(name)));
+/** `env` for what a run starts: nothing in it points at another app, and `gh` asks github.com, where every repository of `launch`'s is, and not the host the shell names or the only one it is signed in to. */
+const envOfRun = (env: Env): Env => ({
+  ...Object.fromEntries(
+    Object.entries(env).filter(([name]) => !OTHER_APPS_VARIABLES.includes(name)),
+  ),
+  GH_HOST: "github.com",
+});
 
 /** The app's name, in the lower case and hyphens every service accepts and in words, and the path it is served under. */
 async function readApp(ctx: CommandContext): Promise<LaunchRun["app"]> {
@@ -238,7 +243,7 @@ export async function createRun(
     ...seams,
     options,
     app: await readApp(ctx),
-    env: withoutOtherApps(ctx.env),
+    env: envOfRun(ctx.env),
     project: undefined,
     scope: undefined,
     notes: [],
@@ -251,7 +256,7 @@ export async function createRun(
       const scoped = run.scope !== undefined && command === "vercel" && args[0] === "api";
       return ctx.exec(command, scoped ? [...args, "--scope", String(run.scope)] : args, {
         ...opts,
-        env: withoutOtherApps(opts?.env ?? run.env),
+        env: envOfRun(opts?.env ?? run.env),
       });
     },
 

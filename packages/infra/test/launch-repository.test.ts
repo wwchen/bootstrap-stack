@@ -34,6 +34,7 @@ const deploysFrom = (org: string, repo: string) => ({ link: { type: "github", or
 
 type Options = Omit<ServiceOptions, "cwd" | "projects"> & {
   args?: string[];
+  env?: Record<string, string>;
   /** Answers a call ahead of the services. */
   answer?: NonNullable<Parameters<typeof fakeContext>[0]>["answer"];
   /** What the app's Vercel project has besides its name. */
@@ -46,7 +47,7 @@ const live = (cwd: string, { project, ...opts }: Options = {}) =>
 
 /** `launch` in `cwd`, over services of its own or, to run again, over `on`. */
 async function launched(cwd: string, opts: Options = {}, on = live(cwd, opts)) {
-  const { ctx, calls, out, err } = fakeContext({ cwd, on, answer: opts.answer });
+  const { ctx, calls, out, err } = fakeContext({ cwd, on, env: opts.env, answer: opts.answer });
   const code = await launch(ctx, opts.args ?? [], siteUp());
   return { on, code, calls, out, err, asked: on.asked.map((a) => a.question.trim()) };
 }
@@ -114,6 +115,15 @@ describe("a folder with no repository on GitHub", () => {
     expect(calls.find(isConnect)?.args[2]).toBe("git@github.com:you/my-app.git");
   });
 
+  it("creates it on github.com, whichever host the shell names", async () => {
+    const env = { GH_HOST: "github.example.com" };
+    const { code, calls } = await launched(linkedApp(null), { args: ["--yes"], env });
+    expect(code).toBe(0);
+    const asked = calls.filter((call) => call.command === "gh");
+    expect(asked.some(isCall("gh", "repo create"))).toBe(true);
+    for (const { options } of asked) expect(options?.env?.GH_HOST).toBe("github.com");
+  });
+
   it("makes nothing until the yes", async () => {
     const cwd = linkedApp(null);
     const { on, code } = await launched(cwd, { typed: ["n"] });
@@ -148,8 +158,10 @@ describe("a folder with no repository on GitHub", () => {
   it.each([
     ["the name again", ["you/my-app", "y"], []],
     ["the name without its owner", ["my-app", "y"], []],
+    ["the name as an address ends", ["you/my-app.git", "y"], []],
     ["--repo with the name", ["y"], ["--repo", "my-app"]],
     ["--repo with the owner too", ["y"], ["--repo", "you/my-app"]],
+    ["--repo with the name as an address ends", ["y"], ["--repo", "my-app.git"]],
   ])("asks before using a repository that has the name: %s", async (_, typed, args) => {
     const cwd = linkedApp(null);
     const repositories = [{ name: "you/my-app", branches: [] }];
@@ -168,6 +180,7 @@ describe("a folder with no repository on GitHub", () => {
     ["another owner's typed", ["acme/my-app", "y"], [], "acme/my-app"],
     ["--repo with a name", ["y"], ["--repo", "other-app"], "you/other-app"],
     ["--repo with an owner", ["y"], ["--repo", "acme/my-app"], "acme/my-app"],
+    ["--repo as an address ends", ["y"], ["--repo", "other-app.git"], "you/other-app"],
   ])("creates the one that is named: %s", async (_, typed, args, name) => {
     const cwd = linkedApp(null);
     const repositories = [{ name: "you/my-app" }];
@@ -178,6 +191,16 @@ describe("a folder with no repository on GitHub", () => {
       "github push main",
       `vercel connect ${name}`,
     ]);
+  });
+
+  it("says that the one that is named is public, before the yes", async () => {
+    const repositories = [{ name: "you/my-app", branches: [], private: false }];
+    const args = ["--repo", "my-app"];
+    const { on, out } = await launched(linkedApp(null), { typed: ["n"], args, repositories });
+    expect(out).toContain(
+      "  1. push main to the public repository you/my-app, which is there and empty, and connect it to Vercel",
+    );
+    expect(on.changes).toEqual([]);
   });
 
   it("leaves one that has the name and holds something to its owner", async () => {
@@ -205,12 +228,12 @@ describe("a folder with no repository on GitHub", () => {
 
   it("asks again for a name GitHub does not take, and stops at one from --repo", async () => {
     const repositories = [{ name: "you/my-app" }];
-    const typed = ["https://github.com/you/other-app", "other-app", "n"];
+    const typed = ["https://github.com/you/other-app", ".git", "other-app", "n"];
     const { out, asked } = await launched(linkedApp(null), { typed, repositories });
     const problem =
       "type a name, or owner/name, of letters, digits, hyphens, dots and underscores alone";
-    expect(asked).toEqual([TAKEN, TAKEN, GO_AHEAD]);
-    expect(out).toContain(`  ${problem}`);
+    expect(asked).toEqual([TAKEN, TAKEN, TAKEN, GO_AHEAD]);
+    expect(out.filter((line) => line === `  ${problem}`)).toHaveLength(2);
 
     const given = await launched(linkedApp(null), { args: ["--repo", "my app", "--yes"] });
     expect(given.code).toBe(1);
@@ -370,6 +393,67 @@ describe("a folder whose origin is on GitHub", () => {
     expect(t.on.changes).toEqual([]);
   });
 
+  // Git reads from `origin`'s own address, and pushes to its push addresses.
+  it.each([
+    ["to another", ["--push", "origin", "https://you:ghp_secret@github.com/you/other-app.git"]],
+    ["to it and another", ["--add", "origin", "https://github.com/you/other-app.git"]],
+    ["to another host", ["--push", "origin", "https://gitlab.com/you/my-app.git"]],
+  ])("pushes nothing when origin pushes %s", async (_, setUrl) => {
+    const owner = {
+      is: "owner",
+      what: "make `origin` push to you/my-app alone, then run this again: it pushes to another repository than it reads from. `git remote get-url --push --all origin` shows where.",
+    };
+    const other = { name: "you/other-app", branches: ["topic"] };
+    for (const branches of [[], ["topic"]]) {
+      const cwd = linkedApp();
+      git(cwd, "remote", "set-url", ...setUrl);
+      const t = await step(cwd, { repositories: [{ name: "you/my-app", branches }, other] });
+      expect(await t.step.look()).toEqual(owner);
+      expect(await t.step.do()).toEqual(owner);
+      expect(t.calls.filter(isPush)).toEqual([]);
+      expect(t.on.changes).toEqual([]);
+    }
+
+    const cwd = linkedApp();
+    const t = await step(cwd, { repositories: [{ name: "you/my-app", branches: [] }, other] });
+    expect(await t.step.look()).toMatchObject({ is: "todo" });
+    git(cwd, "remote", "set-url", ...setUrl);
+    expect(await t.step.do()).toEqual(owner);
+    expect(t.calls.filter(isPush)).toEqual([]);
+    expect(t.on.changes).toEqual([]);
+  });
+
+  it("minds no push address when there is nothing to push", async () => {
+    const cwd = linkedApp();
+    git(cwd, "remote", "set-url", "--push", "origin", "https://github.com/you/other-app.git");
+    const { on, code } = await launched(cwd, {
+      args: ["--yes"],
+      repositories: [{ name: "you/my-app" }],
+    });
+    expect(code).toBe(0);
+    expect(on.changes).toEqual(["vercel connect you/my-app"]);
+  });
+
+  it("pushes to the same repository at an address of another form", async () => {
+    const line = "push main to you/my-app and connect it to Vercel";
+    const repositories = [{ name: "you/my-app", branches: [] }];
+    const instead = linkedApp();
+    git(instead, "config", "url.git@github.com:.pushInsteadOf", "https://github.com/");
+    expect(git(instead, "remote", "get-url", "--push", "origin")).toBe(
+      "git@github.com:you/my-app.git",
+    );
+    // The fake cannot take the push itself: Git rewrites an address once.
+    const looked = await step(instead, { repositories });
+    expect(await looked.step.look()).toMatchObject({ is: "todo", line });
+
+    const cwd = linkedApp();
+    git(cwd, "remote", "set-url", "--push", "origin", "git@github.com:You/My-App.git");
+    const t = await step(cwd, { repositories });
+    expect(await t.step.look()).toMatchObject({ is: "todo", line });
+    expect(await t.step.do()).toBeUndefined();
+    expect(t.on.changes).toEqual(["github push main", "vercel connect you/my-app"]);
+  });
+
   it("pushes with gh's own sign-in, and says what a refused push may need", async () => {
     const refusal =
       "! [remote rejected] main -> main (refusing to allow an OAuth App to create or update workflow `.github/workflows/ci.yml` without `workflow` scope)";
@@ -416,6 +500,7 @@ describe("a folder whose origin is on GitHub", () => {
   it.each([
     ["my-app", 0],
     ["You/My-App", 0],
+    ["my-app.git", 0],
     ["other-app", 1],
     ["acme/my-app", 1],
   ])("goes on with origin, and stops for a --repo that names another: %s", async (repo, code) => {
@@ -520,9 +605,9 @@ describe("the project's connection", () => {
   });
 
   it.each([
-    "Error: Can't connect https://github.com/you/my-app. The Git repository has reached its limit of 10 projects.",
-    "Error: You don't have permission to connect https://github.com/you/my-app.",
-    "Error: Failed to connect https://github.com/you/my-app.\n  Add a Login Connection to your GitHub account:\n    https://vercel.com/account/settings/authentication",
+    "✗ Can't connect https://github.com/you/my-app. The Git repository has reached its limit of 10 projects.",
+    "✗ You don't have permission to connect https://github.com/you/my-app.",
+    "✗ Failed to connect https://github.com/you/my-app.\n  Add a Login Connection to your GitHub account:\n    https://vercel.com/account/settings/authentication",
   ])("does not say why Vercel refuses when Vercel does: %s", async (stderr) => {
     const t = await step(linkedApp(), {
       repositories: [{ name: "you/my-app" }],

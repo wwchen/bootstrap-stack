@@ -79,6 +79,13 @@ describe("the fake services", () => {
     await expect(exec("git", [...AS_GH, "push", "other", "origin"])).rejects.toThrow("no test");
     git(cwd, "remote", "set-url", "--push", "origin", folder);
     await expect(exec("git", push)).rejects.toThrow("no test");
+
+    // Git reads from the first of two addresses, and pushes to both.
+    const both = committedApp(ORIGIN);
+    git(both, "remote", "set-url", "--add", "origin", "https://github.com/you/other-app.git");
+    const on = services({ cwd: both, repositories: [{ name: "you/my-app" }] });
+    expect((await on.exec("git", heads)).stdout).toContain("refs/heads/main");
+    await expect(on.exec("git", push)).rejects.toThrow("no test");
   });
 
   it("refuse Git over https when it does not sign in as gh", async () => {
@@ -126,7 +133,12 @@ describe("the fake services", () => {
     expect(link()).toBe("other-app");
 
     on.state.vercelSeesRepository = false;
-    expect(await connect(ORIGIN)).toBe(1);
+    const args = ["git", "connect", ORIGIN, "--yes"];
+    expect(await on.exec("vercel", args, { quiet: true })).toEqual({
+      stdout: "",
+      stderr: "✗ Couldn't find Git repository https://github.com/you/my-app.\n",
+      code: 1,
+    });
     expect(link()).toBeUndefined();
   });
 

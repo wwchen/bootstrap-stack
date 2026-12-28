@@ -139,18 +139,41 @@ describe("checkTools", () => {
       expect(options?.env?.PATH).toBe("/bin");
       for (const name of OTHER_APPS_VARIABLES) expect(options?.env).not.toHaveProperty(name);
     }
-    expect(calls[4]?.options?.env).toEqual({ PATH: "/bin", OWN: "1" });
-    expect(run.env).toEqual({ PATH: "/bin" });
+    const GH_HOST = "github.com";
+    expect(calls[4]?.options?.env).toEqual({ PATH: "/bin", OWN: "1", GH_HOST });
+    expect(run.env).toEqual({ PATH: "/bin", GH_HOST });
     expect(ctx.env).toEqual(env);
     expect(run.given("NEON_PROJECT_ID")).toBe("other-app");
   });
 });
 
 describe("infra's tools", () => {
+  // `gh` goes to the host GH_HOST names, or else to the only one it is signed in to.
+  it("asks github.com, whichever host the shell names", async () => {
+    const env = { GH_HOST: "github.example.com" };
+    let signedIn = false;
+    const { ctx, run, calls } = await fakeRun({
+      env,
+      typed: ["y"],
+      answer: (command, args) => {
+        if (args[0] === "--version") return ok("99.0.0");
+        if (command !== "gh") return ok(JSON.stringify({ user: { username: "acme" } }));
+        if (args[0] === "auth") signedIn = true;
+        return signedIn ? ok("you\n") : { stdout: "", code: 1 };
+      },
+    });
+    expect(await checkTools(run, infraTools)).toEqual(["GitHub you", "Vercel acme"]);
+    await run.exec("gh", ["repo", "create"], { env: { ...env, OWN: "1" } });
+    const asked = calls.filter((c) => c.command === "gh");
+    expect(asked.map((c) => c.args[0])).toEqual(["--version", "api", "auth", "api", "repo"]);
+    for (const { options } of asked) expect(options?.env?.GH_HOST).toBe("github.com");
+    expect(ctx.env).toEqual(env);
+  });
+
   it("asks GitHub and Vercel whose account it is, with nothing of theirs on the screen", async () => {
     const { run, calls } = await fakeRun({
       answer: (command, args) => {
-        if (args[0] === "--version") return ok(command === "gh" ? "gh version 2.0.0" : "69.10.0");
+        if (args[0] === "--version") return ok(command === "gh" ? "gh version 2.6.0" : "69.10.0");
         return command === "gh" ? ok("you\n") : ok(JSON.stringify({ user: { username: "acme" } }));
       },
     });
@@ -173,10 +196,10 @@ describe("infra's tools", () => {
       "GitHub: sign in with `gh auth login --web --git-protocol https --scopes workflow`.",
       "Vercel: sign in with `vercel login`.",
     ]);
-    const old = await fakeRun({ answer: (command) => ok(command === "gh" ? "1.9.9" : "69.9.9") });
+    const old = await fakeRun({ answer: (command) => ok(command === "gh" ? "2.5.2" : "69.9.9") });
     expect(await checkTools(old.run, infraTools)).toBeUndefined();
     expect(old.out).toEqual([
-      "GitHub's tool is 1.9.9, older than 2.0.0: https://cli.github.com",
+      "GitHub's tool is 2.5.2, older than 2.6.0: https://cli.github.com",
       "Vercel's tool is 69.9.9, older than 69.10.0: npm install --global vercel@latest",
     ]);
   });

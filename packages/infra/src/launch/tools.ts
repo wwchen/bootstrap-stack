@@ -2,13 +2,14 @@ import type { LaunchTool } from "@wwchen/stack";
 import { nonEmptyString } from "@wwchen/stack/vercel";
 import type { Run } from "./run.ts";
 
-/** The tools every launch needs, at the lowest versions it was checked against. */
+/** The tools every launch needs, at the lowest versions known to do all it asks of them. */
 export const infraTools: LaunchTool[] = [
   {
     service: "GitHub",
     command: "gh",
     install: "https://cli.github.com",
-    minimum: "2.0.0",
+    // The first whose sign-in takes `--git-protocol`; `repo create` takes `--source` and `--remote` from 2.3.0.
+    minimum: "2.6.0",
     // Without the `workflow` scope GitHub refuses a push that holds workflow files, and an app has some.
     signIn: ["auth", "login", "--web", "--git-protocol", "https", "--scopes", "workflow"],
     async account(exec) {
