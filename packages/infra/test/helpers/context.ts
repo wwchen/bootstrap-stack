@@ -24,7 +24,7 @@ export function fakeContext(
     cwd?: string;
     env?: Env;
     packages?: StackPackage[];
-    answer?(command: string, args: string[]): ExecResult | undefined;
+    answer?(command: string, args: string[], options?: ExecOptions): ExecResult | undefined;
     typed?: string[];
     /** The services behind it, `services()`. */
     on?: Pick<CommandContext, "exec" | "ask">;
@@ -41,7 +41,7 @@ export function fakeContext(
     env: opts.env ?? {},
     exec: async (command, args, options) => {
       calls.push({ command, args, options });
-      const answer = opts.answer?.(command, args) ?? opts.on?.exec(command, args, options);
+      const answer = opts.answer?.(command, args, options) ?? opts.on?.exec(command, args, options);
       return answer ?? { stdout: "", code: 0 };
     },
     log: (m) => out.push(m),

@@ -1,13 +1,13 @@
 import { chmodSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { LaunchStep } from "@wwchen/stack";
+import type { Env, LaunchStep } from "@wwchen/stack";
 import { describe, expect, it } from "vitest";
 import { deployStep } from "../src/launch/deploy.ts";
 import { launch } from "../src/launch/index.ts";
 import { type Call, fakeContext } from "./helpers/context.ts";
 import { fakeRun, readyApp, siteUp, writeFiles } from "./helpers/launch.ts";
-import { type Deployment, git } from "./helpers/services.ts";
+import { type Deployment, git, gitWith } from "./helpers/services.ts";
 
 const DEPLOY = "deploy to production";
 const WAIT = "wait for the production build that is already going";
@@ -24,13 +24,16 @@ const build = (state: string, more: Partial<Deployment> = {}): Deployment => ({
   ...more,
 });
 
-type Options = Pick<NonNullable<Parameters<typeof fakeRun>[0]>, "answer" | "seams">;
+type Options = Pick<NonNullable<Parameters<typeof fakeRun>[0]>, "answer" | "seams"> & {
+  /** The owner's environment, for the app in `cwd`. */
+  env?(cwd: string): Env;
+};
 
 /** The step in a linked app that has never run in production, whose project the run has taken up. */
 async function deploying(opts: Options = {}, builds: Deployment[] = [], live = false) {
   const { cwd, on } = readyApp({ live });
   on.state.deployments.push(...builds);
-  const fake = await fakeRun({ cwd, on, ...opts });
+  const fake = await fakeRun({ cwd, on, ...opts, env: opts.env?.(cwd) });
   await fake.run.use(PROJECT);
   return { ...fake, cwd, on, step: deployStep(fake.run) };
 }
@@ -42,6 +45,7 @@ const deploys = (calls: Call[]) => calls.filter((call) => isDeploy(call.args));
 const runsGit = (args: string[], command: string) => ` ${args.join(" ")} `.includes(` ${command} `);
 const isAdd = (args: string[]) => runsGit(args, "worktree add");
 const isReset = (args: string[]) => runsGit(args, "reset --hard");
+const isStatus = (args: string[]) => runsGit(args, "status --porcelain");
 const isRemove = (args: string[]) => runsGit(args, "worktree remove");
 
 const copyOf = (calls: Call[]) => calls.find((call) => isAdd(call.args))?.args.at(-2) ?? "";
@@ -126,24 +130,105 @@ describe("stack launch's deploy", () => {
     expectNoCopy(t);
   });
 
-  // The first is how many repositories get `.env` into each new worktree; the others run as the files are written and as they are looked at.
-  it.each([
-    ["post-checkout", []],
-    ["post-index-change", []],
-    ["fsmonitor", ["core.fsmonitor", ".git/hooks/fsmonitor"]],
-  ])(
+  /** What Vercel's tool asks Git in the folder it is given, before it collects the files. */
+  const asksGit: Options["answer"] = (_, args, options) => {
+    if (isDeploy(args)) {
+      gitWith(options?.env, String(args[4]), "--no-optional-locks", "status", "-s");
+    }
+    return undefined;
+  };
+
+  /** A program that puts the app's `.env` in the folder it runs in, for Git to run. */
+  function copiesEnv(cwd: string, name: string, when = "true") {
+    const path = `.git/hooks/${name}`;
+    writeFiles(cwd, { [path]: `#!/bin/sh\nif ${when}; then cp "${cwd}/.env" .env; fi\n` });
+    chmodSync(join(cwd, path), 0o755);
+    return join(cwd, path);
+  }
+
+  // The first is how many repositories get `.env` into each new worktree; the others run as the files are written and as they are looked at, by this program and by Vercel's.
+  it.each(["post-checkout", "post-index-change", "fsmonitor"])(
     "uploads nothing that a hook of the repository's puts in the copy: %s",
-    async (name, config) => {
-      const t = await deploying();
-      const hook = `.git/hooks/${name}`;
-      writeFiles(t.cwd, { [hook]: `#!/bin/sh\ncp "${t.cwd}/.env" .env\n` });
-      chmodSync(join(t.cwd, hook), 0o755);
-      const [key, value] = config;
-      if (key && value) git(t.cwd, "config", key, join(t.cwd, value));
+    async (name) => {
+      const t = await deploying({ answer: asksGit });
+      const hook = copiesEnv(t.cwd, name);
+      if (name === "fsmonitor") git(t.cwd, "config", "core.fsmonitor", hook);
       await t.step.do();
       expect(t.on.state.uploads).toEqual([git(t.cwd, "ls-files").split("\n")]);
     },
   );
+
+  // Git from 2.54 on runs hooks that its configuration names, whatever `core.hooksPath` says. With 0 this one says that no file of the folder was written: a look at the files that saves what it found.
+  it("uploads nothing that a hook in Git's configuration adds after the files are looked at", async () => {
+    const t = await deploying({ answer: asksGit });
+    const hook = copiesEnv(t.cwd, "configured", '[ "$1" = 0 ]');
+    git(t.cwd, "config", "hook.ready.event", "post-index-change");
+    git(t.cwd, "config", "hook.ready.command", hook);
+    await t.step.do();
+    expect(t.on.state.uploads).toEqual([git(t.cwd, "ls-files").split("\n")]);
+  });
+
+  it("gives Git and Vercel's tool its settings after the owner's own", async () => {
+    const own = {
+      EDITOR: "vi",
+      GIT_CONFIG_COUNT: "2",
+      GIT_CONFIG_KEY_0: "core.fsmonitor",
+      GIT_CONFIG_VALUE_0: "true",
+      GIT_CONFIG_KEY_1: "core.quotePath",
+      GIT_CONFIG_VALUE_1: "false",
+    };
+    const t = await deploying({ env: () => ({ ...own, VERCEL_PROJECT_ID: "prj_other" }) });
+    await t.step.do();
+    const given = {
+      ...own,
+      GIT_CONFIG_COUNT: "5",
+      GIT_CONFIG_KEY_2: "core.hooksPath",
+      GIT_CONFIG_VALUE_2: "/dev/null",
+      GIT_CONFIG_KEY_3: "core.fsmonitor",
+      GIT_CONFIG_VALUE_3: "false",
+      GIT_CONFIG_KEY_4: "core.sparseCheckout",
+      GIT_CONFIG_VALUE_4: "false",
+      GIT_OPTIONAL_LOCKS: "0",
+    };
+    const which = [isAdd, isReset, isStatus, isDeploy];
+    const envs = which.map((is) => t.calls.find((call) => is(call.args))?.options?.env);
+    expect(envs).toEqual([given, given, given, given]);
+  });
+
+  // With these Git works on the app's own folder, or its index, from wherever it runs.
+  it.each([
+    ["GIT_DIR and GIT_WORK_TREE", ["GIT_DIR", "GIT_WORK_TREE"]],
+    ["GIT_DIR", ["GIT_DIR"]],
+    ["GIT_WORK_TREE", ["GIT_WORK_TREE"]],
+    ["GIT_INDEX_FILE", ["GIT_INDEX_FILE"]],
+  ])("leaves the app's folder as it is with %s exported", async (_, names) => {
+    const t = await deploying({
+      answer: asksGit,
+      env: (cwd) => {
+        const at: Env = {
+          GIT_DIR: join(cwd, ".git"),
+          GIT_WORK_TREE: cwd,
+          GIT_INDEX_FILE: join(cwd, ".git/index"),
+        };
+        return Object.fromEntries(names.map((name) => [name, at[name]]));
+      },
+    });
+    const committed = git(t.cwd, "ls-files").split("\n");
+    writeFiles(t.cwd, { "notes.txt": "a note", "src/app/page.tsx": "an edit nobody committed" });
+    git(t.cwd, "add", "notes.txt");
+    const before = git(t.cwd, "status", "--porcelain");
+    await t.step.do();
+    expect(git(t.cwd, "status", "--porcelain")).toBe(before);
+    expect(readFileSync(join(t.cwd, "src/app/page.tsx"), "utf8")).toBe("an edit nobody committed");
+    expect(t.on.state.uploads).toEqual([committed]);
+    // What runs in the app's folder keeps them, for they say where its repository is.
+    const kept = [isAdd, isRemove, isReset, isStatus, isDeploy].map((is) => {
+      const given = t.calls.find((call) => is(call.args))?.options?.env ?? {};
+      return names.filter((name) => name in given);
+    });
+    expect(kept).toEqual([names, names, [], [], []]);
+    expectNoCopy(t);
+  });
 
   // A hook in Git's own configuration, or a filter, is not turned off with the repository's.
   it.each([

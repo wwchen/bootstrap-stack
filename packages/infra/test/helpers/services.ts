@@ -2,7 +2,7 @@
 import { execFile, execFileSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import type { CommandContext, ExecOptions, ExecResult } from "@wwchen/stack";
+import type { CommandContext, Env, ExecOptions, ExecResult } from "@wwchen/stack";
 import { linkedProject } from "@wwchen/stack/vercel";
 import { type Call, fakeTerminal } from "./context.ts";
 
@@ -87,9 +87,16 @@ const gitEnv = {
   GIT_COMMITTER_EMAIL: "you@example.com",
 };
 
-/** Runs `git` in `cwd` for a test's own use, and gives its output without the last line break. */
-export const git = (cwd: string, ...args: string[]) =>
-  execFileSync("git", args, { cwd, env: gitEnv, encoding: "utf8", stdio: "pipe" }).trimEnd();
+/** Runs `git` in `cwd` for a test's own use, with what `env` says to Git beyond the above, and gives its output without the last line break. */
+export const gitWith = (env: Env | undefined, cwd: string, ...args: string[]) =>
+  execFileSync("git", args, {
+    cwd,
+    env: { ...env, ...gitEnv },
+    encoding: "utf8",
+    stdio: "pipe",
+  }).trimEnd();
+
+export const git = (cwd: string, ...args: string[]) => gitWith(undefined, cwd, ...args);
 
 /** Git's own options that take a value of their own. */
 const VALUED = ["-c", "-C", "--git-dir", "--work-tree", "--namespace"];
@@ -104,10 +111,10 @@ function reachesRemote(args: string[]): boolean {
   return REMOTE.includes(command) || (command === "remote" && REMOTE_OF_REMOTE.includes(first));
 }
 
-/** Runs `git` in `cwd` as `exec` does. */
-const execGit = (cwd: string, args: string[]) =>
+/** Runs `git` in `cwd` as `exec` does, with what `env` says to Git beyond that. */
+const execGit = (cwd: string, args: string[], env?: Env) =>
   new Promise<Answer>((resolve, reject) => {
-    execFile("git", args, { cwd, env: gitEnv }, (error, stdout, stderr) => {
+    execFile("git", args, { cwd, env: { ...env, ...gitEnv } }, (error, stdout, stderr) => {
       if (error && typeof error.code !== "number") reject(error);
       else resolve({ stdout, stderr, code: Number(error?.code ?? 0) });
     });
@@ -376,7 +383,9 @@ export function services(opts: ServiceOptions = {}) {
     calls.push({ command, args, options });
     if (command === "git") {
       if (!opts.cwd) throw new Error("git, in a test that gives services() no folder");
-      if (!reachesRemote(args)) return handedBack(await execGit(opts.cwd, args), options);
+      if (!reachesRemote(args)) {
+        return handedBack(await execGit(opts.cwd, args, options?.env), options);
+      }
     }
     const [given = "", scope] = args.join(" ").split(" --scope ");
     for (const [pattern, answer] of tools[command] ?? []) {

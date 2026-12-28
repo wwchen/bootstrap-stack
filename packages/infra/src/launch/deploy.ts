@@ -2,7 +2,7 @@
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { devNull, tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ExecResult, LaunchState, LaunchStep } from "@wwchen/stack";
+import type { Env, ExecResult, LaunchState, LaunchStep } from "@wwchen/stack";
 import { newestDeployment, type Run, Stopped, showSaid } from "./run.ts";
 
 /** The states of a deployment whose build is not over. */
@@ -16,6 +16,16 @@ const LISTED_WITHIN_MS = 60_000;
 /** What Ctrl-C, closing the terminal and a program that ends this one send. */
 const SIGNALS = ["SIGINT", "SIGHUP", "SIGTERM"] as const;
 
+/** Git's settings for the copy, so that it holds the commit's files alone, and all of them: Git runs none of the repository's hooks and no monitor of its files, any of which may put `.env` in it, and leaves nothing out when the app's folder holds a part of the commit. */
+const COPY_SETTINGS = [
+  ["core.hooksPath", devNull],
+  ["core.fsmonitor", "false"],
+  ["core.sparseCheckout", "false"],
+] as const;
+
+/** What points Git at a folder or an index of its own, wherever it runs. */
+const ELSEWHERE = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"];
+
 /** The most files a line names. */
 const MOST_NAMED = 10;
 
@@ -26,26 +36,40 @@ function mustWork(run: Run, name: string, result: ExecResult): void {
   throw new Error(`${name} failed (exit ${result.code}): what it said is above.`);
 }
 
+/** `env` for what makes the copy: Git reads COPY_SETTINGS after the settings `env` holds, and a look at the files does not write to the index, which would run a hook that Git's configuration names. */
+function envForCopy(env: Env): Env {
+  const held = Number(env.GIT_CONFIG_COUNT ?? 0);
+  const settings = COPY_SETTINGS.flatMap(([key, value], index) => [
+    [`GIT_CONFIG_KEY_${held + index}`, key],
+    [`GIT_CONFIG_VALUE_${held + index}`, value],
+  ]);
+  return {
+    ...env,
+    ...Object.fromEntries(settings),
+    GIT_CONFIG_COUNT: String(held + COPY_SETTINGS.length),
+    GIT_OPTIONAL_LOCKS: "0",
+  };
+}
+
+/** `env` for what runs in the copy, Vercel's tool too, which asks Git about the folder before it collects the files. With ELSEWHERE in it, Git would work on the app's own folder there, and throw away what is not committed. */
+const envInCopy = (env: Env): Env =>
+  Object.fromEntries(Object.entries(envForCopy(env)).filter(([name]) => !ELSEWHERE.includes(name)));
+
 /** Makes `copy` a worktree that holds the commit's files, all of them and no other; throws when it holds anything else. */
 async function copyCommit(run: Run, copy: string): Promise<void> {
-  // Without the repository's hooks, one of which may put `.env` in each new worktree, and whole when the app's folder holds a part of the commit.
-  const settings = [
-    `core.hooksPath=${devNull}`,
-    "core.fsmonitor=false",
-    "core.sparseCheckout=false",
-  ];
-  const options = settings.flatMap((setting) => ["-c", setting]);
-  const git = async (name: string, args: string[]) => {
-    const result = await run.exec("git", [...options, ...args], { quiet: true });
+  const git = async (name: string, args: string[], env: Env) => {
+    const result = await run.exec("git", args, { quiet: true, env });
     mustWork(run, name, result);
     return result.stdout;
   };
-  await git("git worktree add", ["worktree", "add", "--no-checkout", "--detach", copy, "HEAD"]);
-  await git("git reset", ["-C", copy, "reset", "--hard", "HEAD"]);
+  const add = ["worktree", "add", "--no-checkout", "--detach", copy, "HEAD"];
+  await git("git worktree add", add, envForCopy(run.env));
+  const inCopy = envInCopy(run.env);
+  await git("git reset", ["-C", copy, "reset", "--hard", "HEAD"], inCopy);
 
   // This is what keeps `.env` out of the upload, whatever put it there: Git also runs hooks that its configuration names, and filters.
   const status = ["status", "--porcelain", "--ignored", "--untracked-files=all"];
-  const listed = await git("git status", ["-C", copy, ...status]);
+  const listed = await git("git status", ["-C", copy, ...status], inCopy);
   const others = listed.split("\n").filter(Boolean);
   if (others.length === 0) return;
   // Each line is two letters, a space and the file's name.
@@ -90,7 +114,8 @@ async function deployCommit(run: Run): Promise<void> {
       copyFileSync(join(run.cwd, link), join(copy, link));
       // Not quiet: the build takes minutes, and its progress is on stderr.
       const deploy = ["deploy", "--prod", "--yes", "--cwd", copy];
-      mustWork(run, "vercel deploy", await run.exec("vercel", deploy));
+      const env = envInCopy(run.env);
+      mustWork(run, "vercel deploy", await run.exec("vercel", deploy, { env }));
     } finally {
       await removeCopy(run, temporary, copy);
     }
