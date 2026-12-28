@@ -10,7 +10,7 @@ type Exec = (
   command: string,
   args: string[],
   options?: { quiet?: boolean },
-) => Promise<{ stdout: string; code: number }>;
+) => Promise<{ stdout: string; code: number; stderr?: string }>;
 
 /** The core's `LaunchQuestion`, of one an option answers. */
 type Question = {
@@ -26,8 +26,10 @@ export type Run = {
   readonly live: boolean;
   has(name: string, environment: Target): boolean;
   read(name: string, environment: Target): Promise<string | undefined>;
+  option(name: string): string | undefined;
   answer(question: Question): Promise<string>;
   note(text: string): void;
+  error(message: string): void;
   exec: Exec;
 };
 
@@ -45,7 +47,7 @@ type Variable = {
   readable?: true;
   value(environment: Target): Promise<string | undefined>;
 };
-type Owner = { is: "owner"; what: string; where?: string };
+type Owner = { is: "owner"; what: string };
 type State = { is: "done"; detail?: string } | { is: "todo"; line: string; byHand: string } | Owner;
 type Step = {
   name: string;
@@ -58,7 +60,10 @@ export type Part = { tools: Tool[]; variables: Variable[]; steps: Step[] };
 
 const EMAIL_FROM = "EMAIL_FROM" satisfies keyof (typeof notifyEnv)["schema"];
 const ENVIRONMENTS = [PRODUCTION, PREVIEW] as const;
-const TITLES = { [PRODUCTION]: "Production", [PREVIEW]: "Preview" };
+/** The kinds of record a domain needs verified to send. */
+const SENDING_RECORDS = ["SPF", "DKIM"];
+/** The statuses of a domain of which only some records are verified. */
+const PARTLY = ["partially_verified", "partially_failed"];
 
 const MAILBOX = String.raw`[^\s<>@,]+@((?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*)`;
 /** An address, bare or in angle brackets after a name. */
@@ -94,9 +99,11 @@ async function resend(run: Run, args: string[]) {
   return { command, answer: parsed(command, stdout) };
 }
 
+type Listed = { id: string; name: string; status?: string; sendingOff: boolean };
+
 /** Every page of a list. One that cannot be read must not pass for an empty one. */
 async function readList(run: Run, resource: "domains" | "api-keys") {
-  const found: { id: string; name: string; status?: string }[] = [];
+  const found: Listed[] = [];
   let after: string | undefined;
   for (;;) {
     const page = after ? ["--after", after] : [];
@@ -105,7 +112,9 @@ async function readList(run: Run, resource: "domains" | "api-keys") {
     for (const entry of answer.data) {
       const [id, name, status] = [fields(entry).id, fields(entry).name, fields(entry).status];
       if (!text(id) || !text(name)) throw unreadable(command);
-      found.push({ id: String(id), name: String(name), status: text(status) });
+      // Only a domain says what it can do; without a word of it, it can send.
+      const sendingOff = fields(fields(entry).capabilities).sending === "disabled";
+      found.push({ id: String(id), name: String(name), status: text(status), sendingOff });
     }
     if (answer.has_more !== true) return found;
     const last = found.at(-1)?.id;
@@ -114,7 +123,7 @@ async function readList(run: Run, resource: "domains" | "api-keys") {
   }
 }
 
-type Domain = { id: string; status: string };
+type Domain = { id: string; status: string; sendingOff: boolean };
 /** A DNS record Resend wants; `record` is what it is for. */
 type DnsRecord = {
   record?: string;
@@ -125,20 +134,24 @@ type DnsRecord = {
   status?: string;
 };
 
-function domainFrom(command: string, found: { id?: unknown; status?: unknown }): Domain {
+function domainFrom(
+  command: string,
+  found: { id?: unknown; status?: unknown },
+  sendingOff: boolean,
+): Domain {
   const [id, status] = [text(found.id), text(found.status)];
   if (!id || !status) throw unreadable(command);
-  return { id, status };
+  return { id, status, sendingOff };
 }
 
 async function findDomain(run: Run, name: string): Promise<Domain | undefined> {
   const domains = await readList(run, "domains");
   const found = domains.find((domain) => domain.name.toLowerCase() === name);
-  return found && domainFrom("resend domains list", found);
+  return found && domainFrom("resend domains list", found, found.sendingOff);
 }
 
-/** The records of a domain that Resend has not verified. */
-async function lackedRecords(run: Run, id: string): Promise<DnsRecord[]> {
+/** A domain's records of the kinds sending needs. */
+async function sendingRecords(run: Run, id: string): Promise<DnsRecord[]> {
   const { command, answer } = await resend(run, ["domains", "get", id]);
   if (!Array.isArray(answer.records)) throw unreadable(command);
   return answer.records
@@ -154,16 +167,13 @@ async function lackedRecords(run: Run, id: string): Promise<DnsRecord[]> {
         status: text(status),
       };
     })
-    .filter((record) => record.status !== "verified");
+    .filter(({ record }) => record !== undefined && SENDING_RECORDS.includes(record));
 }
 
-/** What the owner is told of a domain that cannot send, with the records it lacks. */
-function cannotSend(name: string, records: DnsRecord[]): Owner {
+/** What the owner is to do about a domain that Resend has not verified, with the records it lacks. */
+function verifyIt(name: string, records: DnsRecord[]): string {
   if (records.length === 0) {
-    return {
-      is: "owner",
-      what: `It cannot send mail yet: Resend has not finished checking ${name}. Run this again to see.`,
-    };
+    return `wait for Resend to finish checking ${name}, then run this again: it cannot send mail yet.`;
   }
   const width = (of: (record: DnsRecord) => string) =>
     Math.max(...records.map((record) => of(record).length));
@@ -172,15 +182,36 @@ function cannotSend(name: string, records: DnsRecord[]): Owner {
     const rank = priority === undefined ? "" : `  (priority ${priority})`;
     return `  ${type.padEnd(types)}  ${name.padEnd(names)}  ${value}${rank}`;
   });
-  return {
-    is: "owner",
-    what: [
-      `It cannot send mail yet. Add these records where ${name}'s DNS is managed.`,
-      ...rows,
-      "Mail starts by itself once Resend has checked them. Run this again to see.",
-    ].join("\n"),
-    where: `${name}'s DNS`,
-  };
+  return [
+    `add these records where ${name}'s DNS is managed: it cannot send mail yet.`,
+    ...rows,
+    "Mail starts by itself once Resend has checked them. Run this again to see.",
+  ].join("\n");
+}
+
+/** Why the domain cannot send, as what its owner is to do; undefined when it can. */
+function domainProblem(
+  name: string,
+  { sendingOff }: Domain,
+  { verified, records }: { verified: boolean; records: DnsRecord[] },
+): string | undefined {
+  if (verified) {
+    return sendingOff
+      ? `turn on sending for ${name} in Resend: it cannot send mail yet.`
+      : undefined;
+  }
+  const off = sendingOff ? "\nSending is turned off for it in Resend: turn that on too." : "";
+  return verifyIt(name, records) + off;
+}
+
+/** Whether what Resend's tool wrote of a failed request says that Resend refused it: not of a lost connection, too many requests or a failing server, and not when it cannot be read. */
+function refused(stderr: string | undefined): boolean {
+  try {
+    const status = fields(fields(JSON.parse(stderr ?? "")).error).statusCode;
+    return typeof status === "number" && status >= 400 && status < 500 && status !== 429;
+  } catch {
+    return false;
+  }
 }
 
 /** What the list says will be done for the domain `name`. */
@@ -222,10 +253,13 @@ export async function mailLaunch(run: Run): Promise<Part> {
   }
 
   async function ask(): Promise<string> {
+    const domains = await readList(run, "domains");
+    const off = domains.filter((domain) => domain.sendingOff).map(({ name }) => name.toLowerCase());
     let suggested = await storedAddress(PREVIEW);
-    if (!suggested) {
-      const domains = await readList(run, "domains");
-      const verified = domains.find((domain) => domain.status === "verified");
+    if (!suggested || off.includes(domainOf(suggested) ?? "")) {
+      const verified = domains.find(
+        ({ status, sendingOff }) => status === "verified" && !sendingOff,
+      );
       suggested = verified && `${run.app.title} <login@${verified.name}>`;
     }
     return run.answer({
@@ -237,9 +271,8 @@ export async function mailLaunch(run: Run): Promise<Part> {
     });
   }
 
-  /** Production's address, read back; one is asked for only when a setting is lacking and can still be made. */
+  /** The address to go by when Production shows none. One is asked for only when a setting is lacking and can still be made. */
   async function findAddress(lacking: boolean): Promise<string | undefined> {
-    address ??= await storedAddress(PRODUCTION);
     if (run.live) {
       // A live app is asked nothing. With no address for Production, the domain Preview sends from is what can be checked.
       if (!run.has(EMAIL_FROM, PRODUCTION)) address ??= await storedAddress(PREVIEW);
@@ -247,42 +280,45 @@ export async function mailLaunch(run: Run): Promise<Part> {
     return address;
   }
 
-  /** Whether the domain can send, and if not the records it lacks, after asking Resend once a run to check it. */
+  /** Whether Resend has verified what the domain needs to send, and if not the records it lacks, after asking Resend once a run to check it. */
   async function inspect({ id, status }: Domain) {
-    if (status === "verified") return { canSend: true, records: [] };
-    const records = await lackedRecords(run, id);
-    const onlyReceiving =
-      status === "partially_verified" &&
-      records.length > 0 &&
-      records.every(({ record }) => record === "Receiving");
-    if (onlyReceiving) return { canSend: true, records: [] };
+    if (status === "verified") return { verified: true, records: [] };
+    const records = await sendingRecords(run, id);
+    const lacked = records.filter((record) => record.status !== "verified");
+    if (PARTLY.includes(status) && records.length > 0 && lacked.length === 0) {
+      return { verified: true, records: [] };
+    }
     if (!checked.has(id)) {
       await resend(run, ["domains", "verify", id]);
       checked.add(id);
     }
-    return { canSend: false, records };
+    return { verified: false, records: lacked };
   }
 
   async function createDomain(name: string): Promise<Domain> {
     const { command, answer } = await resend(run, ["domains", "create", "--name", name]);
-    return domainFrom(command, answer);
+    const sendingOff = fields(answer.capabilities).sending === "disabled";
+    return domainFrom(command, answer, sendingOff);
   }
 
   /** The token of a key that can only send, limited to the domain where Resend will. */
   async function createKey(
     name: string,
     domain: Domain & { name: string },
-    canSend: boolean,
+    verified: boolean,
   ): Promise<string> {
     const command = "resend api-keys create";
     const create = ["api-keys", "create", "--name", name, "--permission", "sending_access"];
     const args = [...create, "--domain-id", domain.id, "--json"];
-    // For a domain that cannot send, a refusal is an answer, and what the tool says of it is not shown.
-    const limited = await run.exec("resend", args, { quiet: !canSend });
+    // For a domain that is not verified, a refusal of the limit is an answer, and is not shown.
+    const limited = await run.exec("resend", args, { quiet: !verified });
     let answer: Record<string, unknown>;
     if (limited.code === 0) answer = parsed(command, limited.stdout);
-    else if (canSend) throw failed(command, limited.code);
-    else answer = (await resend(run, create)).answer;
+    else if (!verified && refused(limited.stderr)) answer = (await resend(run, create)).answer;
+    else {
+      if (!verified && limited.stderr) run.error(limited.stderr.trim());
+      throw failed(command, limited.code);
+    }
     const token = text(answer.token);
     if (!token) throw unreadable(command);
     if (limited.code !== 0) {
@@ -299,59 +335,69 @@ export async function mailLaunch(run: Run): Promise<Part> {
 
     async look(): Promise<State> {
       const keys = lackedKeys();
-      const unset = ENVIRONMENTS.filter((target) => !run.has(EMAIL_FROM, target));
-      const lacked = [
-        ...keys.map((target) => `${TITLES[target]} has no ${RESEND_API_KEY}`),
-        ...unset.map((target) => `${TITLES[target]} has no ${EMAIL_FROM}`),
-      ];
-      const byHand = (problem?: string) =>
-        [...lacked, "docs/runbook.md §5 has the mail domain, and §3 how to set them.", problem]
-          .filter(Boolean)
-          .join("\n");
+      const lacking =
+        keys.length > 0 || ENVIRONMENTS.some((target) => !run.has(EMAIL_FROM, target));
+      // The settings step names each variable a live app lacks.
+      const todo = (line: string, problem?: string): State => ({
+        is: "todo",
+        line,
+        byHand: ["Mail is not set up: docs/runbook.md §5.", problem].filter(Boolean).join("\n"),
+      });
 
-      const from = await findAddress(lacked.length > 0);
-      const name = from && domainOf(from);
-      if (!name) {
-        if (run.has(EMAIL_FROM, PRODUCTION)) {
-          const stored = await run.read(EMAIL_FROM, PRODUCTION);
-          const why =
-            stored === undefined
-              ? `Vercel does not show Production's ${EMAIL_FROM}`
-              : `Production's ${EMAIL_FROM} holds no address`;
-          run.note(`Not checked: the mail domain. ${why}.`);
+      const stored = await run.read(EMAIL_FROM, PRODUCTION);
+      const readable = stored !== undefined && domainOf(stored) ? stored : undefined;
+      const option = run.option("mail-from");
+      if (readable && option !== undefined && option !== readable) {
+        throw new Error(
+          `--mail-from ${option}: Production's ${EMAIL_FROM} is ${readable}. Run this again without the option to go on with that one.`,
+        );
+      }
+      // An address Production has and Vercel shows is the one checked; any other it has is not.
+      let wrong: string | undefined;
+      if (readable) address = readable;
+      else if (run.has(EMAIL_FROM, PRODUCTION)) {
+        const why =
+          stored === undefined
+            ? `Vercel does not show Production's ${EMAIL_FROM}`
+            : `Production's ${EMAIL_FROM} holds no address`;
+        run.note(`Not checked: the domain Production sends mail from. ${why}.`);
+        if (stored !== undefined) {
+          wrong = `correct Production's ${EMAIL_FROM} in Vercel: it holds no address`;
         }
+      }
+      const from = readable ?? (await findAddress(lacking));
+      const name = from && domainOf(from);
+      const ownerOf = (what: (string | undefined)[]): Owner | undefined => {
+        const said = what.filter(Boolean).join("\n");
+        return said ? { is: "owner", what: said } : undefined;
+      };
+      if (!name) {
         // Only a live app comes here lacking something.
-        if (lacked.length === 0) return { is: "done" };
-        return { is: "todo", line: "give it mail's settings", byHand: byHand() };
+        if (lacking) return todo("give it mail's settings", wrong);
+        return ownerOf([wrong]) ?? { is: "done" };
       }
 
       const domain = await findDomain(run, name);
-      const found = domain && (await inspect(domain));
-      const problem = found && !found.canSend ? cannotSend(name, found.records) : undefined;
+      const problem = domain && domainProblem(name, domain, await inspect(domain));
       const done: State = {
         is: "done",
         detail: tokens.size > 0 ? `${tokens.size} key${tokens.size > 1 ? "s" : ""}` : name,
       };
 
       if (run.live) {
-        // Nothing is made for a live app, so what it lacks and why it cannot send are both its owner's.
-        const unknown: Owner | undefined = domain
+        // Nothing is made for a live app, so what is wrong with its mail is its owner's. A domain that is not listed may be another account's.
+        const unlisted = domain
           ? undefined
-          : {
-              is: "owner",
-              what: `It cannot send mail: Resend, as its tool is signed in here, has no domain ${name}. docs/runbook.md §5 has how to add it.`,
-            };
-        const wrong = problem ?? unknown;
-        if (lacked.length > 0) {
-          return { is: "todo", line: "give it mail's settings", byHand: byHand(wrong?.what) };
-        }
-        return wrong ?? done;
+          : `check ${name} in the Resend account it belongs to: it was not checked, because Resend's tool, as it is signed in here, does not list it. If it belongs to this account, docs/runbook.md §5 has how to add it.`;
+        const owner = ownerOf([wrong, problem ?? unlisted]);
+        if (lacking) return todo("give it mail's settings", owner?.what);
+        return owner ?? done;
       }
+      const owner = ownerOf([wrong, problem]);
       if (!domain || keys.length > 0) {
-        const line = lineOf(name, domain !== undefined, keys.length);
-        return { is: "todo", line, byHand: byHand(problem?.what) };
+        return todo(lineOf(name, domain !== undefined, keys.length), owner?.what);
       }
-      return problem ?? done;
+      return owner ?? done;
     },
 
     async do() {
@@ -360,14 +406,14 @@ export async function mailLaunch(run: Run): Promise<Part> {
       const domain = (await findDomain(run, name)) ?? (await createDomain(name));
       const lacked = lackedKeys();
       if (lacked.length === 0) return undefined;
-      const { canSend } = await inspect(domain);
+      const { verified } = await inspect(domain);
       // Read before any is made: a key by one of these names is from a run whose token never reached Vercel, or is in use somewhere else.
       const older = await readList(run, "api-keys");
       const made: string[] = [];
       for (const target of lacked) {
         const keyName = `${run.app.name} ${target}`;
         try {
-          tokens.set(target, await createKey(keyName, { ...domain, name }, canSend));
+          tokens.set(target, await createKey(keyName, { ...domain, name }, verified));
         } catch (error) {
           if (made.length === 0) throw error;
           throw new Error(
@@ -385,17 +431,18 @@ export async function mailLaunch(run: Run): Promise<Part> {
     },
   };
 
+  // The settings step writes them in this order. The address is first, so a run cut short reads it back, and never asks for another beside a key that is limited to its domain.
   const variables: Variable[] = [
-    {
-      name: RESEND_API_KEY,
-      environments: ENVIRONMENTS,
-      value: async (target) => tokens.get(target),
-    },
     {
       name: EMAIL_FROM,
       environments: ENVIRONMENTS,
       readable: true,
       value: async () => address,
+    },
+    {
+      name: RESEND_API_KEY,
+      environments: ENVIRONMENTS,
+      value: async (target) => tokens.get(target),
     },
   ];
 

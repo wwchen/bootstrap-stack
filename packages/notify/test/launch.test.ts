@@ -3,7 +3,13 @@ import type { Part, Run } from "../src/launch.ts";
 import notify from "../src/stack.ts";
 
 type Target = "production" | "preview";
-type Status = "not_started" | "pending" | "verified" | "partially_verified" | "failed";
+type Status =
+  | "not_started"
+  | "pending"
+  | "verified"
+  | "partially_verified"
+  | "partially_failed"
+  | "failed";
 type DnsRecord = {
   record: string;
   type: string;
@@ -12,7 +18,13 @@ type DnsRecord = {
   status: string;
   priority?: number;
 };
-type Domain = { id: string; name: string; status: Status; records?: DnsRecord[] };
+type Domain = {
+  id: string;
+  name: string;
+  status: Status;
+  records?: DnsRecord[];
+  capabilities?: { sending: "enabled" | "disabled"; receiving: "enabled" | "disabled" };
+};
 /** A variable Vercel has and will not show. */
 const SECRET = null;
 
@@ -51,8 +63,10 @@ type Options = {
   live?: boolean;
   /** What `--mail-from` gives, or what a person types; without either there is no answer. */
   answer?: string;
+  /** What `--mail-from` gives, where the run has to tell it from what a person types. */
+  mailFrom?: string;
   /** Answers one call of Resend's in place of the fake. */
-  resend?: (args: string[]) => { stdout: string; code: number } | undefined;
+  resend?: (args: string[]) => { stdout: string; code: number; stderr?: string } | undefined;
 };
 
 /** Mail's part over a run and a Resend that keeps its domains and keys. */
@@ -63,12 +77,14 @@ async function mail({
   vercel = {},
   live = false,
   answer,
+  mailFrom,
   resend,
 }: Options = {}) {
   const state = { domains: structuredClone(domains), keys: structuredClone(keys) };
   const calls: { args: string[]; quiet: boolean }[] = [];
   const questions: Parameters<Run["answer"]>[0][] = [];
   const notes: string[] = [];
+  const errors: string[] = [];
   let held: string | undefined;
   let tokens = 0;
 
@@ -88,10 +104,8 @@ async function mail({
   function fake(args: string[]): { stdout: string; code: number } {
     const [resource, verb, third] = args;
     if (resource === "domains" && verb === "list") {
-      return listed(
-        state.domains.map(({ id, name, status }) => ({ id, name, status, region: "us-east-1" })),
-        args,
-      );
+      const domains = state.domains.map(({ records, ...domain }) => domain);
+      return listed(domains, args);
     }
     if (resource === "domains" && verb === "create") {
       const name = String(option(args, "--name"));
@@ -127,14 +141,19 @@ async function mail({
     has,
     read: async (name, environment) =>
       (environment !== "development" && vercel[environment]?.[name]) || undefined,
+    option: (name) => (name === "mail-from" ? mailFrom : undefined),
     async answer(question) {
       if (held !== undefined) return held;
       questions.push(question);
-      if (answer === undefined) throw new Error(`this run needs --${question.option}`);
-      const problem = question.problem?.(answer);
+      const given = mailFrom ?? answer;
+      if (given === undefined) throw new Error(`this run needs --${question.option}`);
+      const problem = question.problem?.(given);
       if (problem) throw new Error(problem);
-      held = answer;
+      held = given;
       return held;
+    },
+    error: (message) => {
+      errors.push(message);
     },
     note: (text) => {
       if (!notes.includes(text)) notes.push(text);
@@ -163,6 +182,7 @@ async function mail({
     calls,
     questions,
     notes,
+    errors,
     variable,
     value: (name: string, environment: Target) => variable(name).value(environment),
     /** The calls of one of Resend's commands, as their arguments without the `--json`. */
@@ -184,7 +204,23 @@ const SET = {
   production: { RESEND_API_KEY: SECRET, EMAIL_FROM: ADDRESS },
   preview: { RESEND_API_KEY: SECRET, EMAIL_FROM: ADDRESS },
 };
-const BY_HAND = "docs/runbook.md §5";
+const BY_HAND = "Mail is not set up: docs/runbook.md §5.";
+const HIDDEN =
+  "Not checked: the domain Production sends mail from. Vercel does not show Production's EMAIL_FROM.";
+const NO_ADDRESS =
+  "Not checked: the domain Production sends mail from. Production's EMAIL_FROM holds no address.";
+const CORRECT = "correct Production's EMAIL_FROM in Vercel: it holds no address";
+
+/** What Resend's tool writes to stderr when a request fails; a lost connection has no status. */
+const toolError = (statusCode?: number) =>
+  JSON.stringify({ error: { message: "no such luck", code: "create_error", statusCode } }, null, 2);
+/** Refuses a key limited to a domain. */
+const refuseLimit =
+  (stderr = toolError(422)) =>
+  (args: string[]) =>
+    args[1] === "create" && args.includes("--domain-id")
+      ? { stdout: "", code: 1, stderr }
+      : undefined;
 
 describe("Resend's tool", () => {
   it("is signed in when it can list domains, and cannot say as whom", async () => {
@@ -223,18 +259,18 @@ describe("Resend's tool", () => {
 });
 
 describe("mail's variables", () => {
-  it("are the address, readable, and each environment's key", async () => {
+  it("are the address, readable, ahead of each environment's key", async () => {
     const t = await mail();
     expect(t.part.variables).toEqual([
-      {
-        name: "RESEND_API_KEY",
-        environments: ["production", "preview"],
-        value: expect.any(Function),
-      },
       {
         name: "EMAIL_FROM",
         environments: ["production", "preview"],
         readable: true,
+        value: expect.any(Function),
+      },
+      {
+        name: "RESEND_API_KEY",
+        environments: ["production", "preview"],
         value: expect.any(Function),
       },
     ]);
@@ -303,6 +339,24 @@ describe("the sender's address", () => {
     expect(await t.value("EMAIL_FROM", "production")).toBe(preview);
   });
 
+  it("reads the address back after a run cut between the settings, and asks nothing", async () => {
+    const two: Domain = { id: "d-2", name: "two.example.com", status: "verified" };
+    const domains = [VERIFIED, two];
+    const vercel: Options["vercel"] & object = { production: {}, preview: {} };
+    const first = await mail({ domains, vercel, answer: `login@${two.name}` });
+    await first.launched();
+    // The settings step writes the variables in the order the part lists them, and is cut after one.
+    const [written] = first.part.variables;
+    if (!written) throw new Error("the part has no variable");
+    const value = (await written.value("production")) ?? "";
+    vercel.production = { [written.name]: written.readable ? value : SECRET };
+
+    const second = await mail({ domains, vercel });
+    await second.step.look();
+    expect(second.questions).toEqual([]);
+    expect(await second.value("EMAIL_FROM", "preview")).toBe(`login@${two.name}`);
+  });
+
   it("says it did not check the domain when EMAIL_FROM is a secret", async () => {
     const secret = {
       production: { ...SET.production, EMAIL_FROM: SECRET },
@@ -313,9 +367,7 @@ describe("the sender's address", () => {
       expect(await t.step.look()).toEqual({ is: "done" });
       expect(t.questions).toEqual([]);
       expect(t.calls).toEqual([]);
-      expect(t.notes).toEqual([
-        "Not checked: the mail domain. Vercel does not show Production's EMAIL_FROM.",
-      ]);
+      expect(t.notes).toEqual([HIDDEN]);
     }
   });
 
@@ -326,32 +378,39 @@ describe("the sender's address", () => {
     });
     expect(await t.step.look()).toMatchObject({ is: "todo" });
     expect(t.calls).toEqual([]);
-    expect(t.notes).toEqual([
-      "Not checked: the mail domain. Vercel does not show Production's EMAIL_FROM.",
-    ]);
+    expect(t.notes).toEqual([HIDDEN]);
   });
 
   it("checks the domain of Preview's address for a live app whose Production has none", async () => {
-    const t = await mail({
-      domains: [PENDING],
-      vercel: { preview: SET.preview },
-      live: true,
-    });
+    const t = await mail({ domains: [PENDING], vercel: { preview: SET.preview }, live: true });
     await t.step.look();
     expect(t.called("domains", "verify")).toEqual([["d-1"]]);
   });
 
-  it("says it did not check the domain when EMAIL_FROM holds no address", async () => {
-    const t = await mail({
-      vercel: { ...SET, production: { RESEND_API_KEY: SECRET, EMAIL_FROM: "my-app" } },
+  it("ends as its owner's when Production's EMAIL_FROM holds no address", async () => {
+    for (const live of [false, true]) {
+      const t = await mail({
+        vercel: { ...SET, production: { RESEND_API_KEY: SECRET, EMAIL_FROM: "my-app" } },
+        live,
+      });
+      expect(await t.step.look()).toEqual({ is: "owner", what: CORRECT });
+      expect(t.notes).toEqual([NO_ADDRESS]);
+    }
+
+    // The keys are made all the same, from the domain of the address typed.
+    const lacking = await mail({
+      domains: [VERIFIED],
+      vercel: { production: { EMAIL_FROM: "my-app" } },
+      answer: ADDRESS,
     });
-    expect(await t.step.look()).toEqual({ is: "done" });
-    expect(t.notes).toEqual([
-      "Not checked: the mail domain. Production's EMAIL_FROM holds no address.",
-    ]);
+    expect(await lacking.step.look()).toMatchObject({ is: "todo", line: KEYS_LINE });
+    await lacking.step.do();
+    expect(await lacking.step.look()).toEqual({ is: "owner", what: CORRECT });
+    expect(lacking.state.keys).toHaveLength(2);
+    expect(lacking.notes).toEqual([NO_ADDRESS]);
   });
 
-  it("asks for the address when EMAIL_FROM is a secret and something is lacking", async () => {
+  it("asks for the address when EMAIL_FROM is a secret and something is lacking, and says Production's was not checked", async () => {
     const t = await mail({
       domains: [VERIFIED],
       vercel: { production: { EMAIL_FROM: SECRET } },
@@ -359,7 +418,43 @@ describe("the sender's address", () => {
     });
     expect(await t.step.look()).toMatchObject({ is: "todo", line: KEYS_LINE });
     expect(t.questions).toHaveLength(1);
-    expect(t.notes).toEqual([]);
+    expect(t.notes).toEqual([HIDDEN]);
+  });
+
+  it("stops on --mail-from with another address than Production's", async () => {
+    const other = `Other <hi@${DOMAIN}>`;
+    for (const live of [false, true]) {
+      const t = await mail({ domains: [VERIFIED], vercel: SET, mailFrom: other, live });
+      await expect(t.step.look()).rejects.toThrow(
+        new Error(
+          `--mail-from ${other}: Production's EMAIL_FROM is ${ADDRESS}. Run this again without the option to go on with that one.`,
+        ),
+      );
+      expect(t.calls).toEqual([]);
+    }
+    const same = await mail({ domains: [VERIFIED], vercel: SET, mailFrom: ADDRESS });
+    expect(await same.step.look()).toEqual({ is: "done", detail: DOMAIN });
+  });
+
+  it("never suggests a domain whose sending is turned off", async () => {
+    const off: Domain = {
+      id: "d-0",
+      name: "in.example.com",
+      status: "verified",
+      capabilities: { sending: "disabled", receiving: "enabled" },
+    };
+    const t = await mail({ domains: [off, VERIFIED], answer: ADDRESS });
+    await t.step.look();
+    expect(t.questions[0]?.suggested).toBe(ADDRESS);
+
+    // Not even as Preview's address.
+    const preview = await mail({
+      domains: [off],
+      vercel: { preview: { EMAIL_FROM: `login@${off.name}` } },
+      answer: ADDRESS,
+    });
+    await preview.step.look();
+    expect(preview.questions[0]?.suggested).toBeUndefined();
   });
 });
 
@@ -459,30 +554,47 @@ describe("the keys", () => {
   });
 
   it("makes a key without the limit when Resend refuses one for a domain that is not verified", async () => {
-    const refuseLimit = (args: string[]) =>
-      args[1] === "create" && args.includes("--domain-id") ? { stdout: "", code: 1 } : undefined;
-    const t = await mail({
-      domains: [PENDING],
-      vercel: { preview: SET.preview },
-      answer: ADDRESS,
-      resend: refuseLimit,
-    });
-    await t.step.look();
-    await t.step.do();
-    const creates = t.calls.filter(({ args }) => args[1] === "create");
-    expect(creates.map(({ args }) => args.includes("--domain-id"))).toEqual([true, false]);
-    // A refusal that is an answer is not shown.
-    expect(creates.map(({ quiet }) => quiet)).toEqual([true, false]);
-    expect(await t.value("RESEND_API_KEY", "production")).toBe("re_secret_1");
-    expect(t.notes).toEqual([
-      `the Resend key "my-app production" can send from every domain of the account: Resend would not limit it to ${DOMAIN}, which is not verified`,
-    ]);
+    for (const status of [422, 403]) {
+      const t = await mail({
+        domains: [PENDING],
+        vercel: { preview: SET.preview },
+        answer: ADDRESS,
+        resend: refuseLimit(toolError(status)),
+      });
+      await t.step.look();
+      await t.step.do();
+      const creates = t.calls.filter(({ args }) => args[1] === "create");
+      expect(creates.map(({ args }) => args.includes("--domain-id"))).toEqual([true, false]);
+      // A refusal is an answer, and is not shown.
+      expect(creates.map(({ quiet }) => quiet)).toEqual([true, false]);
+      expect(t.errors).toEqual([]);
+      expect(await t.value("RESEND_API_KEY", "production")).toBe("re_secret_1");
+      expect(t.notes).toEqual([
+        `the Resend key "my-app production" can send from every domain of the account: Resend would not limit it to ${DOMAIN}, which is not verified`,
+      ]);
+    }
 
-    const verified = await mail({ domains: [VERIFIED], answer: ADDRESS, resend: refuseLimit });
+    const verified = await mail({ domains: [VERIFIED], answer: ADDRESS, resend: refuseLimit() });
     await verified.step.look();
     await expect(verified.step.do()).rejects.toThrow("resend api-keys create failed (exit 1)");
     expect(verified.called("api-keys", "create")).toHaveLength(1);
     expect(verified.calls.at(-1)?.quiet).toBe(false);
+  });
+
+  it.each([
+    ["a lost connection", toolError()],
+    ["too many requests", toolError(429)],
+    ["a failing server", toolError(500)],
+    ["an error that cannot be read", "Error: no such luck"],
+  ])("stops on %s, and shows what the tool said", async (_, stderr) => {
+    const t = await mail({ domains: [PENDING], answer: ADDRESS, resend: refuseLimit(stderr) });
+    await t.step.look();
+    await expect(t.step.do()).rejects.toThrow(
+      new Error("resend api-keys create failed (exit 1): what it said is above."),
+    );
+    expect(t.called("api-keys", "create")).toHaveLength(1);
+    expect(t.errors).toEqual([stderr]);
+    expect(t.notes).toEqual([]);
   });
 
   it("never puts a token in an argument, a line or a note", async () => {
@@ -508,11 +620,15 @@ describe("the keys", () => {
 });
 
 describe("the mail domain", () => {
+  const FIRST_LINE = `add these records where ${DOMAIN}'s DNS is managed: it cannot send mail yet.`;
   const RECORD_LINES = [
-    "It cannot send mail yet",
+    FIRST_LINE,
     "TXT  resend._domainkey.mail  p=MIGf",
     "MX   send.mail               feedback-smtp.us-east-1.amazonses.com  (priority 10)",
   ];
+  const [DKIM, SPF_MX, SPF_TXT] = RECORDS as [DnsRecord, DnsRecord, DnsRecord];
+  const RECEIVING: DnsRecord = { ...SPF_MX, record: "Receiving", name: "in" };
+  const TRACKING: DnsRecord = { ...DKIM, record: "Tracking", type: "CNAME", name: "track" };
 
   it("adds a domain Resend does not know, and shows its records at the end", async () => {
     const t = await mail({ answer: ADDRESS });
@@ -525,12 +641,13 @@ describe("the mail domain", () => {
     await t.step.do();
     expect(t.called("domains", "create")).toEqual([["--name", DOMAIN]]);
     const after = await t.step.look();
-    expect(after).toMatchObject({ is: "owner", where: `${DOMAIN}'s DNS` });
-    expect(after).not.toHaveProperty("pause");
-    const { what } = after as { what: string };
-    for (const line of RECORD_LINES) expect(what).toContain(line);
-    // Resend has verified this one.
-    expect(what).not.toContain("v=spf1");
+    expect(after).toEqual({
+      is: "owner",
+      what: [
+        ...RECORD_LINES.map((line, index) => (index === 0 ? line : `  ${line}`)),
+        "Mail starts by itself once Resend has checked them. Run this again to see.",
+      ].join("\n"),
+    });
     expect(await t.value("RESEND_API_KEY", "production")).toBe("re_secret_1");
     expect(await t.value("RESEND_API_KEY", "preview")).toBe("re_secret_2");
   });
@@ -555,11 +672,10 @@ describe("the mail domain", () => {
 
     const live = await mail({ domains: [PENDING], vercel: SET, live: true });
     const state = await live.step.look();
-    expect(state).toMatchObject({ is: "owner", where: `${DOMAIN}'s DNS` });
     expect((state as { what: string }).what).toContain(RECORD_LINES[1]);
     expect(live.called("domains", "verify")).toEqual([["d-1"]]);
 
-    // A live app's missing keys and address are its owner's, and nothing is created.
+    // A live app's missing settings are one line, and nothing is created.
     const lacking = await mail({
       domains: [PENDING],
       vercel: { production: { EMAIL_FROM: ADDRESS } },
@@ -568,16 +684,8 @@ describe("the mail domain", () => {
     const todo = await lacking.step.look();
     expect(todo).toMatchObject({ is: "todo" });
     expect(todo).not.toHaveProperty("live");
-    const { byHand } = todo as { byHand: string };
-    for (const line of [
-      "Production has no RESEND_API_KEY",
-      "Preview has no RESEND_API_KEY",
-      "Preview has no EMAIL_FROM",
-      BY_HAND,
-      ...RECORD_LINES,
-    ]) {
-      expect(byHand).toContain(line);
-    }
+    const [first, second] = (todo as { byHand: string }).byHand.split("\n");
+    expect([first, second]).toEqual([BY_HAND, FIRST_LINE]);
     expect(lacking.called("domains", "verify")).toEqual([["d-1"]]);
     expect(lacking.called("domains", "create")).toEqual([]);
     expect(lacking.called("api-keys", "create")).toEqual([]);
@@ -585,45 +693,68 @@ describe("the mail domain", () => {
 
   it("asks a live app nothing, and adds no domain for it", async () => {
     const unset = await mail({ live: true });
-    const state = await unset.step.look();
-    expect(state).toMatchObject({ is: "todo" });
-    expect((state as { byHand: string }).byHand).toContain("Production has no EMAIL_FROM");
-    expect((state as { byHand: string }).byHand).toContain(BY_HAND);
+    expect(await unset.step.look()).toMatchObject({ is: "todo", byHand: BY_HAND });
     expect(unset.questions).toEqual([]);
     expect(unset.calls).toEqual([]);
 
     const unknown = await mail({ vercel: SET, live: true });
     expect(await unknown.step.look()).toEqual({
       is: "owner",
-      what: `It cannot send mail: Resend, as its tool is signed in here, has no domain ${DOMAIN}. ${BY_HAND} has how to add it.`,
+      what: `check ${DOMAIN} in the Resend account it belongs to: it was not checked, because Resend's tool, as it is signed in here, does not list it. If it belongs to this account, docs/runbook.md §5 has how to add it.`,
     });
     expect(unknown.called("domains", "create")).toEqual([]);
   });
 
-  it("takes a partly verified domain that lacks only records for receiving as one that can send", async () => {
-    const receiving = { ...RECORDS[1], record: "Receiving", name: "mail" } as DnsRecord;
-    const partly: Domain = {
-      ...PENDING,
-      status: "partially_verified",
-      records: [receiving, RECORDS[2] as DnsRecord],
+  it("says to turn on sending for a domain that has it off, and makes the keys all the same", async () => {
+    const off: Domain = {
+      ...VERIFIED,
+      capabilities: { sending: "disabled", receiving: "enabled" },
     };
-    const t = await mail({ domains: [partly], vercel: SET });
-    expect(await t.step.look()).toEqual({ is: "done", detail: DOMAIN });
+    const t = await mail({ domains: [off], answer: ADDRESS });
+    expect(await t.step.look()).toMatchObject({ is: "todo", line: KEYS_LINE });
+    await t.step.do();
+    expect(await t.step.look()).toEqual({
+      is: "owner",
+      what: `turn on sending for ${DOMAIN} in Resend: it cannot send mail yet.`,
+    });
+    expect(t.state.keys).toHaveLength(2);
+    expect(await t.value("EMAIL_FROM", "production")).toBe(ADDRESS);
     expect(t.called("domains", "verify")).toEqual([]);
 
-    const sending = await mail({
-      domains: [{ ...partly, records: [receiving, RECORDS[0] as DnsRecord] }],
+    const both = await mail({
+      domains: [{ ...off, status: "pending", records: RECORDS }],
       vercel: SET,
     });
-    expect(await sending.step.look()).toMatchObject({ is: "owner" });
-    expect(sending.called("domains", "verify")).toEqual([["d-1"]]);
+    const state = (await both.step.look()) as { what: string };
+    expect(state.what).toContain(FIRST_LINE);
+    expect(state.what).toContain("Sending is turned off for it in Resend: turn that on too.");
   });
+
+  it.each(["partially_verified", "partially_failed"] as const)(
+    "goes by the records sending needs for a %s domain",
+    async (status) => {
+      const verified = [{ ...DKIM, status: "verified" }, SPF_TXT];
+      const partly: Domain = { ...PENDING, status, records: [...verified, RECEIVING, TRACKING] };
+      const t = await mail({ domains: [partly], vercel: SET });
+      expect(await t.step.look()).toEqual({ is: "done", detail: DOMAIN });
+      expect(t.called("domains", "verify")).toEqual([]);
+
+      const lacking = await mail({
+        domains: [{ ...partly, records: [DKIM, SPF_TXT, RECEIVING, TRACKING] }],
+        vercel: SET,
+      });
+      const { what } = (await lacking.step.look()) as { what: string };
+      expect(what).toContain("resend._domainkey.mail");
+      for (const unneeded of ["v=spf1", "  in ", "track"]) expect(what).not.toContain(unneeded);
+      expect(lacking.called("domains", "verify")).toEqual([["d-1"]]);
+    },
+  );
 
   it("says to run again when Resend has every record and has not finished", async () => {
     const t = await mail({ domains: [{ ...PENDING, records: [] }], vercel: SET });
-    expect(await t.step.look()).toMatchObject({
+    expect(await t.step.look()).toEqual({
       is: "owner",
-      what: `It cannot send mail yet: Resend has not finished checking ${DOMAIN}. Run this again to see.`,
+      what: `wait for Resend to finish checking ${DOMAIN}, then run this again: it cannot send mail yet.`,
     });
   });
 });
