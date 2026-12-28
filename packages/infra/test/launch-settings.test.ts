@@ -1,4 +1,4 @@
-import type { LaunchVariable, StackPackage, VercelTarget } from "@wwchen/stack";
+import type { LaunchStep, LaunchVariable, StackPackage, VercelTarget } from "@wwchen/stack";
 import { describe, expect, it, vi } from "vitest";
 import { launch } from "../src/launch/index.ts";
 import { ownVariables, settingsStep } from "../src/launch/settings.ts";
@@ -10,6 +10,9 @@ const GO_AHEAD = "Go ahead? [y/N]";
 const BOTH: VercelTarget[] = ["production", "preview"];
 const LINE = "set Production's and Preview's settings on Vercel, with different secrets";
 const STRIPE = "STRIPE_KEY for Production, this app's own (Enter leaves it out):";
+
+const NOTE =
+  "Production has no STRIPE_KEY: this app's own variable. Set it in Vercel if the app needs it.";
 
 type Envs = VercelProject["envs"];
 type Options = {
@@ -46,6 +49,43 @@ const packages = (lists: LaunchVariable[][]): StackPackage[] =>
     name: `@acme/part-${index + 1}`,
     launch: async () => ({ variables }),
   }));
+
+/** `launch` with `variables` and a step that waits for the owner, during which `meanwhile` happens. */
+async function launchedAfterWait(
+  at: ReturnType<typeof app>,
+  variables: LaunchVariable[],
+  meanwhile: () => void,
+) {
+  let looked = 0;
+  const waits: LaunchStep = {
+    name: "wait",
+    when: "before-settings",
+    async look() {
+      looked += 1;
+      if (looked === 1) return { is: "owner", what: "do this", pause: true };
+      if (looked === 2) meanwhile();
+      return { is: "done" };
+    },
+    do: async () => undefined,
+  };
+  const { ctx, out, err } = fakeContext({
+    cwd: at.cwd,
+    on: at.on,
+    packages: [{ name: "@acme/wait", launch: async () => ({ variables, steps: [waits] }) }],
+  });
+  const code = await launch(ctx, []);
+  return { code, out, err };
+}
+
+/** A production deployment of the app's project. */
+const LIVE = {
+  uid: "dpl_1",
+  url: "my-app-abc123.vercel.app",
+  state: "READY",
+  inspectorUrl: "https://vercel.com/acme/my-app/dpl_1",
+  projectId: "prj_1",
+  target: "production",
+};
 
 /** `launch` over `at`, with a package for each list of variables. */
 async function launched(
@@ -101,7 +141,7 @@ const added = (name: string, environment: string, stored = "--sensitive") => [
 describe("stack launch's settings", () => {
   it("sets each variable for each environment that lacks it", async () => {
     const at = app({ typed: ["y"] });
-    const { code, out } = await launched(at, [
+    const { code, out, err } = await launched(at, [
       [made("A")],
       [
         valued("B", () => "shared-value", { environments: [...BOTH, "development"] }),
@@ -129,8 +169,10 @@ describe("stack launch's settings", () => {
       { input: "shared-value" },
       { input: "c-value" },
     ]);
-    // What the tool says when it refuses is on the screen only when it is left alone.
-    for (const call of adds(at)) expect(call.options?.quiet).toBeUndefined();
+    // The tool writes several lines for each variable it adds.
+    for (const call of adds(at)) expect(call.options?.quiet).toBe(true);
+    expect(err).toEqual([]);
+    expect(out.join("\n")).not.toContain("Environment Variable");
     // Only the readable one can be read back.
     const { run } = await fakeRun({ cwd: at.cwd, on: at.on });
     await run.use({ id: "prj_1", name: "my-app", orgId: "team_1" });
@@ -283,15 +325,73 @@ describe("stack launch's settings", () => {
       cwd: at.cwd,
       on: at.on,
       packages: packages([[made("A"), valued("B", () => "a-secret-value"), made("C")]]),
-      answer: (_, args) => (args[2] === "B" ? { stdout: "", code: 1 } : undefined),
+      answer: (_, args) =>
+        args[2] === "B"
+          ? { stdout: '{"reason":"refused"}\n', stderr: "Error: no room left.\n", code: 1 }
+          : undefined,
     });
     expect(await launch(ctx, [])).toBe(1);
     expect(out.slice(-2)).toEqual([
       "  ✗ 1  settings: vercel env add B for Production failed (exit 1): what it said is above.",
       "Run this again to carry on from here.",
     ]);
+    // A CLI that finds a coding agent puts its refusal on stdout.
+    expect(err).toEqual(['Error: no room left.\n{"reason":"refused"}']);
     expect(at.on.changes).toEqual(["vercel env add A production", "vercel env add A preview"]);
     expect([...out, ...err].join("\n")).not.toContain("a-secret-value");
+  });
+
+  it("sets nothing when production goes live while the run waits", async () => {
+    const at = app({ typed: ["y", ""] });
+    const value = vi.fn(async () => "x");
+    const { code, out } = await launchedAfterWait(
+      at,
+      [{ name: "B", environments: BOTH, value }],
+      () => at.on.state.deployments.push(LIVE),
+    );
+    expect(code).toBe(1);
+    expect(value).not.toHaveBeenCalled();
+    expect(at.on.changes).toEqual([]);
+    expect(out).toContain(
+      "  ! 1  Only you can: Production has no B\n       Preview has no B\n       docs/runbook.md, §3 has how to set them.",
+    );
+    expect(out.slice(-2)).toEqual([
+      "Still to do:",
+      "  Production has no B\n  Preview has no B\n  docs/runbook.md, §3 has how to set them.",
+    ]);
+  });
+
+  it("notes the app's own that a run could not set on an app gone live", async () => {
+    const at = app({ own: "STRIPE_KEY=\n", typed: ["sk-1", "y", ""] });
+    const { code, out } = await launchedAfterWait(at, [], () => at.on.state.deployments.push(LIVE));
+    expect(code).toBe(0);
+    expect(at.on.changes).toEqual([]);
+    expect(out).toContain(
+      "Production has no STRIPE_KEY: this app's own variable. Set it in Vercel if the app needs it.",
+    );
+  });
+
+  it("leaves a variable the owner adds while the run waits", async () => {
+    const at = app({ typed: ["y", ""] });
+    const value = vi.fn(async (environment: VercelTarget) => `for-${environment}`);
+    const { code } = await launchedAfterWait(at, [{ name: "B", environments: BOTH, value }], () =>
+      at.envs().push(there("B", ["preview"])),
+    );
+    expect(code).toBe(0);
+    expect(value.mock.calls).toEqual([["production"]]);
+    expect(at.on.changes).toEqual(["vercel env add B production"]);
+  });
+
+  it("stores one of the app's own with a public prefix as readable", async () => {
+    const own = "NEXT_PUBLIC_A=\nVITE_B=\nMY_PUBLIC_C=\n";
+    const at = app({ own, typed: ["a", "b", "c", "y"] });
+    const { code } = await launched(at, []);
+    expect(code).toBe(0);
+    expect(adds(at).map((call) => call.args)).toEqual([
+      added("NEXT_PUBLIC_A", "production", "--no-sensitive"),
+      added("VITE_B", "production", "--no-sensitive"),
+      added("MY_PUBLIC_C", "production"),
+    ]);
   });
 
   it("puts no secret in an argument or a line", async () => {
@@ -349,6 +449,7 @@ describe("the app's own variables", () => {
     expect(asked).toEqual([STRIPE]);
     expect(at.on.changes).toEqual([]);
     expect(out).toContain("Everything is in place.");
+    expect(out).toContain(NOTE);
   });
 
   it("takes one in launch's environment, and the list names it", async () => {
@@ -361,10 +462,10 @@ describe("the app's own variables", () => {
 
   it("asks for nothing with no terminal", async () => {
     const at = app({ own: "STRIPE_KEY=\n" });
-    const { code, asked } = await launched(at, [], { args: ["--yes"] });
+    const { code, out } = await launched(at, [], { args: ["--yes"] });
     expect(code).toBe(0);
-    expect(asked).toEqual([]);
     expect(at.on.changes).toEqual([]);
+    expect(out).toContain(NOTE);
   });
 
   it("notes each of the app's own that Production or Preview lacks", async () => {

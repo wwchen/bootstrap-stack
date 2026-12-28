@@ -26,6 +26,22 @@ const OWN_ENVIRONMENTS = [production, preview];
 
 type Setting = { variable: LaunchVariable; environment: VercelTarget };
 
+/** The prefixes Vercel's CLI takes for a value a browser is given, which it will not store as a secret. */
+const PUBLIC_PREFIXES = [
+  "NEXT_PUBLIC_",
+  "VUE_APP_",
+  "REACT_APP_",
+  "GATSBY_",
+  "GRIDSOME_",
+  "NUXT_PUBLIC_",
+  "STORYBOOK_",
+  "VITE_",
+  "PUBLIC_",
+  "EXPO_PUBLIC_",
+  "NG_APP_",
+  "REDWOOD_ENV_",
+];
+
 const settingsOf = (variables: LaunchVariable[]): Setting[] =>
   variables.flatMap((variable) =>
     variable.environments.map((environment) => ({ variable, environment })),
@@ -65,12 +81,14 @@ function lineOf(settings: Setting[]): string {
   return `set ${first ?? "this app's"} settings on Vercel`;
 }
 
-/** Adds a variable that an environment lacks. Without `--force` the tool refuses one that is there, and its own message stays on the screen. */
+/** Adds a variable that an environment lacks. Without `--force` the tool refuses one that is there. It writes several lines when all is well, so what it says is shown only when it refuses; some of that can be on stdout. */
 async function add(run: Run, { variable, environment }: Setting, value: string): Promise<void> {
   const stored = variable.readable ? "--no-sensitive" : "--sensitive";
   const args = ["env", "add", variable.name, "--environment", environment, stored, "--yes"];
-  const { code } = await run.exec("vercel", args, { input: value });
+  const { stdout, stderr, code } = await run.exec("vercel", args, { input: value, quiet: true });
   if (code !== 0) {
+    const said = [stderr, stdout].map((text) => text?.trim()).filter(Boolean);
+    if (said.length > 0) run.error(said.join("\n"));
     throw new Error(
       `vercel env add ${variable.name} for ${TITLES[environment]} failed (exit ${code}): what it said is above.`,
     );
@@ -92,8 +110,24 @@ export function settingsStep(run: Run, variables: LaunchVariable[]): LaunchStep 
     name,
     environments: [production],
     optional: true,
+    ...(PUBLIC_PREFIXES.some((prefix) => name.startsWith(prefix)) && { readable: true }),
     value: async () => (await run.answer(question(name))) || undefined,
   });
+
+  /** Notes where one of the app's own is not; `given` is one this run is about to set for Production. */
+  function noteOwn(name: string, given: boolean): void {
+    for (const environment of OWN_ENVIRONMENTS) {
+      if (run.has(name, environment) || (given && environment === production)) continue;
+      const needs = environment === production ? "the app" : "a preview";
+      run.note(
+        `${TITLES[environment]} has no ${name}: this app's own variable. Set it in Vercel if ${needs} needs it.`,
+      );
+    }
+  }
+
+  /** What a live app is told of the settings it lacks. */
+  const byHand = (settings: Setting[]) =>
+    [...settings.map(missing), "docs/runbook.md, §3 has how to set them."].join("\n");
 
   return {
     name: "settings",
@@ -112,13 +146,7 @@ export function settingsStep(run: Run, variables: LaunchVariable[]): LaunchStep 
         const given =
           !run.live && !run.has(name, production) && (await run.answer(question(name))) !== "";
         if (given) toSet.push({ variable: own(name), environment: production });
-        for (const environment of OWN_ENVIRONMENTS) {
-          if (run.has(name, environment) || (given && environment === production)) continue;
-          const needs = environment === production ? "the app" : "a preview";
-          run.note(
-            `${TITLES[environment]} has no ${name}: this app's own variable. Set it in Vercel if ${needs} needs it.`,
-          );
-        }
+        noteOwn(name, given);
       }
       if (toSet.length === 0) {
         const known = [
@@ -128,14 +156,19 @@ export function settingsStep(run: Run, variables: LaunchVariable[]): LaunchStep 
         const there = known.filter((s) => run.has(s.variable.name, s.environment));
         return { is: "done", detail: `${there.length} settings` };
       }
-      return {
-        is: "todo",
-        line: lineOf(toSet),
-        byHand: [...toSet.map(missing), "docs/runbook.md, §3 has how to set them."].join("\n"),
-      };
+      return { is: "todo", line: lineOf(toSet), byHand: byHand(toSet) };
     },
 
     async do() {
+      // The questions, the yes and any wait for the owner have passed since the look.
+      await run.refresh();
+      if (run.live) {
+        for (const name of ownNames()) noteOwn(name, false);
+        const lacked = settingsOf(variables).filter(
+          ({ variable, environment }) => !variable.optional && !run.has(variable.name, environment),
+        );
+        return lacked.length > 0 ? { is: "owner", what: byHand(lacked) } : undefined;
+      }
       const nobodyHas: string[] = [];
       for (const setting of settingsOf([...variables, ...ownNames().map(own)])) {
         const { variable, environment } = setting;

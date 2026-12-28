@@ -55,7 +55,8 @@ export const VERCEL_TARGET = {
 export type VercelTarget = (typeof VERCEL_TARGET)[keyof typeof VERCEL_TARGET];
 
 export type Env = Record<string, string | undefined>;
-export type ExecResult = { stdout: string; code: number };
+/** `stderr` is there for a `quiet` call: what the child wrote there and nobody saw. */
+export type ExecResult = { stdout: string; code: number; stderr?: string };
 export type ExecOptions = {
   /** The child's environment; defaults to the CLI's own. */
   env?: Env;
@@ -65,7 +66,7 @@ export type ExecOptions = {
    * Written to the child's stdin, then closed: how a secret reaches another CLI without appearing in its arguments. Pass a value already held in full, never a stream still arriving: a CLI that reads stdin at start-up takes whatever is there, which may be nothing yet.
    */
   input?: string;
-  /** Drop the child's stderr, for a lookup whose failure is an answer. */
+  /** Show none of the child's stderr, and hand it back in the result: for a lookup whose failure is an answer, or a tool that writes much when all is well. With `inherit` nothing is captured. */
   quiet?: boolean;
 };
 

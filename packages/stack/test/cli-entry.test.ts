@@ -40,7 +40,7 @@ describe("exec", () => {
     expect(stdout).toBe(String(value.length));
   });
 
-  it("drops the child's stderr when `quiet`, and only then", () => {
+  it("shows none of the child's stderr when `quiet`, and hands it back only then", () => {
     const entry = new URL("../src/cli/index.ts", import.meta.url).href;
     const runWith = (options: string) =>
       spawnSync(
@@ -49,14 +49,14 @@ describe("exec", () => {
           "--input-type=module",
           "-e",
           `import { exec } from ${JSON.stringify(entry)};
-          const { stdout } = await exec(process.execPath, ["-e", "console.log('answer'); console.error('noise')"], ${options});
-          process.stdout.write(stdout);`,
+          const { stdout, stderr } = await exec(process.execPath, ["-e", "console.log('answer'); console.error('noise')"], ${options});
+          process.stdout.write(stdout + JSON.stringify(stderr ?? null));`,
         ],
         { encoding: "utf8" },
       );
     const loud = runWith("{}");
     const quiet = runWith("{ quiet: true }");
-    expect([loud.stdout, quiet.stdout]).toEqual(["answer\n", "answer\n"]);
+    expect([loud.stdout, quiet.stdout]).toEqual(["answer\nnull", 'answer\n"noise\\n"']);
     expect(loud.stderr).toContain("noise");
     expect(quiet.stderr).not.toContain("noise");
   });

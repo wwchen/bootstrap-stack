@@ -3,7 +3,13 @@ import { spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { terminalAsk } from "./ask.ts";
-import { type Cli, type CliDeps, type ExecOptions, resolveDeps } from "./context.ts";
+import {
+  type Cli,
+  type CliDeps,
+  type ExecOptions,
+  type ExecResult,
+  resolveDeps,
+} from "./context.ts";
 import { runCommand } from "./host.ts";
 
 /** The testable entry: every outside effect arrives through `deps`; the exit code comes back. */
@@ -21,11 +27,11 @@ export async function runCli(argv: string[], deps: CliDeps): Promise<number> {
  * Runs a program with an argument array (never a shell), forwarding signals to an inherited child. `input` is written to the child's stdin whole, then closed.
  */
 export function exec(command: string, args: string[], options: ExecOptions = {}) {
-  return new Promise<{ stdout: string; code: number }>((resolve, reject) => {
+  return new Promise<ExecResult>((resolve, reject) => {
     const stdin = options.input === undefined ? "ignore" : "pipe";
     const child = spawn(command, args, {
       env: options.env as NodeJS.ProcessEnv | undefined,
-      stdio: options.inherit ? "inherit" : [stdin, "pipe", options.quiet ? "ignore" : "inherit"],
+      stdio: options.inherit ? "inherit" : [stdin, "pipe", options.quiet ? "pipe" : "inherit"],
     });
     if (options.input !== undefined && child.stdin) {
       // A child that exits without reading reports EPIPE here; its exit code says what happened.
@@ -36,13 +42,18 @@ export function exec(command: string, args: string[], options: ExecOptions = {})
     child.stdout?.on("data", (chunk) => {
       stdout += chunk;
     });
+    let stderr = "";
+    child.stderr?.on("data", (chunk) => {
+      stderr += chunk;
+    });
     const forward = (signal: NodeJS.Signals) => () => child.kill(signal);
     const handlers = (["SIGINT", "SIGTERM"] as const).map((s) => [s, forward(s)] as const);
     if (options.inherit) for (const [s, h] of handlers) process.on(s, h);
     child.on("error", reject);
     child.on("close", (code, signal) => {
       for (const [s, h] of handlers) process.off(s, h);
-      resolve({ stdout, code: code ?? (signal ? 1 : 0) });
+      const result = { stdout, code: code ?? (signal ? 1 : 0) };
+      resolve(child.stderr ? { ...result, stderr } : result);
     });
   });
 }

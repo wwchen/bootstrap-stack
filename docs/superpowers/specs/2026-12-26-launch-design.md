@@ -203,7 +203,7 @@ Each package lists its variables; infra sets them all, each value on the tool's 
 | `TOKEN_ENCRYPTION_KEY` | connections | its own | its own | made |
 | The app's own | the app | asked before the first deploy | named | the owner's |
 
-- "Can be read" is a Vercel setting whose value the project's members can look up in the dashboard. A person has to type `PREVIEW_SIGN_IN_SECRET` into a form, and give `CRON_SECRET` or `HEALTH_TOKEN` to a monitor. Every other value is stored as a secret Vercel never shows again.
+- "Can be read" is a Vercel setting whose value the project's members can look up in the dashboard. A person has to type `PREVIEW_SIGN_IN_SECRET` into a form, and give `CRON_SECRET` or `HEALTH_TOKEN` to a monitor. One of the app's own whose name has a public prefix, as `NEXT_PUBLIC_` is, is stored so too, because Vercel refuses it as a secret. Every other value is stored as a secret Vercel never shows again.
 - "Made" is 32 random bytes, base64.
 - The app offers Google when `src/lib/auth.ts` names `GOOGLE_CLIENT_ID`.
 - The app's own are the names in `.env.example` outside the stack's blocks. Before the first deploy `launch` asks for each that Production lacks, without showing what is typed; Enter skips it. It asks no more once production has run. The ending names each one Production or Preview lacks as a note, not as something left, because only the app knows which it can do without. A Preview value is never asked for: a preview does not get production's keys, and whether it has its own is the owner's choice.

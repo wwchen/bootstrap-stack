@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { committedApp } from "./helpers/launch.ts";
+import { committedApp, linkedApp } from "./helpers/launch.ts";
 import { git, type ServiceOptions, services } from "./helpers/services.ts";
 
 const TEAMS = [
@@ -55,6 +55,26 @@ describe("the fake services", () => {
     expect(await projects({ personal: true }, "--scope", "acme")).toEqual([]);
     expect(await projects({ personal: true }, "--scope", "other")).toBe(1);
     expect(await projects({}, "--scope", "acme")).toBe(1);
+  });
+
+  it("add a variable as Vercel does, and refuse it as Vercel does", async () => {
+    const on = services({ cwd: linkedApp(), projects: [{ name: "my-app" }] });
+    const add = (name: string, stored: string, quiet = true) =>
+      on.exec("vercel", ["env", "add", name, "--environment", "production", stored, "--yes"], {
+        input: `value-of-${name}`,
+        quiet,
+      });
+    expect(await add("NEXT_PUBLIC_A", "--sensitive")).toMatchObject({
+      code: 2,
+      stderr: expect.stringContaining("`NEXT_PUBLIC_A` cannot be a Secret"),
+    });
+    expect((await add("NEXT_PUBLIC_A", "--no-sensitive")).code).toBe(0);
+    expect(await add("NEXT_PUBLIC_A", "--no-sensitive")).toMatchObject({
+      code: 1,
+      stderr: expect.stringContaining("already exists"),
+    });
+    expect(await add("B", "--sensitive", false)).toEqual({ stdout: "\n", code: 0 });
+    expect(on.secrets).toEqual(["value-of-NEXT_PUBLIC_A", "value-of-B"]);
   });
 
   it("give the newest deployment, of the target when one is asked for", async () => {

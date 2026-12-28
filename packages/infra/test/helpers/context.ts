@@ -1,4 +1,4 @@
-import type { CommandContext, Env, ExecOptions, StackPackage } from "@wwchen/stack";
+import type { CommandContext, Env, ExecOptions, ExecResult, StackPackage } from "@wwchen/stack";
 
 export type Call = { command: string; args: string[]; options?: ExecOptions };
 
@@ -24,7 +24,7 @@ export function fakeContext(
     cwd?: string;
     env?: Env;
     packages?: StackPackage[];
-    answer?(command: string, args: string[]): { stdout: string; code: number } | undefined;
+    answer?(command: string, args: string[]): ExecResult | undefined;
     typed?: string[];
     /** The services behind it, `services()`. */
     on?: Pick<CommandContext, "exec" | "ask">;

@@ -4,7 +4,7 @@ import type { CommandContext } from "@wwchen/stack";
 import { linkedProject } from "@wwchen/stack/vercel";
 import { type Call, fakeTerminal } from "./context.ts";
 
-type Answer = { stdout: string; code: number };
+type Answer = { stdout: string; stderr?: string; code: number };
 /** What a call says: its pattern's named groups, and the account its `--scope` names. */
 type At = Partial<Record<string, string>>;
 /** A service's calls: the arguments of each, joined by spaces and without `--scope`, and its answer, from what the call says and what came on stdin. The first that answers does. */
@@ -109,6 +109,11 @@ const execGit = (cwd: string, args: string[]) =>
 const text = (stdout: string): Answer => ({ stdout: `${stdout}\n`, code: 0 });
 const json = (value: unknown): Answer => ({ stdout: JSON.stringify(value), code: 0 });
 const refused: Answer = { stdout: "", code: 1 };
+/** A refusal with what the tool writes about it. */
+const failed = (stderr: string, code = 1): Answer => ({ stdout: "", stderr: `${stderr}\n`, code });
+/** The names Vercel's CLI takes for ones a browser is given, which it will not store as secrets. */
+const PUBLIC_NAME =
+  /^(NEXT_PUBLIC|VUE_APP|REACT_APP|GATSBY|GRIDSOME|NUXT_PUBLIC|STORYBOOK|VITE|PUBLIC|EXPO_PUBLIC|NG_APP|REDWOOD_ENV)_/;
 /** The CLI's answer to a call that does not say which of several accounts it is about. */
 const missingScope: Answer = { stdout: '{"reason":"missing_scope"}', code: 1 };
 
@@ -238,13 +243,25 @@ function vercel(state: State, change: Change, secrets: string[], cwd?: string): 
         const there = project?.envs.some(
           (v) => v.key === name && v.target.includes(target) && !v.gitBranch,
         );
-        if (!project || there) return refused;
         const type = stored === "--sensitive" ? "sensitive" : "encrypted";
-        if (type === "sensitive") secrets.push(input);
+        const prefix = name.match(PUBLIC_NAME)?.[0];
+        if (prefix && type === "sensitive") {
+          return failed(
+            `Error: \`${prefix}\` exposes this value to anyone visiting your site, so \`${name}\` cannot be a Secret`,
+            2,
+          );
+        }
+        if (!project) return refused;
+        if (there) {
+          return failed(
+            `Error: A variable with the name \`${name}\` already exists for ${target}.`,
+          );
+        }
+        secrets.push(input);
         const env = { id: `env_${project.envs.length + 1}`, key: name, type, target: [target] };
         project.envs.push({ ...env, value: input });
         change(`vercel env add ${name} ${target}`);
-        return text("");
+        return { ...text(""), stderr: `Added Environment Variable ${name}\n` };
       },
     ],
     [
@@ -313,7 +330,11 @@ export function services(opts: ServiceOptions = {}) {
     for (const [pattern, answer] of tools[command] ?? []) {
       const match = given.match(pattern);
       const answered = match && answer({ ...match.groups, scope }, options?.input);
-      if (answered) return answered;
+      // As `exec` does: what the tool writes about itself comes back only when it is quiet.
+      if (answered) {
+        const { stderr, ...rest } = answered;
+        return options?.quiet && stderr !== undefined ? { ...rest, stderr } : rest;
+      }
     }
     throw new Error(`a call no test expects: ${command} ${args.join(" ")}`);
   };
