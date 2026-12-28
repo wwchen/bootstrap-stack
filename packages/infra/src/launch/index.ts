@@ -18,12 +18,15 @@ const processSeams: LaunchSeams = {
   wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 };
 
-/** Says what the check found and, when it passed, where the app is; resolves to whether it did. */
-async function sayLive(run: Run): Promise<boolean> {
+/** Says what the check found and, when it passed, where the app is, and that it is not finished when something is left; resolves to whether the check passed. */
+async function sayLive(run: Run, finished: boolean): Promise<boolean> {
   try {
     const { ok, lines } = await check(run);
     for (const line of lines) run.log(line);
-    if (ok) run.log(`Live: ${await run.address()}${run.app.basePath}`);
+    if (ok) {
+      const address = `${await run.address()}${run.app.basePath}`;
+      run.log(`Live: ${address}${finished ? "" : ", but not finished."}`);
+    }
     return ok;
   } catch (error) {
     // What the run leaves is still to be said.
@@ -37,14 +40,15 @@ async function ending(
   run: Run,
   { stopped, left }: { stopped: boolean; left: string[] },
 ): Promise<number> {
-  const live = !stopped && (await sayLive(run));
-  if (left.length > 0) {
+  const finished = left.length === 0;
+  const live = !stopped && (await sayLive(run, finished));
+  if (!finished) {
     run.log("");
     run.log("Still to do:");
     for (const item of left) run.log(inset("  ", item));
   }
   for (const note of run.notes) run.log(note);
-  return live && left.length === 0 ? 0 : 1;
+  return live && finished ? 0 : 1;
 }
 
 export async function launch(

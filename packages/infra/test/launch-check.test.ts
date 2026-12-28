@@ -4,7 +4,15 @@ import { check } from "../src/launch/check.ts";
 import { deployStep } from "../src/launch/deploy.ts";
 import { launch } from "../src/launch/index.ts";
 import { fakeContext } from "./helpers/context.ts";
-import { CONNECTED, fakeRun, liveEnding, readyApp, siteUp, writeFiles } from "./helpers/launch.ts";
+import {
+  CONNECTED,
+  fakeRun,
+  liveEnding,
+  readyApp,
+  siteUp,
+  unfinishedEnding,
+  writeFiles,
+} from "./helpers/launch.ts";
 import { type ServiceOptions, services, type VercelProject } from "./helpers/services.ts";
 
 afterEach(() => vi.restoreAllMocks());
@@ -368,11 +376,11 @@ describe("the ending of stack launch", () => {
     },
   });
 
-  it("exits 1 when something is left, and still says Live", async () => {
+  it("exits 1 when something is left, and says the app is live but not finished", async () => {
     const { ctx, out } = fakeContext({ ...readyApp(), packages: [mail("add these records.")] });
     expect(await launch(ctx, [], siteUp())).toBe(1);
     expect(out.slice(-6)).toEqual([
-      ...liveEnding(),
+      ...unfinishedEnding(),
       "",
       "Still to do:",
       "  add these records.",

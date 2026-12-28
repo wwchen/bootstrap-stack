@@ -108,6 +108,12 @@ export const liveEnding = (project = "my-app") => [
   `Live: https://${project}.vercel.app`,
 ];
 
+/** What it says there when something is left, ahead of what that is. */
+export const unfinishedEnding = () => {
+  const [checked = "", live] = liveEnding();
+  return [checked, `${live}, but not finished.`];
+};
+
 /** A `LaunchRun` over a fake context, in an app's folder of its own, started with `args`. */
 export async function fakeRun(
   opts: Parameters<typeof fakeContext>[0] & {

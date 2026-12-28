@@ -3,7 +3,15 @@ import { describe, expect, it, vi } from "vitest";
 import { launch } from "../src/launch/index.ts";
 import { ownVariables, settingsStep } from "../src/launch/settings.ts";
 import { fakeContext } from "./helpers/context.ts";
-import { CONNECTED, fakeRun, linkedApp, liveEnding, siteUp, writeFiles } from "./helpers/launch.ts";
+import {
+  CONNECTED,
+  fakeRun,
+  linkedApp,
+  liveEnding,
+  siteUp,
+  unfinishedEnding,
+  writeFiles,
+} from "./helpers/launch.ts";
 import { git, type ServiceOptions, services, type VercelProject } from "./helpers/services.ts";
 
 const GO_AHEAD = "Go ahead? [y/N]";
@@ -273,7 +281,9 @@ describe("stack launch's settings", () => {
     ]);
     expect(out.slice(-8)).toEqual([
       "  ! 1  Only you can: Preview has no DATABASE_URL",
-      ...DEPLOYED,
+      "  ✓ 2  https://my-app.vercel.app",
+      "",
+      ...unfinishedEnding(),
       "",
       "Still to do:",
       "  Preview has no DATABASE_URL",
