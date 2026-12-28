@@ -170,11 +170,12 @@ describe("the folder's Neon project", () => {
     expect(t.err.join("\n")).not.toContain("NEON_PROJECT_ID");
   });
 
-  it("says to link the folder when nothing names a project", async () => {
+  // A bare `neon link` would pin production's branch, and write production's URLs to an env file.
+  it("says how to name the project when nothing does", async () => {
     const t = inFolder(undefined, { env: { NEON_PROJECT_ID: undefined } });
     expect(await run(["with-neon", "echo"], t.deps)).toBe(1);
     expect(t.err).toEqual([
-      "NEON_PROJECT_ID is not set. Export your Neon project's id (Neon console -> Project settings), or link the folder with `neon link`.",
+      'This folder names no Neon project: write .neon with {"projectId": "<id>"}, or set NEON_PROJECT_ID. The id is in the Neon console, under Project settings.',
     ]);
     expect(t.calls).toEqual([]);
   });

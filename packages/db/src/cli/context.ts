@@ -70,7 +70,7 @@ function resolveNeonProject(ctx: Pick<CommandContext, "cwd" | "env" | "error">):
   const id = linked ?? variable;
   if (!id) {
     throw new Error(
-      "NEON_PROJECT_ID is not set. Export your Neon project's id (Neon console -> Project settings), or link the folder with `neon link`.",
+      'This folder names no Neon project: write .neon with {"projectId": "<id>"}, or set NEON_PROJECT_ID. The id is in the Neon console, under Project settings.',
     );
   }
   return id;
