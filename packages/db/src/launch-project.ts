@@ -23,7 +23,7 @@ function matching(projects: Project[], answer: string): Project[] {
 
 /** Why `answer` does not say which project it is; undefined when it names one, or none. */
 function ambiguity(projects: Project[], answer: string): string | undefined {
-  const ids = matching(projects, answer).map(({ id }) => id);
+  const ids = matching(projects, answer).map(({ id, within }) => id + within);
   return ids.length > 1
     ? `${ids.length} Neon projects are named ${answer}. Give the id of one: ${ids.join(", ")}.`
     : undefined;
@@ -75,10 +75,12 @@ export function projectChooser(run: LaunchRun, hasDatabase: () => boolean) {
   const withinOf = ({ name }: Organization, all: Organization[]) =>
     all.length > 1 ? ` in ${name}` : "";
 
-  /** The projects of every organization, or of the one `--neon-org` gives. */
-  async function readAll(): Promise<Project[]> {
-    const all = await readOrganizations(run);
-    const searched = run.option("neon-org") === undefined ? all : [await chooseOrganization(all)];
+  /** The organization `--neon-org` gives, else every one of the account's. */
+  const givenOrganizations = async (all: Organization[]) =>
+    run.option("neon-org") === undefined ? all : [await chooseOrganization(all)];
+
+  /** The projects of `searched`, some of the account's organizations. */
+  async function readIn(searched: Organization[], all: Organization[]): Promise<Project[]> {
     const lists: Project[][] = [];
     for (const org of searched) lists.push(await readProjects(run, org, withinOf(org, all)));
     return lists.flat();
@@ -86,27 +88,39 @@ export function projectChooser(run: LaunchRun, hasDatabase: () => boolean) {
 
   /** The project `--neon-project` names, by its id or its name. It never names one to create, because another account may have it. */
   async function findNamed(given: string): Promise<Project> {
-    const projects = await readAll();
-    const problem = ambiguity(projects, given);
-    if (problem) throw new Error(`--neon-project: ${problem}`);
-    const [found] = matching(projects, given);
-    const otherwise = "if this app has none, leave the option out";
-    return found ?? projectNamedBy(run, "--neon-project", given, otherwise);
+    const all = await readOrganizations(run);
+    let projects: Project[] = [];
+    // One that `--neon-org` leaves out is found too, so that the run can say that the two options differ.
+    for (const searched of [await givenOrganizations(all), all]) {
+      projects = await readIn(searched, all);
+      const problem = ambiguity(projects, given);
+      if (problem) throw new Error(`--neon-project: ${problem}`);
+      const [found] = matching(projects, given);
+      if (found) return found;
+    }
+    const { name } = run.app;
+    const taken = projects.some((there) => there.name === name);
+    const asks = taken ? ` at a terminal, where another name than ${name} can be typed` : "";
+    const otherwise = `if this app has none, leave the option out${asks}`;
+    return projectNamedBy(run, "--neon-project", given, otherwise);
   }
 
-  /** Asks whether the project the variable names is this app's. With no terminal, the option is what the run needs. */
+  /** Asks whether the project the variable names is this app's. */
   async function confirm(exported: Project): Promise<boolean> {
     const says = `${PROJECT_VARIABLE} names the Neon project ${exported.name}.`;
-    const answer = await run.ask(`  ${says} Is it this app's? [y/N] `);
-    if (answer !== undefined) return /^(y|yes)$/i.test(answer.trim());
     const question = `${says} Which Neon project is this app's?`;
-    const named = await run.answer({ question, option: "neon-project" });
-    return matching([exported], named).length > 0;
+    const answer =
+      (await run.ask(`  ${says} Is it this app's? [y/N] `)) ??
+      // With no terminal this throws, and the run says that it needs the option.
+      (await run.answer({ question, option: "neon-project" }));
+    return /^(y|yes)$/i.test(answer.trim());
   }
 
   /** Which project Production's database is in, `refused` left out. */
   async function chooseProductions(refused: Project | undefined): Promise<Project> {
-    const projects = (await readAll()).filter(({ id }) => id !== refused?.id);
+    const all = await readOrganizations(run);
+    const there = await readIn(await givenOrganizations(all), all);
+    const projects = there.filter(({ id }) => id !== refused?.id);
     const offered = projects.map(({ id, name, within }) => ({ id, label: name + within }));
     const answer =
       projects.length > 0 &&
@@ -144,15 +158,18 @@ export function projectChooser(run: LaunchRun, hasDatabase: () => boolean) {
 
       const all = await readOrganizations(run);
       const org = await chooseOrganization(all);
-      const within = withinOf(org, all);
-      const projects = await readProjects(run, org, within);
       const region = run.option("region") ?? REGION;
-      const wanted = { name: run.app.name, orgId: org.id, region, within };
-      const taken = projects.some(({ name }) => name === wanted.name);
+      const wanted = { name: run.app.name, orgId: org.id, region, within: withinOf(org, all) };
+      // In every organization: a run cut short may have made the project in another.
+      const projects = await readIn(all, all);
+      const places = projects.filter(({ name }) => name === wanted.name).map((p) => p.within);
+      const taken = places.length > 0;
       if (!taken && !refused) return wanted;
+      const where = [...new Set(places)].join(" and");
       const answer = await run.answer({
+        // With no terminal this asks for the option, which cannot name a project to create.
         question: taken
-          ? `Neon already has ${wanted.name}. Type it again to use that one, or another name:`
+          ? `Neon already has ${wanted.name}${where}. Type it again to use that one, or, at a terminal, another name:`
           : "Which Neon project is this app's? Type its name or its id, or a name for one to create:",
         option: "neon-project",
         ...(!taken && { suggested: wanted.name }),

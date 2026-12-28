@@ -132,7 +132,7 @@ export async function databaseLaunch(run: LaunchRun): Promise<LaunchPart> {
       );
       return undefined;
     }
-    if (value === undefined && !hasUrl()) return undefined;
+    if (!isSet && !hasUrl()) return undefined;
 
     const { main } = await readBranches(of);
     const host = (await envOf(of, main, main))[PRODUCTION_HOST] as string;
@@ -186,7 +186,8 @@ export async function databaseLaunch(run: LaunchRun): Promise<LaunchPart> {
     },
 
     async do() {
-      if (!target) return undefined;
+      // A folder its owner linked since the look keeps its link, and the look that follows this checks that project.
+      if (!target || linkedNeonProject(run.cwd)) return undefined;
       project = "id" in target ? target : await createProject(run, target);
       writeNeonLink(run.cwd, { projectId: project.id, orgId: project.orgId });
       return undefined;
@@ -243,6 +244,9 @@ export async function databaseLaunch(run: LaunchRun): Promise<LaunchPart> {
   /** A variable's value for an environment. Preview has no URL when `preview` is missing or was not cut from `seed`. */
   async function valueFor(name: string, environment: VercelTarget): Promise<string | undefined> {
     if (!project) return undefined;
+    // Production may have been given a database since the project's look: the settings step reads Vercel again before it asks for a value.
+    const problem = await doubtAbout(project, true);
+    if (problem) throw new Error(problem);
     // Looked up each time: the owner may have cut `preview` again since the last look.
     const { main, shared, cut } = await readBranches(project);
     if (name === PRODUCTION_HOST || environment === production) {

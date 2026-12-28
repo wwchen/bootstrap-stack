@@ -168,7 +168,8 @@ const BRANCHES = {
 };
 /** A linked folder whose project has every branch. */
 const READY = { link: LINKED, projects: [MY_APP, OTHER_APP], ...BRANCHES };
-const TAKEN = "Neon already has my-app. Type it again to use that one, or another name:";
+const taken = (where = "") =>
+  `Neon already has my-app${where}. Type it again to use that one, or, at a terminal, another name:`;
 const EXPORTED = "  NEON_PROJECT_ID names the Neon project other-app. Is it this app's? [y/N] ";
 
 const messageOf = (state: unknown) => (state instanceof Error ? state.message : undefined);
@@ -289,7 +290,7 @@ describe("the Neon project", () => {
     const same = await launchRun({ projects, typed: ["my-app"] });
     expect(await same.project.look()).toEqual(use);
     expect(await same.project.look()).toEqual(use);
-    expect(same.asked).toEqual([TAKEN]);
+    expect(same.asked).toEqual([taken()]);
     await same.project.do();
     expect(same.link()).toEqual(LINKED);
     expect(same.made()).toEqual([]);
@@ -305,13 +306,85 @@ describe("the Neon project", () => {
       expect(await t.project.look()).toEqual(use);
     }
     const nobody = await launchRun({ projects });
-    await expect(nobody.project.look()).rejects.toThrow(`needs --neon-project: ${TAKEN}`);
+    await expect(nobody.project.look()).rejects.toThrow(`needs --neon-project: ${taken()}`);
+  });
+
+  it("says how a project gets another name when the option cannot give one", async () => {
+    const options = { "neon-project": "shop" };
+    const t = await launchRun({ projects: [MY_APP], options });
+    await expect(t.project.look()).rejects.toThrow(
+      "if this app has none, leave the option out at a terminal, where another name than my-app can be typed. Then run this again.",
+    );
+    // With the name free, leaving the option out is enough.
+    const free = await launchRun({ projects: [OTHER_APP], options });
+    await expect(free.project.look()).rejects.toThrow(
+      "if this app has none, leave the option out. Then run this again.",
+    );
+  });
+
+  it("looks for the name in every organization, and says where it is", async () => {
+    const projects = [MY_APP, OTHER_APP];
+    const which = "Which Neon organization is this app's?";
+    const use = { line: "link this folder to the Neon project my-app in Mine", live: true };
+    const t = await launchRun({ orgs: TWO_ORGS, projects, typed: ["2", "my-app"] });
+    expect(await t.project.look()).toMatchObject(use);
+    expect(t.asked).toEqual([which, taken(" in Mine")]);
+    await t.project.do();
+    expect(t.link()).toEqual(LINKED);
+    expect(t.made()).toEqual([]);
+
+    const another = await launchRun({ orgs: TWO_ORGS, projects, typed: ["2", "shop"] });
+    expect(await another.project.look()).toMatchObject({
+      line: "create the Neon project shop (aws-us-east-1) in Work",
+    });
+
+    // Both have one: the id says which.
+    const both = [...projects, { id: "p-4", name: "my-app", org_id: "org-2" }];
+    const two = await launchRun({ orgs: TWO_ORGS, projects: both, typed: ["2", "my-app", "p-1"] });
+    expect(await two.project.look()).toMatchObject(use);
+    expect(two.asked).toEqual([which, ...Array(2).fill(taken(" in Mine and in Work"))]);
+    expect(two.out).toEqual([
+      "2 Neon projects are named my-app. Give the id of one: p-1 in Mine, p-4 in Work.",
+    ]);
+    // So does the organization, given with the name.
+    const options = { "neon-org": "Work", "neon-project": "my-app" };
+    const given = await launchRun({ orgs: TWO_ORGS, projects: both, options });
+    expect(await given.project.look()).toMatchObject({
+      line: "link this folder to the Neon project my-app in Work",
+    });
+  });
+
+  it("goes by the project the folder was linked to while the yes was waited for", async () => {
+    const file = { projectId: "p-2", orgId: "org-1", git: { follow: true } };
+    // One to create, and one to link to.
+    for (const typed of [["shop"], ["my-app"]]) {
+      const t = await launchRun({ projects: [MY_APP, OTHER_APP], ...BRANCHES, typed });
+      expect(await t.project.look()).toMatchObject({ is: "todo" });
+      writeFileSync(join(t.cwd, ".neon"), JSON.stringify(file));
+      await t.project.do();
+      expect(t.made()).toEqual([]);
+      expect(t.link()).toEqual(file);
+
+      const before = t.calls.length;
+      expect(await t.look()).toEqual([
+        { is: "done", detail: "other-app" },
+        { is: "done", detail: "seed, preview" },
+      ]);
+      expect(await t.value(POOLED, "production")).toBe(urlOf("production", true));
+      const later = t.calls.slice(before).map(({ args }) => args.join(" "));
+      expect(later.filter((line) => !line.includes("p-2"))).toEqual([]);
+
+      // It is checked as one the look had found.
+      t.vercel[HOST] = hostOf("other", false);
+      await expect(t.project.look()).rejects.toThrow("the Neon project other-app is at");
+    }
   });
 
   it("asks for the id of one of two projects that have the name", async () => {
     const projects = [MY_APP, { id: "p-3", name: "my-app" }];
     const t = await launchRun({ projects, typed: ["my-app", "p-3"] });
     expect(await t.project.look()).toMatchObject({ live: true });
+    expect(t.asked).toEqual([taken(), taken()]);
     expect(t.out).toEqual(["2 Neon projects are named my-app. Give the id of one: p-1, p-3."]);
     await t.project.do();
     expect(t.link()).toEqual({ projectId: "p-3", orgId: "org-1" });
@@ -418,6 +491,10 @@ describe("the Neon project", () => {
     );
     const elsewhere = `--neon-org Work: this app's Neon project is my-app, in another organization. ${again}`;
     expect(await at({ "neon-org": "Work" })).toBe(elsewhere);
+    const both = { "neon-org": "Work", "neon-project": "my-app" };
+    expect(await at(both, { link: undefined })).toBe(elsewhere);
+    const typed = { link: undefined, typed: ["my-app"] };
+    expect(await at({ "neon-org": "Work" }, typed)).toBe(elsewhere);
     const exported = { link: undefined, env: { NEON_PROJECT_ID: "p-1" }, typed: ["y"] };
     expect(await at({ "neon-org": "Work" }, exported)).toBe(elsewhere);
     expect(await at({ region: "aws-eu-central-1" })).toBe(
@@ -467,6 +544,11 @@ describe("the Neon project", () => {
     expect(await work.project.look()).toMatchObject({
       line: "link this folder to the Neon project my-app in Work",
     });
+    const options = { "neon-org": "Work" };
+    const org = await launchRun({ orgs: TWO_ORGS, projects, vercel, options, typed: ["1"] });
+    expect(await org.project.look()).toMatchObject({
+      line: "link this folder to the Neon project my-app in Work",
+    });
     // None of these.
     const none = await launchRun({ projects, vercel, typed: ["3"] });
     await expect(none.project.look()).rejects.toThrow(
@@ -476,7 +558,7 @@ describe("the Neon project", () => {
     const env = { NEON_PROJECT_ID: "p-2" };
     const refused = await launchRun({ env, projects, vercel, typed: ["n", "1"] });
     expect(await refused.project.look()).toEqual(link);
-    for (const t of [work, none, refused]) expect(t.made()).toEqual([]);
+    for (const t of [work, org, none, refused]) expect(t.made()).toEqual([]);
   });
 
   it("makes no database when Production is given one after the first look", async () => {
@@ -518,6 +600,12 @@ describe("the Neon project", () => {
       // Another app's branches are nothing to say of this one.
       expect(branches).toEqual({ is: "done" });
     }
+
+    // The host alone, stored as a secret, says that there is a database and not which.
+    const secret = await launchRun({ ...READY, vercel: { [HOST]: SECRET } });
+    const unread = `Production's ${HOST} cannot be read, and the Neon project my-app is at ${ours}.`;
+    await expect(secret.project.look()).rejects.toThrow(unread);
+    await expect(secret.value(POOLED, "production")).rejects.toThrow(unread);
 
     // An unlinked folder is not linked to a project that is not Production's.
     const vercel = { [POOLED]: SECRET, [HOST]: hostOf("other", false) };
@@ -775,6 +863,31 @@ describe("the database's settings", () => {
     for (const environment of ["production", "preview", "development"] as const) {
       expect(await t.value(HOST, environment)).toBe(hostOf("main", false));
     }
+  });
+
+  it("gives nothing once Production has a database that may be another", async () => {
+    const ours = hostOf("production", false);
+    const since = {
+      "is not set": { [POOLED]: SECRET },
+      [`is ${hostOf("other", false)}`]: { [HOST]: hostOf("other", false) },
+      "cannot be read": { [HOST]: SECRET },
+    };
+    for (const [found, vercel] of Object.entries(since)) {
+      const t = await looked();
+      // Vercel's variables are read again before the first value is asked for.
+      Object.assign(t.vercel, vercel);
+      for (const { name, environments } of t.part.variables) {
+        for (const environment of environments) {
+          await expect(t.value(name, environment)).rejects.toThrow(
+            `Production's ${HOST} ${found}, and the Neon project my-app is at ${ours}.`,
+          );
+        }
+      }
+    }
+
+    const same = await looked();
+    Object.assign(same.vercel, { [HOST]: hostOf("production", true), [POOLED]: SECRET });
+    expect(await same.value(UNPOOLED, "production")).toBe(urlOf("production", false));
   });
 
   it("repeats nothing of an answer it cannot read", async () => {
