@@ -1,0 +1,270 @@
+// The `LaunchRun` every step and every package's part works with: what is known of the app and its Vercel project, the owner's answers, and the context's `exec` without another app's ids and keys.
+import { join } from "node:path";
+import type {
+  CommandContext,
+  Env,
+  EnvVarMeta,
+  LaunchQuestion,
+  LaunchRun,
+  VercelTarget,
+} from "@wwchen/stack";
+import {
+  allEnvs,
+  type LinkedProject,
+  nonEmptyString,
+  readEnvValue,
+  readJsonFile,
+  vercelApi,
+  vercelList,
+} from "@wwchen/stack/vercel";
+import type { LaunchSeams } from "./index.ts";
+import type { LaunchOptions } from "./options.ts";
+
+/** The app's Vercel project. */
+export type Project = {
+  id: string;
+  name: string;
+  orgId: string;
+  /** "owner/name" it deploys from. */
+  repository?: string;
+};
+
+export type Run = LaunchRun &
+  LaunchSeams & {
+    options: LaunchOptions;
+    project: Project | undefined;
+    /** Takes up a project, then refreshes. */
+    use(project: Project): Promise<void>;
+    /** Reads the project, its variables and whether production has run. */
+    refresh(): Promise<void>;
+    /** "?teamId=…" and "&teamId=…" for a team, "" for a personal account. */
+    query(joiner: "?" | "&"): string;
+    notes: string[];
+    taken: string[];
+  };
+
+/** A question nobody is there to answer; its message is the option or variable that would. */
+export class Unanswered extends Error {}
+
+/** The owner ended the run at a question; its message is the one line to print. */
+export class Stopped extends Error {}
+
+/** What another app may have left in the shell. Each would point a tool, or a `stack` command, at that app ahead of this folder's own link or the owner's sign-in. */
+export const OTHER_APPS_VARIABLES = [
+  "VERCEL_ORG_ID",
+  "VERCEL_PROJECT_ID",
+  "NEON_PROJECT_ID",
+  "RESEND_API_KEY",
+];
+
+export const messageOf = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
+
+const withoutOtherApps = (env: Env): Env =>
+  Object.fromEntries(Object.entries(env).filter(([name]) => !OTHER_APPS_VARIABLES.includes(name)));
+
+/** The app's name, in the lower case and hyphens every service accepts and in words, and the path it is served under. */
+async function readApp(ctx: CommandContext): Promise<LaunchRun["app"]> {
+  const name = nonEmptyString(readJsonFile(join(ctx.cwd, "package.json"))?.name) ?? "";
+  const words = name
+    .replace(/^@[^/]*\//, "")
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean);
+  if (words.length === 0) {
+    throw new Error("package.json has no name: `stack launch` names the app's projects after it.");
+  }
+  const config = (await ctx.importApp("next.config.app.ts")).default as
+    | { basePath?: unknown }
+    | undefined;
+  return {
+    name: words.join("-").toLowerCase(),
+    title: words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" "),
+    basePath: nonEmptyString(config?.basePath) ?? "",
+  };
+}
+
+/** The repository a project's `link` names. One this cannot name still counts as a connection, so it is called by its host: nothing may be connected in its place. */
+function repositoryOf(link: unknown): string | undefined {
+  if (typeof link !== "object" || link === null) return undefined;
+  const { type, ...at } = link as Record<string, unknown>;
+  const [org, repo] = [nonEmptyString(at.org), nonEmptyString(at.repo)];
+  return org && repo ? `${org}/${repo}` : (nonEmptyString(type) ?? "another repository");
+}
+
+/** A question as it is asked: its choices numbered under it, and what Enter takes in brackets. */
+function promptOf({ question, choices, suggested }: LaunchQuestion): string {
+  if (!choices) return `  ${question} ${suggested ? `[${suggested}] ` : ""}`;
+  const listed = choices.map(({ label }, index) => `    ${index + 1}. ${label}\n`).join("");
+  const offered = choices.findIndex(({ value }) => value === suggested) + 1;
+  return `  ${question}\n${listed}  Type a number: ${offered ? `[${offered}] ` : ""}`;
+}
+
+/** The choice an option names, by its value or by a label only it has. */
+function choiceOf(choices: NonNullable<LaunchQuestion["choices"]>, given: string) {
+  const labelled = choices.filter(({ label }) => label === given);
+  return (
+    choices.find(({ value }) => value === given) ??
+    (labelled.length === 1 ? labelled[0] : undefined)
+  );
+}
+
+export async function createRun(
+  ctx: CommandContext,
+  options: LaunchOptions,
+  seams: LaunchSeams,
+): Promise<Run> {
+  const answers = new Map<string, string>();
+  let terminal = true;
+  let live = false;
+  let envs: EnvVarMeta[] = [];
+
+  /** The project as the Vercel reader's calls take it. */
+  const linked = ({ id }: Project): LinkedProject => ({ id, query: run.query("?") });
+  const projectPath = ({ id }: Project) => `/v9/projects/${encodeURIComponent(id)}`;
+
+  /** The variable that is an environment's own, not one branch's. */
+  const variable = (name: string, environment: VercelTarget) =>
+    envs.find((v) => v.key === name && v.target.includes(environment) && !v.gitBranch);
+
+  /** What the option or the variable gives, which stops the run when it will not do; undefined when neither gives anything. */
+  function answerUpFront(question: LaunchQuestion, name: string): string | undefined {
+    const given =
+      question.secret === undefined ? options.answers[question.option] : run.given(question.secret);
+    if (given === undefined) return undefined;
+    const value = question.choices ? choiceOf(question.choices, given)?.value : given;
+    const problem =
+      value === undefined
+        ? `choose one of ${question.choices?.map((c) => `${c.label} (${c.value})`).join(", ")}`
+        : question.problem?.(value);
+    if (problem) throw new Error(`${name}: ${problem}`);
+    return value;
+  }
+
+  /** Asks until an answer will do. */
+  async function askFor(question: LaunchQuestion, name: string): Promise<string> {
+    const { choices, optional, suggested, secret } = question;
+    for (;;) {
+      const line = await run.ask(promptOf(question), secret ? { hidden: true } : undefined);
+      if (line === undefined) {
+        if (optional) return "";
+        throw new Unanswered(name);
+      }
+      const typed = line.trim();
+      if (typed === "" && !suggested) {
+        if (optional) return "";
+        continue;
+      }
+      const picked = choices ? choices[Number(typed) - 1]?.value : typed;
+      const value = typed === "" ? suggested : picked;
+      const problem =
+        value === undefined
+          ? `type a number from 1 to ${choices?.length}`
+          : question.problem?.(value);
+      if (value !== undefined && !problem) return value;
+      run.log(`  ${problem}`);
+    }
+  }
+
+  const run: Run = {
+    ...ctx,
+    ...seams,
+    options,
+    app: await readApp(ctx),
+    env: withoutOtherApps(ctx.env),
+    project: undefined,
+    notes: [],
+    taken: [],
+    get live() {
+      return live;
+    },
+
+    exec: (command, args, opts) =>
+      ctx.exec(command, args, { ...opts, env: withoutOtherApps(opts?.env ?? run.env) }),
+
+    async ask(question, opts) {
+      if (!terminal) return undefined;
+      let line: string | undefined;
+      try {
+        line = await ctx.ask(question, opts);
+      } catch (error) {
+        throw new Stopped(messageOf(error));
+      }
+      terminal = line !== undefined;
+      return line;
+    },
+
+    async use(project) {
+      run.project = project;
+      await run.refresh();
+    },
+
+    async refresh() {
+      const { project } = run;
+      if (!project) return;
+      const found = await vercelApi(run, projectPath(project) + run.query("?"));
+      const variables = await allEnvs(run, linked(project));
+      const ran = await vercelApi(
+        run,
+        `/v6/deployments?projectId=${encodeURIComponent(project.id)}&target=production&state=READY&limit=1${run.query("&")}`,
+      );
+      // An answer this cannot read must not pass for an app that has never run, whose settings a run may write.
+      if (!Array.isArray(ran.deployments)) {
+        throw new Error("vercel api /v6/deployments did not answer with a list of deployments.");
+      }
+      run.project = {
+        ...project,
+        name: nonEmptyString(found.name) ?? project.name,
+        repository: repositoryOf(found.link),
+      };
+      envs = variables;
+      live = ran.deployments.length > 0;
+    },
+
+    query: (joiner) =>
+      run.project?.orgId.startsWith("team_")
+        ? `${joiner}teamId=${encodeURIComponent(run.project.orgId)}`
+        : "",
+
+    // The rule Vercel's own VERCEL_PROJECT_PRODUCTION_URL follows.
+    async address() {
+      const { project } = run;
+      if (!project) return undefined;
+      const domains = await vercelList(run, `${projectPath(project)}/domains${run.query("?")}`);
+      const names = domains
+        .filter((d) => !d.redirect && !d.gitBranch && !d.customEnvironmentId)
+        .map((d) => String(d.name))
+        .sort((a, b) => a.length - b.length);
+      const name = names.find((n) => !n.endsWith(".vercel.app")) ?? names[0];
+      return name && `https://${name}`;
+    },
+
+    has: (name, environment) => variable(name, environment) !== undefined,
+
+    async read(name, environment) {
+      const found = variable(name, environment);
+      if (!run.project || !found) return undefined;
+      return readEnvValue(run, linked(run.project), found.id);
+    },
+
+    given(name) {
+      const value = ctx.env[name]?.trim();
+      if (!value) return undefined;
+      if (!run.taken.includes(name)) run.taken.push(name);
+      return value;
+    },
+
+    async answer(question) {
+      const name = question.secret ?? `--${question.option}`;
+      const answer =
+        answers.get(name) ?? answerUpFront(question, name) ?? (await askFor(question, name));
+      answers.set(name, answer);
+      return answer;
+    },
+
+    // A step looks more than once a run.
+    note(text) {
+      if (!run.notes.includes(text)) run.notes.push(text);
+    },
+  };
+  return run;
+}
