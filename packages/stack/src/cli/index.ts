@@ -12,6 +12,18 @@ import {
 } from "./context.ts";
 import { runCommand } from "./host.ts";
 
+/** What a driver repeats of the connection string it was given, which can hold a password, and all that follows it. Neon's quotes one that is no URL after these words. */
+const CONNECTION_STRING = /(?:\bconnection string:|\S*\bpostgres(?:ql)?:\/\/).*/i;
+
+/** Why `error` came about, on one line: what its cause says, or the cause's code when it says nothing, as for a refused connection to localhost. Undefined when it has neither, or the error's own message has it. */
+function reasonOf(error: Error): string | undefined {
+  const { message, code } = (error.cause ?? {}) as { message?: unknown; code?: unknown };
+  const [line = ""] = String(message || code || "")
+    .trim()
+    .split("\n");
+  return error.message.includes(line) ? undefined : line.replace(CONNECTION_STRING, "…");
+}
+
 /** The testable entry: every outside effect arrives through `deps`; the exit code comes back. */
 export async function runCli(argv: string[], deps: CliDeps): Promise<number> {
   const cli: Cli = resolveDeps(deps);
@@ -19,6 +31,8 @@ export async function runCli(argv: string[], deps: CliDeps): Promise<number> {
     return await runCommand(cli, argv);
   } catch (error) {
     cli.error(error instanceof Error ? error.message : String(error));
+    const reason = error instanceof Error ? reasonOf(error) : undefined;
+    if (reason) cli.error(`Reason: ${reason}`);
     return 1;
   }
 }

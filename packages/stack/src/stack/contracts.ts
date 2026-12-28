@@ -149,6 +149,7 @@ export type StackPackage = {
 export type LaunchPart = {
   tools?: LaunchTool[];
   variables?: LaunchVariable[];
+  /** Done in the order the packages are composed in, each after the ones it needs, so a step can rely on what a package it depends on has done. Of those before the settings, the ones with `asks` come first. */
   steps?: LaunchStep[];
 };
 
@@ -189,6 +190,7 @@ export type LaunchStep = {
   when: "before-settings" | "after-deploy";
   /** Needs the owner at the keyboard: runs ahead of the steps that do not. */
   asks?: true;
+  /** Called more than once a run: what it asks goes through `answer`, which keeps the answer, or it keeps the answer itself. */
   look(): Promise<LaunchState>;
   /** A throw stops the run. What only the owner can do is returned. */
   do(): Promise<LaunchOwner | undefined>;
@@ -206,7 +208,7 @@ export type LaunchQuestion = {
   problem?(answer: string): string | undefined;
 } & (
   | {
-      /** Answers it up front: `mail-from` is `--mail-from`. */
+      /** Answers it up front: `mail-from` is `--mail-from`. The options `launch` takes are the ones the package it is in lists: a question that names any other is answered at the terminal alone. */
       option: string;
       secret?: undefined;
     }
@@ -217,6 +219,7 @@ export type LaunchQuestion = {
     }
 );
 
+/** What a package's part in `stack launch` works with. `env` is without the variables that point at another app, and `exec` takes them out of a call's own `env` too. */
 export type LaunchRun = CommandContext & {
   /** package.json's name without its scope (`my-app`), the same in words (`My App`), and Next's `basePath` or "". */
   app: { name: string; title: string; basePath: string };
