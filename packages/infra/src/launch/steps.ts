@@ -85,7 +85,7 @@ async function waitForOwner(run: Run, lead: string, state: LaunchOwner, pause: b
 async function lookListDo(run: Run, steps: LaunchStep[], left: string[]): Promise<boolean> {
   const states = await lookAtAll(run, steps);
   if (!states) return false;
-  // Whether the app went live by another hand than this run's.
+  // Whether the app is live by another hand than this run's.
   let foundLive = run.live;
   const lines: string[] = [];
   const found = steps.map((step, index) => {
@@ -106,19 +106,29 @@ async function lookListDo(run: Run, steps: LaunchStep[], left: string[]): Promis
     return false;
   };
 
+  /** Where a step's lines begin: a mark, and its number on the list. */
+  const leadOf = (mark: "✓" | "!" | "✗" | "+", number: number | "" = "") =>
+    `  ${mark} ${String(number).padStart(String(lines.length).length)}  `;
+
   // Whether something may have changed since every step was looked at: by a step, by the owner, or while the run waited for them.
   let changed = false;
-  // Whether the run has waited for the owner since it read Vercel.
-  let waited = false;
-  /** Looks at a step again. A wait can take an hour, in which the app may have gone live or been given a database, so Vercel is read again after one. */
-  const lookAgain = async (step: LaunchStep) => {
-    if (waited) {
-      const liveBefore = run.live;
+  /** Looks at a step again, after a fresh read of Vercel when the run has waited for its owner, as a look that asks them something does too. */
+  const lookAgain = async (step: LaunchStep): Promise<LaunchState> => {
+    const liveBefore = run.live;
+    const sayLive = () => {
+      if (foundLive || liveBefore || !run.live) return;
+      foundLive = true;
+      const kept = "its settings, database, mail and deploys are left as they are";
+      run.log(`${leadOf("!")}This app became live while this run waited, so ${kept}.`);
+    };
+    if (run.waited) {
+      run.waited = false;
       await run.refresh();
-      foundLive ||= run.live && !liveBefore;
-      waited = false;
+      sayLive();
     }
-    return step.look();
+    const state = await step.look();
+    sayLive();
+    return run.waited ? lookAgain(step) : state;
   };
 
   // One yes a run. With nothing on the list it is asked for only when what the owner did by hand leaves something to make.
@@ -126,17 +136,16 @@ async function lookListDo(run: Run, steps: LaunchStep[], left: string[]): Promis
   if (lines.length > 0) {
     agreed = await goAhead(run, lines);
     if (!agreed) return stopAt(0);
-    waited = changed = true;
+    changed = true;
   }
 
   for (const [index, { step, state: first, number }] of found.entries()) {
-    const label = String(number ?? "").padStart(String(lines.length).length);
-    const lead = (mark: "✓" | "!" | "✗" | "+") => `  ${mark} ${label}  `;
+    const lead = (mark: Parameters<typeof leadOf>[0]) => leadOf(mark, number);
     let state = first;
     // Whether the run has done this step, or waited for its owner.
     let begun = false;
-    // The line last shown for a step that was not on the list.
-    let shown: string | undefined;
+    // The line last shown for this step, on the list or since.
+    let shown = number ? lines[number - 1] : undefined;
     try {
       if (changed) state = await lookAgain(step);
       while (state.is !== "done") {
@@ -144,7 +153,7 @@ async function lookListDo(run: Run, steps: LaunchStep[], left: string[]): Promis
           // What an app was already live without is not worth waiting for.
           const pause = state.pause === true && (begun || !foundLive);
           const isDone = await waitForOwner(run, lead("!"), state, pause);
-          if (isDone !== undefined) waited = changed = true;
+          if (isDone !== undefined) changed = true;
           if (!isDone) {
             leave(state);
             break;
@@ -161,19 +170,15 @@ async function lookListDo(run: Run, steps: LaunchStep[], left: string[]): Promis
           agreed = await goAhead(run, [state.line]);
           if (!agreed) return stopAt(index + 1);
           shown = state.line;
-          waited = true;
           state = await lookAgain(step);
           continue;
         }
-        if (!number && state.line !== shown) {
-          run.log(inset(lead("+"), `I will also ${state.line}`));
+        if (state.line !== shown) {
+          run.log(inset(lead("+"), `I will ${number ? "now" : "also"} ${state.line}`));
         }
         shown = state.line;
         begun = changed = true;
-        const owners = await step.do();
-        // Its questions are a wait for the owner too.
-        if (step.asks) waited = true;
-        state = owners ?? (await lookAgain(step));
+        state = (await step.do()) ?? (await lookAgain(step));
         if (state.is === "todo") {
           const unchanged = `${step.name}: it ran, and "${state.line}" is still to do.`;
           run.log(inset(lead("✗"), unchanged));

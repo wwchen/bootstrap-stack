@@ -1,10 +1,12 @@
 import type { LaunchOwner, LaunchState, LaunchStep } from "@wwchen/stack";
 import { describe, expect, it } from "vitest";
-import { type Run, Unanswered, Undecided } from "../src/launch/run.ts";
+import { Unanswered, Undecided } from "../src/launch/run.ts";
 import { orderSteps, runSteps } from "../src/launch/steps.ts";
 import { fakeRun } from "./helpers/launch.ts";
 
 const GO_AHEAD = "Go ahead? [y/N] ";
+const WENT_LIVE =
+  "  !    This app became live while this run waited, so its settings, database, mail and deploys are left as they are.";
 const done: LaunchState = { is: "done" };
 const todo = (name: string, more: { live?: true } = {}): LaunchState => ({
   is: "todo",
@@ -30,16 +32,12 @@ async function table(opts: Parameters<typeof fakeRun>[0] & { live?: boolean } = 
     unread: undefined as (() => void) | undefined,
     reads: 0,
   };
-  const run: Run = {
-    ...fake.run,
-    get live() {
-      return world.live;
-    },
-    async refresh() {
-      world.reads += 1;
-      world.unread?.();
-      world.unread = undefined;
-    },
+  const { run } = fake;
+  Object.defineProperty(run, "live", { get: () => world.live });
+  run.refresh = async () => {
+    world.reads += 1;
+    world.unread?.();
+    world.unread = undefined;
   };
   /** Has `change` happen at Vercel while the owner is at the question that holds `text`. */
   const during = (text: string, change: () => void) => {
@@ -55,8 +53,7 @@ async function table(opts: Parameters<typeof fakeRun>[0] & { live?: boolean } = 
       state?: LaunchState;
       /** Its `todo` is one a live app may still do. */
       live?: true;
-      asks?: true;
-      onDo?: () => LaunchOwner | undefined;
+      onDo?: () => LaunchOwner | undefined | Promise<undefined>;
       look?: () => Promise<LaunchState>;
     } = {},
   ): LaunchStep => {
@@ -64,7 +61,6 @@ async function table(opts: Parameters<typeof fakeRun>[0] & { live?: boolean } = 
     return {
       name,
       when: "before-settings",
-      ...(row.asks && { asks: row.asks }),
       look: row.look ?? (async () => world.states[name] as LaunchState),
       do: async () => {
         world.did.push(name);
@@ -76,7 +72,7 @@ async function table(opts: Parameters<typeof fakeRun>[0] & { live?: boolean } = 
   };
   const questions = () => fake.asked.map((a) => a.question.trimStart());
   const printed = () => fake.out.filter((line) => line !== "");
-  return { ...fake, run, world, during, step, questions, printed };
+  return { ...fake, world, during, step, questions, printed };
 }
 
 describe("orderSteps", () => {
@@ -627,6 +623,7 @@ describe("runSteps", () => {
     };
     expect(await runSteps(t.run, steps)).toEqual({ stopped: false, left: [] });
     expect(t.questions()).toEqual([GO_AHEAD, expect.stringMatching(/^Press Enter/)]);
+    expect(t.printed()).not.toContain(WENT_LIVE);
     expect(t.printed().at(-1)).toBe("  ✓    repository");
   });
 
@@ -649,6 +646,7 @@ describe("runSteps", () => {
       expect(t.world.did).toEqual(["repository"]);
       expect(t.questions()).toEqual([GO_AHEAD]);
       expect(t.world.reads).toBe(1);
+      expect(t.printed().slice(-2)).toEqual([WENT_LIVE, "  ✓ 3  repository"]);
     });
 
     it("does nothing that was done during the yes", async () => {
@@ -708,21 +706,120 @@ describe("runSteps", () => {
     });
 
     it("makes nothing for an app that went live while its owner answered a step", async () => {
-      const t = await table({ typed: ["y"] });
+      const t = await table({ typed: ["y", "an id"] });
       const keys = t.step("keys", {
-        asks: true,
-        onDo: () => {
+        onDo: async () => {
+          await t.run.answer({ question: "Its client ID:", option: "client-id" });
           t.world.states.keys = done;
-          t.world.unread = () => {
-            t.world.live = true;
-          };
+          return undefined;
         },
+      });
+      t.during("Its client ID", () => {
+        t.world.live = true;
       });
       expect(await runSteps(t.run, [keys, t.step("database")])).toEqual({
         stopped: false,
         left: ["There is no database: make one."],
       });
       expect(t.world.did).toEqual(["keys"]);
+    });
+
+    it.each([
+      ["itself", {}, ["project"], ["There is no database: make one."]],
+      [
+        "and it is one a live app may still do",
+        { live: true as const },
+        ["project", "database"],
+        [],
+      ],
+    ])(
+      "makes nothing for an app that went live while a look asked its owner something: %s",
+      async (_, more, did, left) => {
+        const t = await table({ typed: ["y", "p-1"] });
+        const steps = [
+          t.step("project"),
+          t.step("database", {
+            look: async () => {
+              if (t.world.did.length > 0) {
+                await t.run.answer({
+                  question: "Which Neon project is it?",
+                  option: "neon-project",
+                });
+              }
+              return t.world.states.database === done ? done : todo("database", more);
+            },
+          }),
+          t.step("mail"),
+        ];
+        t.during("Which Neon project is it?", () => {
+          t.world.live = true;
+        });
+        expect(await runSteps(t.run, steps)).toEqual({
+          stopped: false,
+          left: [...left, "There is no mail: make one."],
+        });
+        expect(t.world.did).toEqual(did);
+        expect(t.printed().filter((line) => line === WENT_LIVE)).toHaveLength(1);
+      },
+    );
+
+    it("reads Vercel again only when its owner was asked something", async () => {
+      const t = await table({ args: ["--yes"], typed: [] });
+      expect(await runSteps(t.run, [t.step("project")])).toEqual({ stopped: false, left: [] });
+      expect(t.world.reads).toBe(0);
+      const asked = await table({ args: ["--yes"], typed: ["a@example.com"] });
+      const mail = asked.step("mail");
+      const { look } = mail;
+      mail.look = async () => {
+        await asked.run.answer({ question: "Send mail from?", option: "mail-from" });
+        return look();
+      };
+      expect(await runSteps(asked.run, [mail])).toEqual({ stopped: false, left: [] });
+      expect(asked.world.reads).toBe(1);
+    });
+
+    it("shows what a listed step has become before it does it, and asks for no other yes", async () => {
+      const t = await table({ typed: ["y"] });
+      const steps = [
+        t.step("database", {
+          onDo: () => {
+            expect(t.printed().at(-1)).toBe("  + 1  I will now link the other database");
+            t.world.states.database = done;
+          },
+        }),
+        t.step("mail"),
+      ];
+      t.during("Go ahead?", () => {
+        t.world.states.database = { is: "todo", line: "link the other database", byHand: "" };
+      });
+      expect(await runSteps(t.run, steps)).toEqual({ stopped: false, left: [] });
+      expect(t.questions()).toEqual([GO_AHEAD]);
+      expect(t.printed().slice(-3)).toEqual([
+        "  + 1  I will now link the other database",
+        "  ✓ 1  database",
+        "  ✓ 2  mail",
+      ]);
+    });
+
+    it("takes an app that a look finds linked to a live project for one that went live", async () => {
+      const t = await table({ typed: ["y"] });
+      const steps = [
+        t.step("project", {
+          look: async () => {
+            if (t.asked.length === 0) return todo("project");
+            t.world.live = true;
+            return done;
+          },
+        }),
+        t.step("branches", { state: owner("remove preview.", { pause: true }) }),
+      ];
+      expect(await runSteps(t.run, steps)).toEqual({ stopped: false, left: ["remove preview."] });
+      expect(t.questions()).toEqual([GO_AHEAD]);
+      expect(t.printed().slice(-3)).toEqual([
+        WENT_LIVE,
+        "  ✓ 1  project",
+        "  !    Only you can: remove preview.",
+      ]);
     });
 
     it("does not wait for the owner of an app that went live during the yes", async () => {

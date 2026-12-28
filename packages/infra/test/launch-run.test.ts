@@ -300,6 +300,8 @@ describe("a new app", () => {
     expect(err).toEqual([]);
     expect(out).toContain(CHECKED);
     expect(out).toContain(LIVE);
+    // It does what it listed, as it listed it.
+    expect(out.filter((line) => line.startsWith("  +"))).toEqual([]);
     const { asked: questions, uses, settings } = EXPECTED[kind];
     expect(asked).toEqual(questions);
     // Each change begins with the service it is at.
@@ -612,12 +614,28 @@ describe("an app that changes while the run waits", () => {
     return at;
   }
 
+  /** Gives Production the other app's database, as its owner does by hand at Vercel. */
+  function giveDatabase(state: State): void {
+    const host = "ep-br-p-1-1.us-east-1.aws.neon.tech";
+    const url = `postgresql://owner:npg_password_of_p-1@${host.replace(".", "-pooler.")}/neondb?sslmode=require`;
+    const given = {
+      PRODUCTION_DATABASE_HOST: ["encrypted", host],
+      DATABASE_URL: ["sensitive", url],
+    };
+    for (const [key, [type = "", value]] of Object.entries(given)) {
+      projectOf(state).envs.push({ id: key, key, type, target: ["production"], value });
+    }
+  }
+  const WENT_LIVE =
+    "  !    This app became live while this run waited, so its settings, database, mail and deploys are left as they are.";
+
   it("is given nothing at Neon, Resend or Vercel once it went live during the yes", async () => {
     const at = linkedByHand({ mailDomains: [] });
     const answer = during("Go ahead?", () => at.on.goLive("my-app"));
     const { code, out, asked, changes } = await launch(at, { answer });
     expect(asked).toEqual(["Send mail from?", ASKS.admin, ASKS.yes]);
     expect(changes).toEqual(REPOSITORY_MADE);
+    expect(out.filter((line) => line === WENT_LIVE)).toHaveLength(1);
     const left = out.slice(out.indexOf("Still to do:")).join("\n");
     expect(left).toContain("Production has no database");
     expect(left).toContain("Mail is not set up");
@@ -641,21 +659,27 @@ describe("an app that changes while the run waits", () => {
     expect(code).toBe(1);
   });
 
+  it("is given no mail domain or key once it went live during a question that a look asks after the yes", async () => {
+    const at = linkedByHand({ ...OTHER_DATABASE, mailDomains: [] });
+    const answer = during("Go ahead?", () => giveDatabase(at.on.state));
+    const { out, asked, changes } = await launch(at, {
+      answer(question) {
+        if (!question.includes("Production has a database.")) return answer(question);
+        at.on.goLive("my-app");
+        return "1";
+      },
+    });
+    expect(asked.at(-1)).toMatch(/^Production has a database\. Which Neon project is it\?/);
+    expect(
+      changes.filter((line) => /^(resend|neon (project|branch)|vercel env)/.test(line)),
+    ).toEqual([]);
+    expect(out.filter((line) => line === WENT_LIVE)).toHaveLength(1);
+  });
+
   it("goes on with the database Production was given during the yes, and gets no other", async () => {
     const at = linkedByHand(OTHER_DATABASE);
     const { state } = at.on;
-    const answer = during("Go ahead?", () => {
-      const host = "ep-br-p-1-1.us-east-1.aws.neon.tech";
-      const url = (at: string) =>
-        `postgresql://owner:npg_password_of_p-1@${at}/neondb?sslmode=require`;
-      const given = {
-        PRODUCTION_DATABASE_HOST: ["encrypted", host],
-        DATABASE_URL: ["sensitive", url(host.replace(".", "-pooler."))],
-      };
-      for (const [key, [type = "", value]] of Object.entries(given)) {
-        projectOf(state).envs.push({ id: key, key, type, target: ["production"], value });
-      }
-    });
+    const answer = during("Go ahead?", () => giveDatabase(state));
     const { code, out, asked, changes } = await launch(at, {
       answer: (question) =>
         question.includes("Production has a database.") ? "1" : answer(question),
@@ -668,6 +692,7 @@ describe("an app that changes while the run waits", () => {
     ]);
     expect(changes.filter((line) => line.startsWith("neon project"))).toEqual([]);
     expect(state.neonProjects.map(({ name }) => name)).toEqual(["other-app"]);
+    expect(out).toContain("  + 1  I will now link this folder to the Neon project other-app");
     expect(out).toContain(LIVE);
     expect(code).toBe(0);
   });

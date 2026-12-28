@@ -36,8 +36,19 @@ type Options = Omit<ServiceOptions, "cwd"> & {
 /** `launch` in `cwd`, over services of its own or, to run again, over `on`. */
 async function launched(cwd: string, opts: Options = {}, on = services({ cwd, ...opts })) {
   const { ctx, out } = fakeContext({ cwd, on, answer: opts.answer });
+  // What was said and asked, in its order.
+  const seen: string[] = [];
+  const { ask, log } = ctx;
+  ctx.log = (line) => {
+    seen.push(line);
+    log(line);
+  };
+  ctx.ask = (question, options) => {
+    seen.push(question.trim());
+    return ask(question, options);
+  };
   const code = await launch(ctx, opts.args ?? [], siteUp());
-  return { on, code, out, asked: on.asked.map((a) => a.question.trim()) };
+  return { on, code, out, seen, asked: on.asked.map((a) => a.question.trim()) };
 }
 
 /** The step over a run of its own, for what it finds and what the run then knows. */
@@ -614,6 +625,25 @@ describe("a repository Vercel deploys already", () => {
 });
 
 describe("a folder its owner links during the yes", () => {
+  it("is asked about in its team, whichever account was picked before", async () => {
+    const cwd = committedApp();
+    const projects = [{ name: "by-hand", accountId: "team_2" }];
+    const on = services({ cwd, personal: true, teams: TWO_TEAMS, typed: ["1", "y"], projects });
+    const { ask } = on;
+    let calls = 0;
+    on.ask = (question, options) => {
+      if (question.includes(GO_AHEAD)) {
+        calls = on.calls.length;
+        writeProjectLink(cwd, { projectId: "prj_1", orgId: "team_2", projectName: "by-hand" });
+      }
+      return ask(question, options);
+    };
+    expect((await launched(cwd, {}, on)).code).toBe(0);
+    const after = on.calls.slice(calls).filter(({ args }) => args[0] === "api");
+    expect(after.length).toBeGreaterThan(0);
+    expect(after.filter(({ args }) => args.includes("--scope"))).toEqual([]);
+  });
+
   it.each([
     ["with a commit", committedApp, []],
     ["with none", newApp, ["chore: start from the template"]],
@@ -657,11 +687,13 @@ describe("a repository that deploys from another account", () => {
           ?.slice(1)
           .join(""),
       );
-  /** Has a team refuse every call about its projects, as one behind its own sign-in does. */
+  /** Has a team refuse every call about its projects, as one behind its own sign-in does, or those alone whose address has `part`. */
   const closed =
-    (team: string): Options["answer"] =>
+    (team: string, part = ""): Options["answer"] =>
     (_, args) =>
-      args[1]?.startsWith("/v9/projects") && args[1].includes(`teamId=${team}`)
+      args[1]?.startsWith("/v9/projects") &&
+      args[1].includes(`teamId=${team}`) &&
+      args[1].includes(part)
         ? { stdout: "", code: 1 }
         : undefined;
   const REFUSED =
@@ -770,8 +802,27 @@ describe("a repository that deploys from another account", () => {
     expect(linkOf(apart)?.orgId).toBe("team_2");
   });
 
-  it("goes on without an account that does not answer, and says what was not checked", async () => {
-    const { on, code, out, asked } = await launched(committedApp(ORIGIN), {
+  it.each([
+    ["alone in its account", [inWork]],
+    ["with more to tell of it", [{ ...inWork, rootDirectory: "web" }]],
+    ["one of two that have one name", [{ ...inWork, accountId: "team_1" }, inWork]],
+  ])("takes for --project what the need says it takes: %s", async (_, projects) => {
+    const cwd = committedApp(ORIGIN);
+    const on = services({ cwd, teams: TWO_TEAMS, projects });
+    const unanswered = await launched(cwd, {}, on);
+    const takes = unanswered.out.at(-1)?.split(" One of ")[1]?.split(", ").at(-1) ?? "";
+    expect(takes).toMatch(/^other-name in Work/);
+    // The second run has the folder linked.
+    for (const _again of [1, 2]) {
+      const { code, out } = await launched(cwd, { args: ["--project", takes, "--yes"] }, on);
+      expect(code, out.join("\n")).toBe(0);
+    }
+    expect(linkOf(cwd)?.orgId).toBe("team_2");
+    expect(on.changes).toEqual([]);
+  });
+
+  it("goes on without an account that does not answer, and says what was not checked before it asks", async () => {
+    const { on, code, out, seen, asked } = await launched(committedApp(ORIGIN), {
       teams: TWO_TEAMS,
       typed: ["1", "y"],
       repositories: [{ name: "you/my-app" }],
@@ -779,15 +830,17 @@ describe("a repository that deploys from another account", () => {
     });
     expect(asked).toEqual([WHICH, GO_AHEAD]);
     expect(on.changes[0]).toBe("vercel project my-app");
-    expect(out.at(-1)).toBe(
-      "Not checked: whether you/my-app deploys to Vercel in Work already. That account did not answer.",
-    );
+    const unchecked =
+      "Not checked: whether you/my-app deploys to Vercel in Work already. That account did not answer.";
+    expect(seen.indexOf(unchecked)).toBe(seen.indexOf(WHICH) - 1);
+    expect(out.filter((line) => line === unchecked)).toHaveLength(1);
     expect(code).toBe(0);
   });
 
   it.each([
     ["--team names it", { args: ["--team", "work"], typed: [] }],
     ["its owner picks it", { typed: ["2"] }],
+    ["it answers any other call", { typed: ["2", "y"], answer: closed("team_2", "repoUrl=") }],
   ])("stops when the account the app is to be in does not answer: %s", async (_, options) => {
     const { on, code, out } = await launched(committedApp(ORIGIN), {
       teams: TWO_TEAMS,

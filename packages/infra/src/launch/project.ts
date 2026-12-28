@@ -149,6 +149,8 @@ async function linkedTo(run: Run): Promise<Project | undefined> {
     );
   }
   const { id, query } = linkedProject(run);
+  // The link says whose the project is, whichever account was looked in before.
+  run.scope = undefined;
   if (query === "") {
     const owner = await readOwner(run);
     if (owner.personal) run.scope = owner.username;
@@ -173,10 +175,16 @@ async function checkOptions(run: Run, linked: Project): Promise<void> {
       `${option}: this folder is linked to the Vercel project ${name} (.vercel/project.json). Run this again without the option to go on with that one.`,
     );
   };
-  if (project !== undefined && project !== linked.name) refuse(`--project ${project}`, linked.name);
-  if (team === undefined) return;
+  const isNamed = project === undefined || project === linked.name;
+  if (isNamed && team === undefined) return;
   const accounts = await readAccounts(run);
   const account = accounts.find(({ id }) => id === linked.orgId);
+  // The run that linked the folder may have been given the project as a question offers it.
+  const offered = linked.name + (account?.within ?? "");
+  if (!isNamed && project !== offered && !project.startsWith(`${offered} (`)) {
+    refuse(`--project ${project}`, linked.name);
+  }
+  if (team === undefined) return;
   if (!account || choiceOf(accounts, team)?.value !== account.value) {
     refuse(`--team ${team}`, `${linked.name} in ${account?.label ?? linked.orgId}`);
   }
@@ -264,7 +272,9 @@ async function pickDeployed(
 ): Promise<Deployed | undefined> {
   const given = run.options.answers.project;
   if (given !== undefined) {
-    const [named, another] = deployed.filter(({ project }) => project.name === given);
+    const [named, another] = deployed.filter(({ project, value, label }) =>
+      [project.name, value, label].includes(given),
+    );
     if (named && !another) return named;
     const labels = deployed.map(({ label }) => label).join(", ");
     throw new Error(
@@ -307,7 +317,8 @@ async function chooseDeployed(
       deployed.push(...(await deployedIn(run, account, repository)));
     } catch (error) {
       silent.set(account, error);
-      run.note(
+      // Said here, and not at the end: after the yes the app may have a second project.
+      run.log(
         `Not checked: whether ${repository} deploys to Vercel in ${account.label} already. That account did not answer.`,
       );
     }

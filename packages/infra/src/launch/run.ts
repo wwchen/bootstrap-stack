@@ -43,6 +43,8 @@ export type Run = LaunchRun &
     refresh(): Promise<void>;
     /** The project's `inTeam`. */
     query(joiner: "?" | "&"): string;
+    /** Whether the owner has answered a question since the last look at Vercel. An answer can take an hour, in which the app may have gone live or been given a database. */
+    waited: boolean;
     /** Drops the kept answer to an option, so that the question that follows from it is asked. */
     forget(option: string): void;
     notes: string[];
@@ -255,6 +257,7 @@ export async function createRun(
     env: envOfRun(ctx.env),
     project: undefined,
     scope: undefined,
+    waited: false,
     notes: [],
     taken: [],
     get live() {
@@ -278,6 +281,7 @@ export async function createRun(
         throw new Stopped(messageOf(error));
       }
       terminal = line !== undefined;
+      run.waited ||= terminal;
       return line;
     },
 
