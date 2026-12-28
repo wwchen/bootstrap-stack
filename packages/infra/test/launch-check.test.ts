@@ -4,7 +4,7 @@ import { check } from "../src/launch/check.ts";
 import { deployStep } from "../src/launch/deploy.ts";
 import { launch } from "../src/launch/index.ts";
 import { fakeContext } from "./helpers/context.ts";
-import { fakeRun, liveEnding, readyApp, siteUp, writeFiles } from "./helpers/launch.ts";
+import { CONNECTED, fakeRun, liveEnding, readyApp, siteUp, writeFiles } from "./helpers/launch.ts";
 import { type ServiceOptions, services, type VercelProject } from "./helpers/services.ts";
 
 afterEach(() => vi.restoreAllMocks());
@@ -431,7 +431,7 @@ describe("the ending of stack launch", () => {
     const link = { projectId: "prj_1", orgId: "user_1", projectName: "my-app" };
     writeFiles(cwd, { ".vercel/project.json": JSON.stringify(link) });
     const projects: ServiceOptions["projects"] = [
-      { name: "my-app", accountId: "user_1", live: true },
+      { name: "my-app", accountId: "user_1", ...CONNECTED, live: true },
     ];
     const { ctx, out } = fakeContext({ cwd, on: services({ cwd, personal: true, projects }) });
     expect(await launch(ctx, [], siteUp())).toBe(0);

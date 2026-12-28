@@ -43,7 +43,7 @@ async function git(run: Run, args: string[]): Promise<string> {
 }
 
 /** What a `git` lookup finds; undefined when it finds nothing. */
-async function lookUp(run: Run, args: string[]): Promise<string | undefined> {
+export async function lookUp(run: Run, args: string[]): Promise<string | undefined> {
   const { stdout, code } = await run.exec("git", args, { quiet: true });
   return code === 0 ? stdout.trim() : undefined;
 }
@@ -194,11 +194,12 @@ async function chooseAccount(run: Run): Promise<Pick<Target, "account" | "within
   return { account: id, within: several ? ` in ${label}` : "" };
 }
 
-/** The "owner/name" at the end of `origin`'s address, whichever way that is spelled; undefined with no `origin`. */
-async function originRepository(run: Run): Promise<string | undefined> {
-  const address = await lookUp(run, ["remote", "get-url", "origin"]);
-  return address?.replace(/\/+$/, "").match(/([^/:]+\/[^/:]+?)(?:\.git)?$/)?.[1];
-}
+/** `origin`'s address, which can hold a sign-in; undefined with no `origin`. */
+export const originAddress = (run: Run) => lookUp(run, ["remote", "get-url", "origin"]);
+
+/** The "owner/name" at the end of a repository's address, whichever way that is spelled. */
+export const repositoryAt = (address: string) =>
+  address.replace(/\/+$/, "").match(/([^/:]+\/[^/:]+?)(?:\.git)?$/)?.[1];
 
 /** The account's projects that `filter`, a query, finds. */
 const listProjects = (run: Run, account: string, filter: Record<string, string>) =>
@@ -208,7 +209,8 @@ const listProjects = (run: Run, account: string, filter: Record<string, string>)
  * The project the owner names or picks of those `origin` deploys to; undefined when there is none, or none is this app's. Every one Vercel gives is offered but the repository's Storybook, whatever its folder and whatever it calls the repository: leaving one out would make the app a second project. So another is made for such a repository only when a person says so.
  */
 async function chooseDeployed(run: Run, account: string): Promise<Project | undefined> {
-  const repository = await originRepository(run);
+  const address = await originAddress(run);
+  const repository = address && repositoryAt(address);
   if (!repository) return undefined;
   const listed = await listProjects(run, account, {
     repoUrl: `https://github.com/${repository}`,

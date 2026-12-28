@@ -1,9 +1,11 @@
 // The services `stack launch` reaches, as one fake that keeps state: a service is a table of the calls it answers, each in the shape the real tool gave against a stand-in server. `git` is the real program, in the test's folder, for what stays there.
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import type { CommandContext, Env, ExecOptions, ExecResult } from "@wwchen/stack";
 import { linkedProject } from "@wwchen/stack/vercel";
+import { onTestFinished } from "vitest";
 import { type Call, fakeTerminal } from "./context.ts";
 
 type Answer = { stdout: string; stderr?: string; code: number };
@@ -50,7 +52,18 @@ export type Deployment = {
   target: string | null;
 };
 
+/** A repository on GitHub, by "owner/name": a bare one in `folder`. */
+export type Repository = { name: string; private: boolean; folder: string };
+
 export type State = {
+  /** GitHub's repositories. */
+  repositories: Repository[];
+  /** What `gh` writes when GitHub gives it no answer, a lost connection for one; undefined while it does. */
+  githubFails: string | undefined;
+  /** The form `gh` gives the addresses of the repositories it creates, a setting of its own. */
+  ghProtocol: "https" | "ssh";
+  /** Whether Vercel's GitHub app was given the repositories. */
+  vercelSeesRepository: boolean;
   /** The owner's Vercel account. One of the "northstar" version has no personal account to work in, only teams. */
   user: { id: string; username: string; version: "northstar" | null };
   teams: { id: string; slug: string; name: string | null }[];
@@ -71,8 +84,10 @@ export type ServiceOptions = {
   teams?: State["teams"];
   /** The owner has a personal account at Vercel beside the teams. */
   personal?: true;
-  /** Vercel projects that are there from the start, in the first team unless `accountId` says otherwise; production has run in a `live` one. */
+  /** Vercel projects that are there from the start, in the first team unless `accountId` says otherwise; production has run in a `live` one. The GitHub repository one is connected to is there too, with `main`. */
   projects?: (Partial<VercelProject> & { name: string; live?: true })[];
+  /** GitHub repositories that are there from the start; each has `main` alone unless `branches` says otherwise. */
+  repositories?: { name: string; branches?: string[] }[];
 };
 
 /** Git without this machine's settings, with an identity, and with no way to reach another repository: there is no protocol of the name it may use. */
@@ -103,18 +118,24 @@ const VALUED = ["-c", "-C", "--git-dir", "--work-tree", "--namespace"];
 const REMOTE = ["push", "fetch", "pull", "ls-remote", "clone", "submodule"];
 const REMOTE_OF_REMOTE = ["update", "show", "prune", "set-head"];
 
-/** Whether a `git` command reaches a remote, whichever of Git's own options come before it. */
-function reachesRemote(args: string[]): boolean {
+/** A `git` command without Git's own options before it. */
+function commandOf(args: string[]): string[] {
   let at = 0;
   while (args[at]?.startsWith("-")) at += VALUED.includes(args[at] as string) ? 2 : 1;
-  const [command = "", first = ""] = args.slice(at);
+  return args.slice(at);
+}
+
+/** Whether a `git` command reaches a remote. */
+function reachesRemote(args: string[]): boolean {
+  const [command = "", first = ""] = commandOf(args);
   return REMOTE.includes(command) || (command === "remote" && REMOTE_OF_REMOTE.includes(first));
 }
 
-/** Runs `git` in `cwd` as `exec` does, with what `env` says to Git beyond that. */
-const execGit = (cwd: string, args: string[], env?: Env) =>
+/** Runs `git` in `cwd` as `exec` does, with what `env` says to Git beyond that; `protocol` is the one it may use to reach another repository. */
+const execGit = (cwd: string, args: string[], env?: Env, protocol = gitEnv.GIT_ALLOW_PROTOCOL) =>
   new Promise<Answer>((resolve, reject) => {
-    execFile("git", args, { cwd, env: { ...env, ...gitEnv } }, (error, stdout, stderr) => {
+    const given = { ...env, ...gitEnv, GIT_ALLOW_PROTOCOL: protocol };
+    execFile("git", args, { cwd, env: given }, (error, stdout, stderr) => {
       if (error && typeof error.code !== "number") reject(error);
       else resolve({ stdout, stderr, code: Number(error?.code ?? 0) });
     });
@@ -145,10 +166,105 @@ const PUBLIC_NAME =
 /** The CLI's answer to a call that does not say which of several accounts it is about. */
 const missingScope: Answer = { stdout: '{"reason":"missing_scope"}', code: 1 };
 
-function gh(): Answers {
+/** The "owner/name" of an address on GitHub, in the forms Git and Vercel's tool take; undefined for any other. */
+const nameOnGitHub = (address: string) =>
+  address.match(
+    /^(?:https:\/\/(?:[^/]*@)?|ssh:\/\/git@|git@)github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/,
+  )?.[1];
+
+/** GitHub's names are the same in either case. */
+const repositoryIn = (state: State, name: string | undefined) =>
+  state.repositories.find((there) => there.name.toLowerCase() === name?.toLowerCase());
+
+const branchesOf = ({ folder }: Repository) =>
+  git(folder, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads")
+    .split("\n")
+    .filter(Boolean);
+
+/** A bare repository in a temp folder that is gone when the test ends, with a commit on each of `branches`. */
+function repository(name: string, branches: string[]): Repository {
+  const folder = mkdtempSync(join(tmpdir(), "github-"));
+  onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
+  git(folder, "init", "--quiet", "--bare", "--initial-branch", "main");
+  if (branches.length > 0) {
+    const tree = git(folder, "hash-object", "-w", "-t", "tree", "/dev/null");
+    const commit = git(folder, "commit-tree", tree, "-m", "chore: start");
+    for (const branch of branches) git(folder, "update-ref", `refs/heads/${branch}`, commit);
+  }
+  return { name, private: true, folder };
+}
+
+/**
+ * Runs a `git push` or `git ls-remote` of `origin` in `cwd` over the repository its GitHub address names; undefined for any other command, and for an `origin` that is not on GitHub. Git takes that one address for the bare repository's folder, and may use no protocol but that of a path, so it can reach nothing else.
+ */
+async function reachGitHub(
+  state: State,
+  cwd: string,
+  args: string[],
+  env?: Env,
+): Promise<Answer | undefined> {
+  const [command = "", ...rest] = commandOf(args);
+  const remote = rest.find((arg) => !arg.startsWith("-"));
+  if (!["push", "ls-remote"].includes(command) || remote !== "origin") return undefined;
+  const way = command === "push" ? ["--push"] : [];
+  const asked = await execGit(cwd, ["remote", "get-url", "--all", ...way, "origin"], env);
+  const address = asked.stdout.trim();
+  const name = nameOnGitHub(address);
+  if (!name) return undefined;
+  // With no helper to give it a sign-in, Git asks for one, and nobody answers.
+  if (address.startsWith("https:") && !args.join(" ").includes("!gh auth git-credential")) {
+    return failed("fatal: could not read Username for 'https://github.com'", 128);
+  }
+  const there = repositoryIn(state, name);
+  if (!there) {
+    return failed(`remote: Repository not found.\nfatal: repository '${address}' not found`, 128);
+  }
+  const instead = ["-c", `url.${there.folder}.insteadOf=${address}`];
+  return execGit(cwd, [...instead, ...args], env, "file");
+}
+
+/** The answer of `gh api` about a repository there is not. */
+const notFound: Answer = {
+  stdout: '{"message":"Not Found","status":"404"}',
+  stderr: "gh: Not Found (HTTP 404)\n",
+  code: 1,
+};
+
+function gh(state: State, change: Change, cwd?: string): Answers {
+  /** An answer about one repository. */
+  const about =
+    (answer: (repository: Repository) => Answer): Answers[number][1] =>
+    ({ name }) => {
+      if (state.githubFails) return failed(state.githubFails);
+      const found = repositoryIn(state, name);
+      return found ? answer(found) : notFound;
+    };
+
   return [
     [/^--version$/, () => text("gh version 2.89.0 (2026-03-26)")],
     [/^api user --jq \.login$/, () => text("you")],
+    [
+      /^api repos\/(?<name>[^/\s]+\/[^/\s]+)$/,
+      about(({ name, private: hidden }) => json({ full_name: name, private: hidden })),
+    ],
+    [
+      /^api repos\/(?<name>[^/\s]+\/[^/\s]+)\/branches$/,
+      about((found) => json(branchesOf(found).map((name) => ({ name })))),
+    ],
+    [
+      /^repo create (?<name>[^/\s]+\/[^/\s]+) --private --source \. --remote origin$/,
+      ({ name = "" }) => {
+        if (!cwd) throw new Error("gh repo create, in a test that gives services() no folder");
+        if (repositoryIn(state, name)) {
+          return failed("GraphQL: Name already exists on this account (createRepository)");
+        }
+        state.repositories.push(repository(name, []));
+        const start = state.ghProtocol === "ssh" ? "git@github.com:" : "https://github.com/";
+        git(cwd, "remote", "add", "origin", `${start}${name}.git`);
+        change(`github repository ${name}`);
+        return text(`https://github.com/${name}`);
+      },
+    ],
   ];
 }
 
@@ -323,6 +439,33 @@ function vercel(state: State, change: Change, secrets: string[], cwd?: string): 
       },
     ],
     [
+      /^git connect(?: (?<address>\S+))? --yes$/,
+      ({ address }) => {
+        if (!cwd) throw new Error("vercel git connect, in a test that gives services() no folder");
+        const { id } = linkedProject({ cwd });
+        const project = state.projects.find((p) => p.id === id);
+        if (!project) return refused;
+        const remotes = git(cwd, "remote").split("\n").filter(Boolean);
+        // It asks which of them, and nobody can answer: `--yes` does not.
+        if (!address && remotes.length > 1) return failed("Found multiple remote URLs.");
+        const given = address ?? git(cwd, "remote", "get-url", String(remotes[0]));
+        const name = nameOnGitHub(given);
+        const [org, repo] = name?.split("/") ?? [];
+        if (!org || !repo) return failed(`Error: Failed to parse URL "${given}".`);
+        if (project.link?.org === org && project.link.repo === repo) {
+          return failed(`${name} is already connected to your project.`);
+        }
+        // Another connection goes first, whether or not this one can be made.
+        project.link = undefined;
+        if (!state.vercelSeesRepository || !repositoryIn(state, name)) {
+          return failed(`Error: Couldn't find Git repository https://github.com/${name}.`);
+        }
+        project.link = { type: "github", org, repo };
+        change(`vercel connect ${name}`);
+        return { ...text(""), stderr: `Connected GitHub repository ${name}!\n` };
+      },
+    ],
+    [
       /^api \/v6\/deployments(?<query>\?\S+&limit=1(?!\d)\S*) --raw$/,
       within((projects, asked) => {
         const [target, states] = [asked.get("target"), asked.get("state")?.split(",")];
@@ -354,6 +497,10 @@ const production = (state: State, project: VercelProject): Deployment => ({
  */
 export function services(opts: ServiceOptions = {}) {
   const state: State = {
+    repositories: [],
+    githubFails: undefined,
+    ghProtocol: "https",
+    vercelSeesRepository: true,
     user: { id: "user_1", username: "acme", version: opts.personal ? null : "northstar" },
     teams: opts.teams ?? [{ id: "team_1", slug: "mine", name: "Mine" }],
     projects: [],
@@ -365,6 +512,13 @@ export function services(opts: ServiceOptions = {}) {
     state.projects.push(project);
     if (live) state.deployments.push(production(state, project));
   }
+  const connected = state.projects.flatMap(({ link }) =>
+    link?.type === "github" ? [{ name: `${link.org}/${link.repo}` }] : [],
+  );
+  const repositories: ServiceOptions["repositories"] = [...(opts.repositories ?? []), ...connected];
+  for (const { name, branches = ["main"] } of repositories) {
+    if (!repositoryIn(state, name)) state.repositories.push(repository(name, branches));
+  }
 
   const calls: Call[] = [];
   const changes: string[] = [];
@@ -375,7 +529,7 @@ export function services(opts: ServiceOptions = {}) {
     if (changes.length === cut) throw new Error(`cut short after "${line}"`);
   };
   const tools: Record<string, Answers> = {
-    gh: gh(),
+    gh: gh(state, change, opts.cwd),
     vercel: vercel(state, change, secrets, opts.cwd),
   };
 
@@ -385,6 +539,12 @@ export function services(opts: ServiceOptions = {}) {
       if (!opts.cwd) throw new Error("git, in a test that gives services() no folder");
       if (!reachesRemote(args)) {
         return handedBack(await execGit(opts.cwd, args, options?.env), options);
+      }
+      const reached = await reachGitHub(state, opts.cwd, args, options?.env);
+      if (reached) {
+        const pushed = reached.code === 0 && commandOf(args)[0] === "push";
+        if (pushed) change(`github push ${args.at(-1)}`);
+        return handedBack(reached, options);
       }
     }
     const [given = "", scope] = args.join(" ").split(" --scope ");

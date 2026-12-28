@@ -2,8 +2,8 @@
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { devNull, tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Env, ExecResult, LaunchState, LaunchStep } from "@wwchen/stack";
-import { newestDeployment, type Run, Stopped, showSaid } from "./run.ts";
+import type { Env, LaunchState, LaunchStep } from "@wwchen/stack";
+import { mustWork, newestDeployment, type Run, Stopped } from "./run.ts";
 
 /** The states of a deployment whose build is not over. */
 const GOING = ["QUEUED", "INITIALIZING", "BUILDING"];
@@ -28,13 +28,6 @@ const ELSEWHERE = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"];
 
 /** The most files a line names. */
 const MOST_NAMED = 10;
-
-/** Stops the run, with what the program said on the screen, when `result` is of one that failed. */
-function mustWork(run: Run, name: string, result: ExecResult): void {
-  if (result.code === 0) return;
-  showSaid(run, result);
-  throw new Error(`${name} failed (exit ${result.code}): what it said is above.`);
-}
 
 /** `env` for what makes the copy: Git reads COPY_SETTINGS after the settings `env` holds, and a look at the files does not write to the index, which would run a hook that Git's configuration names. */
 function envForCopy(env: Env): Env {

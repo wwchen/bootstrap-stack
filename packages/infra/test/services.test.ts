@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { committedApp, linkedApp, writeFiles } from "./helpers/launch.ts";
+import { CONNECTED, committedApp, linkedApp, ORIGIN, writeFiles } from "./helpers/launch.ts";
 import { git, type ServiceOptions, services } from "./helpers/services.ts";
 
 const TEAMS = [
@@ -38,6 +38,96 @@ describe("the fake services", () => {
       0,
     );
     expect(() => git(cwd, "fetch", "--quiet", "origin")).toThrow("'file' not allowed");
+  });
+
+  const AS_GH = ["-c", "credential.https://github.com.helper=!gh auth git-credential"];
+  const push = [...AS_GH, "push", "origin", "main"];
+  const heads = [...AS_GH, "ls-remote", "--heads", "origin"];
+
+  it.each([ORIGIN, "git@github.com:you/my-app.git", "https://you:token@github.com/You/My-App"])(
+    "let git push to and list a GitHub repository they have, and no other: %s",
+    async (origin) => {
+      const cwd = committedApp(origin);
+      const repositories = [{ name: "you/my-app", branches: [] }];
+      const { exec, state, changes } = services({ cwd, repositories });
+      expect(await exec("git", heads)).toEqual({ stdout: "", code: 0 });
+      expect((await exec("git", push)).code).toBe(0);
+      const commit = git(cwd, "rev-parse", "main");
+      expect((await exec("git", heads)).stdout).toBe(`${commit}\trefs/heads/main\n`);
+      expect(git(state.repositories[0]?.folder ?? "", "rev-parse", "main")).toBe(commit);
+      expect(changes).toEqual(["github push main"]);
+      await expect(exec("git", ["fetch", "origin"])).rejects.toThrow("a call no test expects");
+
+      state.repositories.length = 0;
+      expect(await exec("git", heads, { quiet: true })).toMatchObject({
+        code: 128,
+        stderr: expect.stringContaining("Repository not found."),
+      });
+    },
+  );
+
+  it("let git reach no origin that is not on GitHub, and no other remote", async () => {
+    const folder = committedApp();
+    for (const origin of ["https://gitlab.com/you/my-app.git", folder, `file://${folder}`]) {
+      const { exec } = services({ cwd: committedApp(origin) });
+      await expect(exec("git", push)).rejects.toThrow("a call no test expects: git");
+      await expect(exec("git", heads)).rejects.toThrow("a call no test expects: git");
+    }
+    const cwd = committedApp(ORIGIN);
+    git(cwd, "remote", "add", "other", folder);
+    const { exec } = services({ cwd, repositories: [{ name: "you/my-app" }] });
+    await expect(exec("git", [...AS_GH, "push", "other", "origin"])).rejects.toThrow("no test");
+    git(cwd, "remote", "set-url", "--push", "origin", folder);
+    await expect(exec("git", push)).rejects.toThrow("no test");
+  });
+
+  it("refuse Git over https when it does not sign in as gh", async () => {
+    const cwd = committedApp(ORIGIN);
+    const { exec } = services({ cwd, repositories: [{ name: "you/my-app" }] });
+    expect((await exec("git", ["ls-remote", "--heads", "origin"])).code).toBe(128);
+  });
+
+  it("answer for GitHub as gh does, for a repository there is not and when it cannot ask", async () => {
+    const { exec, state } = services({
+      repositories: [{ name: "you/my-app", branches: ["a", "b"] }],
+    });
+    const ask = (path: string) => exec("gh", ["api", path], { quiet: true });
+    expect(JSON.parse((await ask("repos/You/My-App/branches")).stdout)).toEqual([
+      { name: "a" },
+      { name: "b" },
+    ]);
+    expect(await ask("repos/you/other")).toMatchObject({
+      code: 1,
+      stderr: "gh: Not Found (HTTP 404)\n",
+    });
+    state.githubFails = "error connecting to api.github.com";
+    expect(await ask("repos/you/my-app")).toEqual({
+      stdout: "",
+      stderr: "error connecting to api.github.com\n",
+      code: 1,
+    });
+  });
+
+  it("connect a project as Vercel's tool does, in place of what it is connected to", async () => {
+    const cwd = linkedApp();
+    const projects = [{ name: "my-app", ...CONNECTED }];
+    const on = services({ cwd, projects, repositories: [{ name: "you/other-app" }] });
+    const connect = async (...address: string[]) =>
+      (await on.exec("vercel", ["git", "connect", ...address, "--yes"])).code;
+    const link = () => on.state.projects[0]?.link?.repo;
+    // It is connected to that one already.
+    expect(await connect()).toBe(1);
+    expect(await connect("git@github.com:you/other-app.git")).toBe(0);
+    expect(link()).toBe("other-app");
+    expect(on.changes).toEqual(["vercel connect you/other-app"]);
+
+    git(cwd, "remote", "add", "upstream", "https://github.com/acme/other-app.git");
+    expect(await connect()).toBe(1);
+    expect(link()).toBe("other-app");
+
+    on.state.vercelSeesRepository = false;
+    expect(await connect(ORIGIN)).toBe(1);
+    expect(link()).toBeUndefined();
   });
 
   it("answer a call that names no account only when there is one", async () => {

@@ -10,11 +10,13 @@ export async function takenName(
     service: string;
     wanted: string;
     exists(name: string): Promise<boolean>;
+    /** Why a name will not do. */
+    problem?(name: string): string | undefined;
   },
 ): Promise<{ name: string; exists: boolean }> {
   const given = run.options.answers[q.option];
   if (given === undefined && !(await q.exists(q.wanted))) return { name: q.wanted, exists: false };
   const question = `${q.service} already has ${q.wanted}. Type it again to use that one, or another name:`;
-  const name = given ?? (await run.answer({ question, option: q.option }));
+  const name = await run.answer({ question, option: q.option, problem: q.problem });
   return { name, exists: await q.exists(name) };
 }

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { launch } from "../src/launch/index.ts";
 import { ownVariables, settingsStep } from "../src/launch/settings.ts";
 import { fakeContext } from "./helpers/context.ts";
-import { fakeRun, linkedApp, liveEnding, siteUp, writeFiles } from "./helpers/launch.ts";
+import { CONNECTED, fakeRun, linkedApp, liveEnding, siteUp, writeFiles } from "./helpers/launch.ts";
 import { git, type ServiceOptions, services, type VercelProject } from "./helpers/services.ts";
 
 const GO_AHEAD = "Go ahead? [y/N]";
@@ -29,7 +29,7 @@ type Options = {
   args?: string[];
 };
 
-/** An app linked to its Vercel project, and the services it is at. */
+/** An app linked to its Vercel project, which deploys from its repository, and the services it is at. */
 function app({ own, envs, live, typed }: Options = {}) {
   const cwd = linkedApp();
   if (own !== undefined) {
@@ -40,6 +40,7 @@ function app({ own, envs, live, typed }: Options = {}) {
   }
   const project: NonNullable<ServiceOptions["projects"]>[number] = {
     name: "my-app",
+    ...CONNECTED,
     ...(envs && { envs }),
     ...(live && { live }),
   };
@@ -297,7 +298,8 @@ describe("stack launch's settings", () => {
     expect(without.out.slice(-5)).toEqual(["  ✓ 1  0 settings", ...DEPLOYED]);
 
     key = "a-key";
-    const next = { ...at, on: services({ cwd: at.cwd, typed: ["y"] }) };
+    const repositories = [{ name: "you/my-app" }];
+    const next = { ...at, on: services({ cwd: at.cwd, typed: ["y"], repositories }) };
     next.on.state.projects.push(...at.on.state.projects);
     const withOne = await launched(next, variables);
     expect(withOne.code).toBe(0);

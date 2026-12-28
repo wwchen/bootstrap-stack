@@ -4,6 +4,7 @@ import { check } from "./check.ts";
 import { deployStep } from "./deploy.ts";
 import { type LaunchOptions, parseOptions } from "./options.ts";
 import { projectStep } from "./project.ts";
+import { repositoryStep } from "./repository.ts";
 import { createRun, messageOf, type Run } from "./run.ts";
 import { settingsStep } from "./settings.ts";
 import { inset, orderSteps, runSteps } from "./steps.ts";
@@ -86,6 +87,7 @@ export async function launch(
         parts.flatMap((part) => part.variables ?? []),
       ),
       deploy: deployStep(run),
+      repository: repositoryStep(run),
     },
   );
   return ending(run, await runSteps(run, steps));

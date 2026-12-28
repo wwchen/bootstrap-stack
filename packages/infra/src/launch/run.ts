@@ -26,7 +26,7 @@ export type Project = {
   id: string;
   name: string;
   orgId: string;
-  /** What it deploys from, undefined when it is connected to nothing: "owner/name" on GitHub, else the host's name or "another repository". */
+  /** What it deploys from, undefined when it is connected to nothing. "owner/name" only where Vercel gives both, as it does for GitHub; else its word for the host, "gitlab", or "another repository". */
   repository?: string;
 };
 
@@ -128,10 +128,20 @@ export async function newestDeployment(
   );
 }
 
+/** `text` without the sign-in of each web address in it: the one Git keeps for a repository can be a token. */
+export const withoutSignIn = (text: string) => text.replace(/(https?:\/\/)[^/\s]*@/gi, "$1");
+
 /** Puts on the screen what a program that failed said, when its call kept that off it. */
 export function showSaid(run: Run, { stdout, stderr }: ExecResult): void {
   const said = [stderr, stdout].map((text) => text?.trim()).filter(Boolean);
-  if (said.length > 0) run.error(said.join("\n"));
+  if (said.length > 0) run.error(withoutSignIn(said.join("\n")));
+}
+
+/** Stops the run, with what the program said on the screen, when `result` is of one that failed. */
+export function mustWork(run: Run, name: string, result: ExecResult): void {
+  if (result.code === 0) return;
+  showSaid(run, result);
+  throw new Error(`${name} failed (exit ${result.code}): what it said is above.`);
 }
 
 /** A question as it is asked: its choices numbered under it, and what Enter takes in brackets. */

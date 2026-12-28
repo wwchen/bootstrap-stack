@@ -7,11 +7,15 @@ import { mainBranch, projectStep } from "../src/launch/project.ts";
 import { fakeContext } from "./helpers/context.ts";
 import {
   appFolder,
+  CONNECTED,
   committedApp,
   fakeRun,
   linkedApp,
   liveEnding,
   newApp,
+  ORIGIN,
+  REPOSITORY_DONE,
+  REPOSITORY_MADE,
   siteUp,
   writeFiles,
 } from "./helpers/launch.ts";
@@ -19,7 +23,6 @@ import { git, type ServiceOptions, services } from "./helpers/services.ts";
 
 const GO_AHEAD = "Go ahead? [y/N]";
 const TAKEN = "Vercel already has my-app. Type it again to use that one, or another name:";
-const ORIGIN = "https://github.com/you/my-app.git";
 const TWO_TEAMS = [
   { id: "team_1", slug: "mine", name: "Mine" },
   { id: "team_2", slug: "work", name: "Work" },
@@ -59,9 +62,10 @@ describe("the commit", () => {
     expect(code).toBe(0);
     expect(asked).toEqual([GO_AHEAD]);
     expect(out).toContain("  1. commit these files and create the Vercel project my-app");
-    expect(out.slice(-5)).toEqual([
+    expect(out.slice(-6)).toEqual([
       "  ✓ 1  my-app",
       "  ✓ 2  https://my-app.vercel.app",
+      `  ✓ 3  ${REPOSITORY_DONE}`,
       "",
       ...liveEnding(),
     ]);
@@ -73,7 +77,11 @@ describe("the commit", () => {
       "package.json",
       "src/app/page.tsx",
     ]);
-    expect(on.changes).toEqual(["vercel project my-app", "vercel deploy my-app"]);
+    expect(on.changes).toEqual([
+      "vercel project my-app",
+      "vercel deploy my-app",
+      ...REPOSITORY_MADE,
+    ]);
     expect(linkOf(cwd)).toEqual({ projectId: "prj_1", orgId: "team_1", projectName: "my-app" });
     expect(existsSync(join(cwd, ".env.local"))).toBe(false);
     const created = on.calls.find((call) => call.args.includes("POST"));
@@ -114,9 +122,10 @@ describe("the commit", () => {
     const cwd = newApp();
     const link = { projectId: "prj_1", orgId: "team_1", projectName: "my-app" };
     writeFiles(cwd, { ".vercel/project.json": JSON.stringify(link) });
+    git(cwd, "remote", "add", "origin", ORIGIN);
     const { on, out, code } = await launched(cwd, {
       typed: ["y"],
-      projects: [{ name: "my-app" }],
+      projects: [{ name: "my-app", ...CONNECTED }],
     });
     expect(code).toBe(0);
     expect(out).toContain("  1. commit these files");
@@ -175,7 +184,8 @@ describe("the folder", () => {
     const cwd = linkedApp();
     git(cwd, "switch", "--quiet", "--create", "topic");
     writeFiles(cwd, { "src/app/page.tsx": "export default () => 1;\n" });
-    const { code, out } = await launched(cwd, { projects: [{ name: "my-app", live: true }] });
+    const projects = [{ name: "my-app", ...CONNECTED, live: true as const }];
+    const { code, out } = await launched(cwd, { projects });
     expect(code).toBe(0);
     expect(out.slice(-3)).toEqual(["Everything is in place.", ...liveEnding()]);
     expect(commits(cwd)).toBe("chore: start");
@@ -356,7 +366,7 @@ describe("a project that has the name", () => {
     expect(code).toBe(0);
     expect(asked).toEqual([TAKEN, GO_AHEAD]);
     expect(out).toContain("  1. link this folder to the Vercel project my-app");
-    expect(on.changes).toEqual(["vercel deploy my-app"]);
+    expect(on.changes).toEqual(["vercel deploy my-app", ...REPOSITORY_MADE]);
     expect(linkOf(cwd)).toEqual({ projectId: "prj_2", orgId: "team_1", projectName: "my-app" });
   });
 
@@ -364,7 +374,11 @@ describe("a project that has the name", () => {
     const cwd = committedApp();
     const { on, asked } = await launched(cwd, { typed: ["other-name", "y"], projects });
     expect(asked).toEqual([TAKEN, GO_AHEAD]);
-    expect(on.changes).toEqual(["vercel project other-name", "vercel deploy other-name"]);
+    expect(on.changes).toEqual([
+      "vercel project other-name",
+      "vercel deploy other-name",
+      ...REPOSITORY_MADE,
+    ]);
     expect(linkOf(cwd)?.projectName).toBe("other-name");
   });
 
@@ -379,7 +393,7 @@ describe("a project that has the name", () => {
       projects,
     });
     expect(asked).toEqual([GO_AHEAD]);
-    expect(on.changes).toEqual([...changes, `vercel deploy ${name}`]);
+    expect(on.changes).toEqual([...changes, `vercel deploy ${name}`, ...REPOSITORY_MADE]);
     expect(linkOf(cwd)?.projectName).toBe(name);
   });
 
@@ -389,7 +403,11 @@ describe("a project that has the name", () => {
       projects: [{ name: "my-app-docs" }],
     });
     expect(asked).toEqual([GO_AHEAD]);
-    expect(on.changes).toEqual(["vercel project my-app", "vercel deploy my-app"]);
+    expect(on.changes).toEqual([
+      "vercel project my-app",
+      "vercel deploy my-app",
+      ...REPOSITORY_MADE,
+    ]);
   });
 
   it("with no terminal says what would answer, and creates nothing", async () => {
@@ -417,7 +435,11 @@ describe("a project that has the name", () => {
     const again = await launched(cwd, {}, on);
     expect(again.code).toBe(0);
     expect(again.asked).toEqual([GO_AHEAD, TAKEN, GO_AHEAD]);
-    expect(on.changes).toEqual(["vercel project my-app", "vercel deploy my-app"]);
+    expect(on.changes).toEqual([
+      "vercel project my-app",
+      "vercel deploy my-app",
+      ...REPOSITORY_MADE,
+    ]);
     expect(linkOf(cwd)?.projectId).toBe("prj_1");
   });
 });
@@ -469,6 +491,7 @@ describe("a repository Vercel deploys already", () => {
     const { on, asked, code } = await launched(cwd, {
       typed: ["1", "y"],
       projects: [{ name: "other-name", live: true, ...old }],
+      repositories: [{ name: "you/my-app" }],
       answer: (_, args) =>
         args[1]?.includes("repoUrl=") ? { stdout: JSON.stringify(found), code: 0 } : undefined,
     });
@@ -525,7 +548,8 @@ describe("a repository Vercel deploys already", () => {
   it("goes on to the app's name after none of these, and asks about one that is taken", async () => {
     const free = await launched(committedApp(ORIGIN), { typed: ["2", "y"], projects: [live] });
     expect(free.asked).toHaveLength(2);
-    expect(free.on.changes).toEqual(["vercel project my-app", "vercel deploy my-app"]);
+    const connects = "vercel connect you/my-app";
+    expect(free.on.changes).toEqual(["vercel project my-app", "vercel deploy my-app", connects]);
 
     const cwd = committedApp(ORIGIN);
     const taken = await launched(cwd, {
@@ -533,7 +557,7 @@ describe("a repository Vercel deploys already", () => {
       projects: [live, { name: "my-app" }],
     });
     expect(taken.asked.slice(1)).toEqual([TAKEN, GO_AHEAD]);
-    expect(taken.on.changes).toEqual(["vercel deploy my-app"]);
+    expect(taken.on.changes).toEqual(["vercel deploy my-app", connects]);
     expect(linkOf(cwd)?.projectId).toBe("prj_2");
   });
 
@@ -583,7 +607,8 @@ describe("a repository Vercel deploys already", () => {
 describe("a linked folder", () => {
   it("is done in a linked folder, and says so when the project is gone", async () => {
     const cwd = linkedApp();
-    const there = await launched(cwd, { typed: [], projects: [{ name: "my-app", live: true }] });
+    const projects = [{ name: "my-app", ...CONNECTED, live: true as const }];
+    const there = await launched(cwd, { typed: [], projects });
     expect(there.code).toBe(0);
     expect(there.out.slice(-3)).toEqual(["Everything is in place.", ...liveEnding()]);
 
@@ -621,7 +646,11 @@ describe("a linked folder", () => {
     const again = await launched(cwd, { args }, on);
     expect(again.code).toBe(0);
     expect(again.out.slice(-3)).toEqual(["Everything is in place.", ...liveEnding("other-name")]);
-    expect(on.changes).toEqual(["vercel project other-name", "vercel deploy other-name"]);
+    expect(on.changes).toEqual([
+      "vercel project other-name",
+      "vercel deploy other-name",
+      ...REPOSITORY_MADE,
+    ]);
   });
 
   it.each(["null", "{}", '{"projectId":""}'])(

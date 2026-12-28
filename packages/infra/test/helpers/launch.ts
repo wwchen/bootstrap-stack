@@ -8,6 +8,24 @@ import { createRun } from "../../src/launch/run.ts";
 import { fakeContext } from "./context.ts";
 import { git, type ServiceOptions, services, type VercelProject } from "./services.ts";
 
+/** The address of the app's repository on GitHub. */
+export const ORIGIN = "https://github.com/you/my-app.git";
+
+/** What a Vercel project has when it is connected to that repository. */
+export const CONNECTED: Partial<VercelProject> = {
+  link: { type: "github", org: "you", repo: "my-app" },
+};
+
+/** What a run changes at the end for an app that has no repository. */
+export const REPOSITORY_MADE = [
+  "github repository you/my-app",
+  "github push main",
+  "vercel connect you/my-app",
+];
+
+/** What a run says of the repository once it is in place. */
+export const REPOSITORY_DONE = "github.com/you/my-app: a push to main now deploys";
+
 /** A folder that holds an app's package.json, gone when the test ends. */
 export function appFolder(name = "my-app"): string {
   const dir = mkdtempSync(join(tmpdir(), "launch-"));
@@ -48,15 +66,15 @@ export function committedApp(origin?: string): string {
   return dir;
 }
 
-/** The app linked to the Vercel project `prj_1`, which `services()` gives its first. */
-export function linkedApp(): string {
-  const dir = committedApp();
+/** The app linked to the Vercel project `prj_1`, which `services()` gives its first. Its `origin` is ORIGIN, or `origin`, or none with null. */
+export function linkedApp(origin: string | null = ORIGIN): string {
+  const dir = committedApp(origin ?? undefined);
   const link = { projectId: "prj_1", orgId: "team_1", projectName: "my-app" };
   writeFiles(dir, { ".vercel/project.json": JSON.stringify(link) });
   return dir;
 }
 
-/** A linked app and services with its project. Production has run, so `launch` finds nothing of infra's to do; not with `live: false`, where the deploy is left. */
+/** A linked app and services with its project, which deploys from the app's repository. Production has run, so `launch` finds nothing of infra's to do; not with `live: false`, where the deploy is left. */
 export function readyApp({
   live = true,
   project,
@@ -67,7 +85,7 @@ export function readyApp({
   project?: Partial<VercelProject>;
 } = {}) {
   const cwd = linkedApp();
-  const projects = [{ name: "my-app", ...project, ...(live && { live }) }];
+  const projects = [{ name: "my-app", ...CONNECTED, ...project, ...(live && { live }) }];
   return { cwd, on: services({ cwd, projects, ...opts }) };
 }
 
