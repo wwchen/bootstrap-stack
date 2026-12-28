@@ -34,7 +34,7 @@ _exclude:
 _message_after_copy: |
 
   Next:
-    cd {{ _copier_conf.dst_path }}
+    cd "{{ _copier_conf.dst_path }}"
     pnpm exec stack launch    # puts it on the internet; it lists what it will do and asks first
 
   Before the first run, install the tools it needs: https://github.com/wwchen/bootstrap-stack/blob/main/docs/runbook.md

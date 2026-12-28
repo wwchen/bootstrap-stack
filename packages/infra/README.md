@@ -22,11 +22,11 @@ The doctor reads each variable's metadata through `vercel api` (name, type, envi
 
 It checks that each tool the app needs is installed, recent enough and signed in (`gh` 2.6.0, `vercel` 69.10.0, and the packages' own), looks at what the services hold, asks what it needs, lists what it will do, and after one yes does it in this order, looking again before and after each step: the first commit and the Vercel project; the packages' steps that come before the settings; the settings on Vercel; production's first deploy, from a clean copy of the commit; the packages' steps that come after it; the private repository, pushed and connected. Then it asks the site's `/api/health` and runs `stack doctor`'s checks, and says `Live:` only when the site answers and no check fails.
 
-Once Production has a deployment that is ready, the app is live: `launch` changes none of its settings, database, keys or deploys, and lists what is missing. It may still link the folder, create or fill an empty repository and connect it, make a first admin while there is none, and ask Resend to check a domain.
+Once Production has a deployment that is ready, the app is live: `launch` changes none of its settings, database or keys, deploys nothing itself, and lists what is missing. It may still link the folder, create or fill an empty repository and connect it (a push to an empty one that Vercel is already connected to starts a production build), make a first admin while there is none, and ask Resend to check a domain.
 
 ### Options
 
-`stack launch [--yes]` and an option for each question: `--repo <name>`, `--team <team>`, `--project <name>`, `--neon-org <organization>`, `--neon-project <project>`, `--region <region>`, `--mail-from <address>`, `--admin <email>`. `--yes` is the yes to the list. A secret has no option, because other programs can see arguments: `launch` reads Google's keys and the app's own variables from the variables of the same names in its environment, and names each one it took in the list. With no terminal it asks nothing and opens no browser: it lists what it still needs and exits 1.
+`stack launch [--yes]` and options that answer its questions: `--repo <name>`, `--team <team>`, `--project <name>`, `--neon-org <organization>`, `--neon-project <project>`, `--region <region>`, `--mail-from <address>`, `--admin <email>`. `--yes` is the yes to the list. A secret has no option, because other programs can see arguments: `launch` reads Google's keys and the app's own variables from the variables of the same names in its environment, and names each one it took in the list. With no terminal it asks nothing and opens no browser: while an answer or `--yes` is missing it says what it needs and exits 1, and with all of them it goes live and exits 0. Three things have no option and need a terminal: choosing "None of these" where a question offers it, another name for the Neon project when the app's is taken, and pressing Enter after something only its owner can do.
 
 ### Exit code
 
@@ -36,7 +36,7 @@ Once Production has a deployment that is ready, the app is live: `launch` change
 
 It reads three values back from Vercel and no others: `EMAIL_FROM`, `PRODUCTION_DATABASE_HOST` and `HEALTH_TOKEN`, which it sends to the production address alone. It never overwrites or deletes anything at a service (but for a half-built `seed-next` branch, which `stack neon seed` removes before it builds `seed`), and no secret is in an argument, a message or a file: each goes to Vercel's tool on stdin, and what a child process needs is in its environment.
 
-The tools and child processes run without what another app may have left in the shell (`VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `NEON_PROJECT_ID`, `RESEND_API_KEY`) and without every variable a package sets on Vercel. `gh` is kept on github.com.
+The tools and child processes run without what another app may have left in the shell (`VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `NEON_PROJECT_ID`, `RESEND_API_KEY`) and without any variable a package sets on Vercel. `gh` is kept on github.com.
 
 ### Limits
 

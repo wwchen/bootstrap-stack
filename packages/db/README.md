@@ -33,7 +33,7 @@ Listing `@wwchen/stack-db` in the app's `package.json` composes it: `@wwchen/sta
 
 It gives [`@wwchen/stack-infra`](../infra)'s commands their share: the `migrate` build step, which `stack vercel-build` runs before `next build` (a Preview or Production deployment migrates its own database, and a preview whose database URL is production's is refused; anything else does nothing), and `stack doctor`'s checks of the Neon integration and the database variables. The core checks its own secret (`CRON_SECRET`); [`@wwchen/stack-connections`](../connections) owns `TOKEN_ENCRYPTION_KEY`'s checks.
 
-Every command reads the Neon project from the folder's `.neon` (what `neon link` writes, which Git ignores) and from `NEON_PROJECT_ID` when there is no such file. When both are there and differ, `.neon` wins and the command says so, except `stack neon seed` and `stack neon reset-preview`, which delete branches and stop instead. Nothing in the package names a project or domain.
+Every command reads the Neon project from the folder's `.neon` (`{"projectId": "…"}`, which `stack launch` writes and Git ignores; `docs/runbook.md`, §2, says why not a bare `neon link`) and from `NEON_PROJECT_ID` when there is no such file. When both are there and differ, `.neon` wins and the command says so, except `stack neon seed` and `stack neon reset-preview`, which delete branches and stop instead. Nothing in the package names a project or domain.
 
 ## What it adds to an app
 
