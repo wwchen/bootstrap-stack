@@ -1,18 +1,63 @@
 # Runbook
 
-Operating the stack: standing up an app's database and Vercel project, and releasing the stack itself. Commands assume `NEON_PROJECT_ID` is exported (Neon console, Project settings). Nothing in the repository names a project, domain or key.
+Operating the stack: standing up an app's database and Vercel project, and releasing the stack itself. Commands take the app's Neon project from the folder's `.neon` (which `stack launch` writes), and from `NEON_PROJECT_ID` (Neon console, Project settings) when there is no such file. Nothing in the repository names a project, domain or key.
 
 ## 1. Create an app
+
+`pnpm exec stack launch` takes an app from the files the template leaves to a live, checked address. It does each step it can: the first commit, the Vercel project, the database, the mail keys, the settings, the first deploy, the first admin and the private GitHub repository, as far as the app's packages need them. It lists what it will do and makes nothing until you type `y`. This section is the whole path. From "What Copier asks" on, and in the steps of §2, §3 and §5, each step is there to do one thing alone. `launch` is tested against stand-ins for the four services, and no launch has run on real accounts: where it goes wrong, do that step by hand.
+
+### Once per machine
+
+- [Node 24](https://nodejs.org), pnpm (`corepack enable` gives it), [uv](https://docs.astral.sh/uv/) (for `uvx`), and Git with `user.name` and `user.email` set.
+- An account at GitHub and at Vercel. An app with a database needs one at Neon. An app with mail needs one at Resend, and a domain whose DNS records you can edit.
+- The tools. `launch` asks only for those the app needs: `neon` with a database, `resend` with mail.
+
+```sh
+# GitHub's tool, gh 2.6.0 or later: install it from https://cli.github.com
+npm install --global vercel@latest        # 69.10.0 or later
+npm install --global neonctl@latest       # 9.23.0 or later; the command is `neon`
+npm install --global resend-cli@latest    # 2.36.0 or later
+```
+
+- Sign each in. `launch` also offers to do this when it finds one signed out. The `workflow` scope lets `gh` push the app's CI files.
+
+```sh
+gh auth login --web --git-protocol https --scopes workflow
+vercel login
+neon login
+resend login
+```
+
+### From nothing to a live address
 
 ```sh
 uvx --from copier==9.19.1 copier copy --trust gh:wwchen/bootstrap-stack my-app
 cd my-app
-cp .env.example .env     # fill in names listed there; never commit .env
+pnpm exec stack launch
 ```
+
+- **What it asks before the list:** the Vercel team and the Neon organization, when you have more than one; in an app with mail, the address mail is sent from (one on a domain verified in Resend is offered when there is one); in an app with sign-in, the first admin's email; and a value for each variable of the app's own in `.env.example` (a new app has none). A name already taken at a service is asked about, and is never taken over on its own.
+- **The yes.** It lists what it will do and asks `Go ahead? [y/N]`. The line at the top names the account it uses at GitHub, Vercel and Neon.
+- **What it asks after the yes.** An app with Google sign-in is shown the redirect address to register [at Google](https://console.cloud.google.com/auth/clients) and asked for the client ID and secret; Enter goes on without Google. When Vercel cannot see the new repository, it shows where to allow that and waits for Enter.
+- **A new mail domain.** It adds the domain to Resend and ends with the DNS records to add. The site is live, but mails nothing until Resend has checked them; run `launch` again to see.
+- **The end.** `Live: https://…` and exit 0 when nothing is left. Otherwise a `Still to do:` list and exit 1.
+- **Running it again** is safe: it does what is missing. If the first deploy fails to build, fix it, commit, and run it again. It never changes a variable Vercel already has, so before the first deploy delete a mistyped one in Vercel and run it again.
+
+For a run with no terminal, each question has an option, and each secret is read from the variable of its name: [`@wwchen/stack-infra`'s README](../packages/infra/README.md#stack-launch).
+
+To work on the app on this machine:
+
+```sh
+cp .env.example .env           # fill in names listed there; never commit .env
+pnpm exec stack dev-setup      # an app with a database: your own branch of it
+pnpm dev
+```
+
+### What Copier asks
 
 Copier asks which packages the app starts with: `database` (Postgres on Neon, `@wwchen/stack-db`), `sign_in` (asked only with a database), `mail` (asked only without sign-in, which brings it), then `sign_up` (anyone may create an account, not only the users an admin adds), `google_sign_in` and `connections` (connected accounts, `@wwchen/stack-connections`; each only with sign-in) and `cron_route`. `database`, `sign_in` and `cron_route` default to yes; `mail`, `sign_up`, `google_sign_in` and `connections` to no. The app's `package.json` lists the packages it has: add or drop one there, then run `pnpm exec stack sync`. Dropping one also means setting its answer to false in `.copier-answers.yml` (`database` for `@wwchen/stack-db`, `sign_in` for `@wwchen/stack-auth`, `mail` for `@wwchen/stack-notify`, `connections` for `@wwchen/stack-connections`), or the next `copier update` writes its scaffold-once files again; and when `@wwchen/stack-auth` goes, `authSettings` and its import go from `stack.config.ts`, because `stack` refuses settings for a package `package.json` does not list. An app without a database skips §2 and the database variables in §3.
 
-Copier's tasks run `git init` on `main` (unless the folder is already in a repository), install dependencies, and run `stack sync`, which writes the stack's blocks, the files its packages own (recorded in `stack.files.json`) and the generated modules in `src/stack/`. `AGENTS.md` ships with Next's own agent rules block, so the first `next dev` leaves it as committed; commit everything, then create the GitHub repository and push.
+Copier's tasks run `git init` on `main` (unless the folder is already in a repository), install dependencies, and run `stack sync`, which writes the stack's blocks, the files its packages own (recorded in `stack.files.json`) and the generated modules in `src/stack/`. `AGENTS.md` ships with Next's own agent rules block, so the first `next dev` leaves it as committed; `stack launch` makes the first commit and the repository. By hand: commit everything, then `gh repo create my-app --private --source . --remote origin` and `git push -u origin main`. A `gh` sign-in without the `workflow` scope cannot push the app's workflow files (`gh auth refresh --scopes workflow`).
 
 Every app has a `stack.config.ts`, its own to edit. `pnpm exec stack sync` writes what the running app needs of it into `src/stack/settings.ts`: run it after each change and commit both, or `stack check` fails in CI. It gives:
 
@@ -21,10 +66,12 @@ Every app has a `stack.config.ts`, its own to edit. `pnpm exec stack sync` write
 
 ## 2. Neon: project, `seed` branch, shared `preview` branch
 
+In an app with a database, `stack launch` does this section: it creates the Neon project in `aws-us-east-1` (`--region` names another), writes its id to `.neon`, builds `seed`, cuts `preview` from it, and sets `DATABASE_URL`, `DATABASE_URL_UNPOOLED` and `PRODUCTION_DATABASE_HOST` on Vercel. It never cuts a `preview` again (one that was not cut from `seed` it leaves to you to replace), and never gives a second database to an app that has one. Your dev branch is `stack dev-setup`'s. The steps below do one thing alone; an app that is live with no database gets one by steps 1 to 3, "The shared `preview` branch", the database variables in §3 and a deploy.
+
 For an app with a database (`@wwchen/stack-db` in `package.json`). An app without one has no Neon project, no `seed` and no migrations to run, and `stack vercel-build` runs no migrate step.
 
 1. Create a Neon project for the app. Production lives on its default branch, whatever it is named (Neon calls a new project's `main`): every `stack` command that means production (the parent of `seed`, the host `with-neon` and `dev-setup` refuse) finds it by Neon's default flag, never by name.
-2. Set `NEON_PROJECT_ID` in your shell, and `PRODUCTION_DATABASE_HOST` (production's direct host, without `-pooler`) so local tooling and `stack vercel-build` can refuse it.
+2. Name the project for the commands. Each reads it from the folder's `.neon` (`{"projectId": "…", "orgId": "…"}`; `neon link` writes it, and Git ignores it), and from `NEON_PROJECT_ID` when there is no such file. Keep no `branch` or `branchId` in `.neon`: Neon's own tool takes a pinned one for every command that names none. Also set `PRODUCTION_DATABASE_HOST` (production's direct host, without `-pooler`) so local tooling and `stack vercel-build` can refuse it.
 3. `pnpm neon:seed` (`stack neon seed`; apps made before 0.2.1 call it `db:seed`) rebuilds the **`seed` branch** from scratch. Dev and preview branches are cut from `seed`, never from production, so other people's data never reaches a laptop or a preview.
    - It builds the new seed as `seed-next` (a schema-only branch of production when Neon supports it, else a normal branch) and empties it: every schema except Postgres's own and the Data API's `auth`/`pgrst` is dropped with everything in it (`public`, drizzle's journal, Neon Auth's `neon_auth` users), and every large object is unlinked. Then it migrates from nothing, runs the app's `db/seed.ts`, and only then swaps `seed-next` in for `seed`. So `seed` is exactly the migrations plus the fixtures.
    - `auth` and `pgrst` are kept by name, so it refuses if either holds a table, sequence, materialized view or foreign table: keep the app's own tables out of those two schemas.
@@ -81,9 +128,74 @@ To a JSON caller the route answers `404` for every refusal (an unknown email, a 
 
 ## 3. Vercel: environments and secrets
 
-Create the project with `vercel link` in the app's folder. It connects the GitHub repository only if Vercel's GitHub app can see it: a new private repository is often outside the repositories the app was granted, and `vercel link` then says "Failed to connect". Grant the app access to the repository (GitHub, Settings, Applications, Vercel, Repository access) and run `vercel git connect`. Until then `vercel deploy` (a preview) and `vercel deploy --prod` deploy from your machine.
+For a new app `stack launch` does this section: it commits a folder that has no commit, creates the Vercel project with the Next.js framework, sets Production's and Preview's variables, each secret with its own value in each, deploys the commit to production from a clean copy of it, and creates the GitHub repository and connects it, so a push to `main` deploys. It leaves Deployment Protection, custom domains and the Storybook project to you. The steps below do one thing alone.
+
+### `stack launch` on an app that is live
+
+An app is live once its Vercel project has a production deployment that is ready, whoever made it. From then on `launch` changes none of the app's settings, database, keys or deploys: it lists what is missing under `Still to do:` and exits 1. With nothing missing it says `Everything is in place.`, checks the site and exits 0 when the check passes. A missing Google key pair, or one of the app's own variables, is a note and not something left. What it may still do, after the same one yes:
+
+- link a folder that has no link (a fresh clone, a second machine): `.vercel/project.json`, and `.neon`;
+- put the app in its repository: create a private one or use an empty one, push, and connect it to a Vercel project that is connected to nothing;
+- make the first admin while production has none.
+
+It also asks Resend to check a mail domain that is not verified, and offers to sign in a tool that is signed out; neither waits for that yes.
+
+### Undoing a launch
+
+Nothing does this for you. In this order, so that nothing is left running:
+
+1. **Vercel:** delete the project (the project's Settings, General, Delete Project), and the Storybook project if you made one. The site, its crons, its variables and its connection to the repository go with it.
+2. **Neon:** delete the project. **This deletes the data:** production, `seed`, `preview` and every dev branch.
+3. **Resend:** delete the keys `my-app production` and `my-app preview` (API Keys). Delete the domain, and its DNS records, only if no other app sends from it.
+4. **GitHub:** delete the repository (its Settings, Danger Zone), if you do not want the code there.
+5. **Google:** delete the client, if you made one.
+6. **The folder:** `rm -rf .vercel .neon`, and `git remote remove origin` if you deleted the repository. A later `launch` stops on a link to something that is gone.
+
+### Creating the project
+
+Create the project with `vercel link` in the app's folder. It connects the GitHub repository only if Vercel's GitHub app can see it: a new private repository is often outside the repositories the app was granted, and `vercel link` then says "Failed to connect". Grant the app access to the repository (GitHub, Settings, Applications, Vercel, Repository access) and run `vercel git connect`. Until then deploy from your machine (below).
+
+### Deploying from your machine
+
+`vercel deploy` uploads what is in the folder, and does not read `.gitignore`: from a folder in use it uploads `.env`, local database files and mailed sign-in links. Deploy a clean copy of the commit instead (`--prod` for production, without it for a preview):
+
+```sh
+git worktree add --detach ../my-app-deploy HEAD
+mkdir ../my-app-deploy/.vercel && cp .vercel/project.json ../my-app-deploy/.vercel/
+vercel deploy --prod --cwd ../my-app-deploy
+git worktree remove --force ../my-app-deploy
+```
+
+### An app in a subfolder of its repository
+
+`launch` does not take one live. Run `vercel link` in the app's folder, set the project's Root Directory to that folder (the project's Settings, Build and Deployment), connect the repository (Settings, Git), and set the variables below from the app's folder. A push to `main` then deploys.
+
+### The variables
 
 Production variables are the names in `.env.example` (the blocks of the packages the app has): `DATABASE_URL`, `DATABASE_URL_UNPOOLED` and `PRODUCTION_DATABASE_HOST` (with a database), `BETTER_AUTH_SECRET` (with sign-in), `RESEND_API_KEY` and `EMAIL_FROM` (with mail), `CRON_SECRET`, `HEALTH_TOKEN`, plus `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` when the app offers Google sign-in. Leave `APP_URL` unset on Vercel: production derives it from the project's production domain (`VERCEL_PROJECT_PRODUCTION_URL`, a custom domain once one is added), so the first deploy boots before anyone knows the domain. Set it only to send sign-in links to another address. `vercel.json` is the app's: keep its `"framework": "nextjs"` (it overrides the Vercel project's framework preset, which an existing project moved onto the stack may still have set to "Other"), its `installCommand` and `buildCommand` (`pnpm exec stack vercel-build`), and add a cron per scheduled job. An app made before this line was in the template adds it by hand: `copier update` never rewrites `vercel.json`.
+
+To set one by hand, run `vercel env add` in the linked folder and paste the value at its prompt. A variable reaches the site at the next deploy.
+
+```sh
+vercel env add BETTER_AUTH_SECRET production --sensitive
+vercel env add BETTER_AUTH_SECRET preview --sensitive
+```
+
+`--sensitive` stores a secret Vercel never shows again; `--no-sensitive` one the project's members can read in the dashboard. "Made" below is `openssl rand -base64 32`, run once for each environment.
+
+| Variable | Production | Preview | Store as |
+|---|---|---|---|
+| `CRON_SECRET`, `HEALTH_TOKEN` | made | made, another | `--no-sensitive` |
+| `BETTER_AUTH_SECRET`, `TOKEN_ENCRYPTION_KEY` | made | made, another | `--sensitive` |
+| `PREVIEW_SIGN_IN_SECRET` | never | made | `--no-sensitive` |
+| `DATABASE_URL` | `neon connection-string --pooled` | set by `stack neon reset-preview --set-vercel` (§2) | `--sensitive` |
+| `DATABASE_URL_UNPOOLED` | `neon connection-string` | set by the same | `--sensitive` |
+| `PRODUCTION_DATABASE_HOST` | the host in `neon connection-string`, in Development too | the same | `--no-sensitive` |
+| `RESEND_API_KEY` | a key (§5) | another key | `--sensitive` |
+| `EMAIL_FROM` | the sender (§5) | the same | `--no-sensitive` |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | both or neither, from Google | never | `--sensitive` |
+
+For the `neon` commands, add `--project-id <projectId in .neon>` when Neon's tool does not find the folder's `.neon`.
 
 **`PRODUCTION_DATABASE_HOST` goes in all environments** (Production, Preview and Development): production's direct host, without `-pooler`. It is not a secret. It is what lets `stack vercel-build` refuse a preview whose database is production, and a preview build with it unset is refused.
 
@@ -119,18 +231,19 @@ Whether Preview's `DATABASE_URL` is production's database can only be told from 
 
 ### First admin (production)
 
-In an invite-only app sign-in never creates a user, so production's first admin is added from your machine, on purpose:
+In an invite-only app sign-in never creates a user, so production's first admin is added from your machine, on purpose. `stack launch` does it after the first deploy, and on a later run while production has no admin. By hand:
 
 ```sh
-# With no branch named, `neon connection-string` uses the default branch: production.
-printf 'DATABASE_URL=%s\n' "$(neon connection-string --project-id "$NEON_PROJECT_ID")" > .env.production-admin
-ENV_FILE=.env.production-admin pnpm exec stack user:create you@example.com --admin
+# `neon connection-string` with no branch named uses the default branch: production.
+printf 'DATABASE_URL=%s\n' "$(neon connection-string --project-id <projectId in .neon>)" > .env.production-admin
+ENV_FILE=.env.production-admin pnpm exec stack user:first-admin --check   # prints yes or no: is there an admin?
+ENV_FILE=.env.production-admin pnpm exec stack user:first-admin you@example.com
 rm .env.production-admin
 ```
 
-`ENV_FILE` is the deliberate opt-in: local tooling refuses production's database without it, and with it `user:create` uses that file instead of your dev branch. `.env*` is git-ignored; delete the file anyway. In an invite-only app everyone else is added the same way, or by an admin through the app.
+`ENV_FILE` is the deliberate opt-in: local tooling refuses production's database without it, and with it the command uses that file instead of your dev branch. `.env*` is git-ignored; delete the file anyway. `user:first-admin` makes the address an admin only while nobody is one, adding the user or changing their role; with an admin there, it changes nothing. In an invite-only app everyone else is added with `user:create` the same way, or by an admin through the app.
 
-In an app that opens sign-up, the owner can also sign up on the production site like anyone else and then be given the role the same way, with `ENV_FILE=.env.production-admin pnpm exec stack user:role you@example.com admin`.
+In an app that opens sign-up, the owner can also sign up on the production site like anyone else; `user:first-admin` then gives that account the role.
 
 ### Open sign-up
 
@@ -183,6 +296,12 @@ An app that already runs in production keeps its Vercel project and its Neon pro
 11. **Never change `TOKEN_ENCRYPTION_KEY` if tokens move.** A new key cannot decrypt the stored tokens, and every connection breaks. Keep the old value in Production (Preview still gets its own).
 
 ## 5. Email: a verified Resend domain
+
+In an app with mail, `stack launch` does this section: it adds the sender's domain to Resend when Resend does not list it, asks Resend to check one that is not verified, shows the DNS records it wants, makes two keys that can only send (`my-app production` and `my-app preview`), and sets `RESEND_API_KEY` and `EMAIL_FROM` on Vercel. The DNS records are yours to add. By hand:
+
+1. In Resend, Domains, Add Domain. Add the records it shows where the domain's DNS is managed, then have Resend verify it.
+2. In Resend, API Keys, Create API Key, twice: names `my-app production` and `my-app preview`, permission Sending access, limited to that domain. Each value is shown once.
+3. Set `RESEND_API_KEY` (each environment its own key) and `EMAIL_FROM` for Production and Preview (§3), and deploy.
 
 Resend's free plan allows few sending domains, so several apps can share one verified domain. Set `EMAIL_FROM` to an address on that domain (for example `My App <login@mail.example.com>`); Resend rejects a sender on an unverified domain. Add the app's name to the display name, not a new domain.
 

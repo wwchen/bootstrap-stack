@@ -39,6 +39,10 @@ The callback lands on `next` with `?connection=<provider>&result=<code>`, where 
 
 The package's `./stack` entry gives `stack sync` its `CLAUDE.md`, `AGENTS.md` and `.env.example` blocks, its rules for writing a provider (`.claude/rules/stack-connections.md`, an owned file) and its env fragment. It gives `stack doctor` two warnings: one when `TOKEN_ENCRYPTION_KEY` is one variable for Production and Preview, and one when no `TOKEN_ENCRYPTION_KEY` targets Production, where the first connect would fail. The `stack` command orders it after `@wwchen/stack-db` and refuses an app that lists it without the database package.
 
+## In `stack launch`
+
+Connected accounts bring to [`stack launch`](../infra/README.md#stack-launch) one variable: `TOKEN_ENCRYPTION_KEY`, made for Production and for Preview, each its own.
+
 ## Adding it to an app
 
 1. List `@wwchen/stack-connections` in the app's `package.json` at the stack's version, install, then `pnpm exec stack sync` (it writes the generated fragments, the blocks and the rules file).

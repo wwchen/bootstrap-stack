@@ -45,6 +45,10 @@ Every command reads the Neon project from the folder's `.neon` (what `neon link`
 - Blocks in `AGENTS.md`, `CLAUDE.md`, `.gitignore` and `.env.example`.
 - Its env fragment, `dbEnv`, in the generated `src/stack/env.ts` (the `fragments` the app's `defineEnv` takes), whose test values (a closed-port `DATABASE_URL` and a blank `DATABASE_URL_UNPOOLED`) reach the app's tests through `stackVitestConfig(…, { fragments })`; its `databaseCheck` in `src/stack/health.ts`, with the migrations folder the health route reads in `src/stack/next.ts`.
 
+## In `stack launch`
+
+The database brings to [`stack launch`](../infra/README.md#stack-launch) Neon's tool (`neon`, 9.23.0 or later); the app's Neon project, created in `aws-us-east-1` unless `--region` says otherwise (`--neon-org` and `--neon-project` answer its other questions) and written to `.neon`; the `seed` and `preview` branches, of which one that exists is never cut again; and `DATABASE_URL` and `DATABASE_URL_UNPOOLED` for Production and Preview, with `PRODUCTION_DATABASE_HOST` for all three environments. An app that has a database is never given a second one, and Preview is never given production's.
+
 ## Adding the database to an app created without one
 
 The client, the schema, the drizzle-kit config and the seed are the app's own code, so `stack sync` does not write them, and `stack check` names each one that is missing. The template writes them for an app created with a database (`database: true`); for one created without, do this:

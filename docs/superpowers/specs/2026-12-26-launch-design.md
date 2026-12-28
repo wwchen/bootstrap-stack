@@ -118,13 +118,14 @@ To work on it here: pnpm exec stack dev-setup, then pnpm dev
 A site has steps 1, 6 and 8, step 5 when it has a scheduled job, and no questions. A new mail domain adds this to the end, and exits 1 because something is left:
 
 ```
-Live: https://my-app.vercel.app, but it cannot send mail yet, so nobody can sign in there.
+Live: https://my-app.vercel.app, but not finished.
 
-Only you can: add these records where mail.example.com's DNS is managed.
-  TXT  resend._domainkey.mail   p=MIGfMA0…
-  MX   send.mail                feedback-smtp.us-east-1.amazonses.com  (priority 10)
-  TXT  send.mail                v=spf1 include:amazonses.com ~all
-Mail starts by itself once Resend has checked them. Run this again to see.
+Still to do:
+  add these records where mail.example.com's DNS is managed: it cannot send mail yet.
+    TXT  resend._domainkey.mail  p=MIGfMA0…
+    MX   send.mail               feedback-smtp.us-east-1.amazonses.com  (priority 10)
+    TXT  send.mail               v=spf1 include:amazonses.com ~all
+  Mail starts by itself once Resend has checked them. Run this again to see.
 ```
 
 Run again on an app with nothing missing:
@@ -239,7 +240,7 @@ Every question has an option: `--repo`, `--team`, `--project`, `--neon-org`, `--
 - Lowest versions: `vercel` 69.10.0, `neonctl` 9.23.0 and `resend-cli` 2.36.0, those this design was checked against, and `gh` 2.6.0, the first with every option `launch` gives it.
 - The tools run through the context's `exec`, with an argument array and never a shell.
 - Neon's free plan and Resend's have limits on projects, domains and mail. A refusal is the tool's own message; `launch` does not count for them.
-- An app that never runs `stack launch` changes in one way: the database commands read `.neon` before `NEON_PROJECT_ID`, as the rule above says. It has that file only if someone linked the folder with Neon's own tool. An upgrade needs no codemod.
+- An app that never runs `stack launch` changes in two ways: the database commands read `.neon` before `NEON_PROJECT_ID`, as the rule above says (it has that file only if someone linked the folder with Neon's own tool), and an app whose migrations journal is empty reports `migrations: current`. An upgrade needs no codemod.
 
 ## Testing
 

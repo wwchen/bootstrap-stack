@@ -87,12 +87,15 @@ describe("infra", () => {
     }
   });
 
-  it("holds the Commands rows for its two commands", () => {
+  it("holds the Commands rows for its three commands", () => {
     const text = (file: string) =>
       readFileSync(composed.blocks.find((b) => b.file === file)?.source as URL, "utf8");
     expect(text("CLAUDE.md")).toContain("| Build | `pnpm build` · on Vercel: `stack vercel-build`");
     for (const file of ["CLAUDE.md", "AGENTS.md"]) {
       expect(text(file), file).toContain("| Check the Vercel project's setup | `stack doctor`");
+      expect(text(file), file).toContain(
+        "| Put the app live, or see what it still lacks | `stack launch`",
+      );
     }
   });
 });

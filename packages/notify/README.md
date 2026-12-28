@@ -23,3 +23,7 @@ await mailer.send({ to, subject, text });
 - A `stack doctor` check: a warning when `RESEND_API_KEY` is one variable for Production and Preview.
 - No commands, build steps or owned files.
 
+## In `stack launch`
+
+Mail brings to [`stack launch`](../infra/README.md#stack-launch) Resend's tool (`resend`, 2.36.0 or later); the sender's address, asked for or given by `--mail-from`, as `EMAIL_FROM` for Production and Preview; its domain, added to Resend when Resend does not list it, with the DNS records for its owner to add; and `RESEND_API_KEY`, a key for each of Production and Preview (`<app> production`, `<app> preview`) that can only send, limited to the domain. Where Resend will not limit a key to a domain that is not verified, the key is not limited, and the run says so.
+

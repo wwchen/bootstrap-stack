@@ -67,6 +67,13 @@ describe("Copier's tasks", () => {
   });
 });
 
+describe("Copier's message after a copy", () => {
+  it("names stack launch", () => {
+    const message = (copierYml.split("\n_message_after_copy:")[1] ?? "").split(/\n(?=\S)/)[0];
+    expect(message).toContain("pnpm exec stack launch");
+  });
+});
+
 describe("Copier's git init task", () => {
   const dirs: string[] = [];
   const fresh = () => {
