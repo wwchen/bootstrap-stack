@@ -216,4 +216,55 @@ describe("the fake services", () => {
     expect(await newest("")).toEqual(["dpl_3"]);
     expect(await newest("&state=BUILDING")).toEqual([]);
   });
+
+  it("make one admin, in production's database once a build has made its tables", async () => {
+    const cwd = linkedApp();
+    const neonProjects = [{ name: "my-app", branches: ["main", "seed"] }];
+    const on = services({ cwd, projects: [{ name: "my-app" }], neonProjects });
+    const url = async (branch: string) => {
+      const args = ["connection-string", branch, "--pooled", "--project-id", "p-1"];
+      return (await on.exec("neon", args)).stdout.trim();
+    };
+    const urls = { main: await url("br-p-1-1"), seed: await url("br-p-1-2") };
+    const admin = (DATABASE_URL: string | undefined, args: string[], opened = "1") =>
+      on.exec("pnpm", ["exec", "stack", "user:first-admin", ...args], {
+        env: { DATABASE_URL, ALLOW_REMOTE_DATABASE: opened },
+      });
+    expect((await admin(urls.main, ["--check"])).code).toBe(1);
+
+    writeFiles(cwd, { "drizzle/meta/_journal.json": JSON.stringify({ entries: [{}, {}] }) });
+    const deploy = () => on.exec("vercel", ["deploy", "--prod", "--yes", "--cwd", cwd]);
+    expect((await deploy()).code).toBe(1);
+    const add = ["env", "add", "DATABASE_URL", "--environment", "production", "--sensitive"];
+    await on.exec("vercel", [...add, "--yes"], { input: urls.main });
+    expect((await deploy()).code).toBe(0);
+    expect(on.state.neonProjects[0]?.branches.map((b) => b.migrations)).toEqual([2, undefined]);
+
+    const refused = [admin(urls.seed, ["--check"]), admin(urls.main, ["--check"], "")];
+    refused.push(admin(undefined, ["you@example.com"]), admin(urls.seed, ["you@example.com"]));
+    for (const { code } of await Promise.all(refused)) expect(code).toBe(1);
+
+    const lastLine = async (...args: string[]) =>
+      (await admin(urls.main, args)).stdout.trim().split("\n").at(-1);
+    expect(await lastLine("--check")).toBe("no");
+    expect(await lastLine("you@example.com")).toContain("you@example.com");
+    expect(await lastLine("--check")).toBe("yes");
+    await lastLine("other@example.com");
+    expect(on.state.neonProjects[0]?.branches[0]?.admins).toEqual(["you@example.com"]);
+    expect(on.changes.slice(-1)).toEqual(["neon admin you@example.com"]);
+  });
+
+  it("cut the seed branch once, in the project the folder is linked to", async () => {
+    const cwd = linkedApp();
+    const neonProjects = ["other-app", "my-app"].map((name) => ({ name, branches: ["main"] }));
+    const on = services({ cwd, neonProjects });
+    const seed = (env = {}) => on.exec("pnpm", ["exec", "stack", "neon", "seed"], { env });
+    expect((await seed()).code).toBe(1);
+    writeFiles(cwd, { ".neon": JSON.stringify({ projectId: "p-2" }) });
+    expect((await seed({ NEON_PROJECT_ID: "p-1" })).code).toBe(1);
+    expect((await seed()).code).toBe(0);
+    expect((await seed()).code).toBe(1);
+    const branches = on.state.neonProjects.map((p) => p.branches.map(({ name }) => name));
+    expect(branches).toEqual([["main"], ["main", "seed"]]);
+  });
 });

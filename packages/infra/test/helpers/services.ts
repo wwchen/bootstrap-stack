@@ -1,18 +1,19 @@
-// The services `stack launch` reaches, as one fake that keeps state: a service is a table of the calls it answers, each in the shape the real tool gave against a stand-in server. `git` is the real program, in the test's folder, for what stays there.
+// The services `stack launch` reaches, as one fake that keeps state: a service is a table of the calls it answers, each in the shape the real tool gave against a stand-in server. What a `stack` command that it starts in a process of its own does is a table too. `git` is the real program, in the test's folder, for what stays there.
 import { execFile, execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import type { CommandContext, Env, ExecOptions, ExecResult } from "@wwchen/stack";
-import { linkedProject } from "@wwchen/stack/vercel";
+import { linkedProject, readJsonFile } from "@wwchen/stack/vercel";
 import { onTestFinished } from "vitest";
+import { HAS_ADMIN, madeFirstAdmin } from "../../../auth/src/commands/users.ts";
 import { type Call, fakeTerminal } from "./context.ts";
 
 type Answer = { stdout: string; stderr?: string; code: number };
 /** What a call says: its pattern's named groups, and the account its `--scope` names. */
 type At = Partial<Record<string, string>>;
-/** A service's calls: the arguments of each, joined by spaces and without `--scope`, and its answer, from what the call says and what came on stdin. The first that answers does. */
-type Answers = [args: RegExp, answer: (at: At, input?: string) => Answer | undefined][];
+/** A service's calls: the arguments of each, joined by spaces and without `--scope`, and its answer, from what the call says, what came on stdin and the program's environment. The first that answers does. */
+type Answers = [args: RegExp, answer: (at: At, input?: string, env?: Env) => Answer | undefined][];
 /** Adds a line to `changes`, once `state` holds the change. */
 type Change = (line: string) => void;
 
@@ -55,6 +56,29 @@ export type Deployment = {
 /** A repository on GitHub, by "owner/name": a bare one in `folder`. */
 export type Repository = { name: string; private: boolean; folder: string };
 
+/** A branch of a Neon project, with what its database holds. */
+export type NeonBranch = {
+  id: string;
+  name: string;
+  default: boolean;
+  parent_id?: string;
+  /** How many migrations a build has applied; undefined until one has. */
+  migrations?: number;
+  /** The emails of the app's admins. */
+  admins: string[];
+};
+
+export type NeonProject = {
+  id: string;
+  name: string;
+  org_id: string;
+  region_id: string;
+  branches: NeonBranch[];
+};
+
+/** A domain in Resend. */
+export type MailDomain = { id: string; name: string; status: "not_started" | "verified" };
+
 export type State = {
   /** GitHub's repositories. */
   repositories: Repository[];
@@ -73,6 +97,14 @@ export type State = {
   deployments: Deployment[];
   /** The files of each deploy from a folder, by their paths. */
   uploads: string[][];
+  /** Neon's organizations. */
+  organizations: { id: string; name: string }[];
+  neonProjects: NeonProject[];
+  /** Whether production's database answers. */
+  databaseDown: boolean;
+  mailDomains: MailDomain[];
+  /** Resend's keys; `token` is given once, to the call that makes one. */
+  mailKeys: { id: string; name: string; token: string }[];
 };
 
 export type ServiceOptions = {
@@ -88,6 +120,10 @@ export type ServiceOptions = {
   projects?: (Partial<VercelProject> & { name: string; live?: true })[];
   /** GitHub repositories that are there from the start; each is private and has `main` alone unless it says otherwise. */
   repositories?: { name: string; branches?: string[]; private?: boolean }[];
+  /** Neon projects that are there from the start. The first of `branches` is production, and each of the others was cut from the one before it. */
+  neonProjects?: { name: string; branches: string[] }[];
+  /** Domains that Resend has verified. */
+  mailDomains?: string[];
 };
 
 /** Git without this machine's settings, with an identity, and with no way to reach another repository: there is no protocol of the name it may use. */
@@ -432,6 +468,9 @@ function vercel(state: State, change: Change, secrets: string[], cwd?: string): 
         const { id } = linkedProject({ cwd: folder });
         const project = state.projects.find((p) => p.id === id);
         if (!project) return refused;
+        if (!migrate(state, project, folder)) {
+          return failed("Error: Production deployment with no DATABASE_URL");
+        }
         const deployed = production(state, project);
         state.uploads.push(filesUnder(folder));
         state.deployments.push(deployed);
@@ -485,6 +524,243 @@ function vercel(state: State, change: Change, secrets: string[], cwd?: string): 
   ];
 }
 
+const neonPassword = ({ id }: NeonProject) => `npg_password_of_${id}`;
+
+/** Where a branch's database is, as Neon calls it. */
+const neonHost = ({ region_id }: NeonProject, { id }: NeonBranch, pooled = false) =>
+  `ep-${id}${pooled ? "-pooler" : ""}.${region_id.replace("aws-", "")}.aws.neon.tech`;
+
+/** A branch's connection string, as Neon gives it. */
+const neonUrl = (project: NeonProject, branch: NeonBranch, pooled: boolean) =>
+  `postgresql://owner:${neonPassword(project)}@${neonHost(project, branch, pooled)}/neondb?sslmode=require`;
+
+/** The branch whose pooled address `url` is. */
+const branchAt = (state: State, url: string | undefined) =>
+  state.neonProjects
+    .flatMap((project) => project.branches.map((branch) => ({ project, branch })))
+    .find(({ project, branch }) => neonUrl(project, branch, true) === url)?.branch;
+
+/** Applies the migrations in `folder` to the database Production's variables name, as a build does; false when there are some and Production has no database. */
+function migrate(state: State, project: VercelProject, folder: string): boolean {
+  const journal = readJsonFile(join(folder, "drizzle", "meta", "_journal.json"));
+  if (!journal) return true;
+  const url = project.envs.find(
+    ({ key, target }) => key === "DATABASE_URL" && target.includes("production"),
+  )?.value;
+  const branch = branchAt(state, url);
+  if (branch) branch.migrations = (journal.entries as unknown[]).length;
+  return branch !== undefined;
+}
+
+/** Cuts a branch, from `parent` when it is given; the first of a project is production. */
+function neonBranch({ id, branches }: NeonProject, name: string, parent?: NeonBranch): NeonBranch {
+  const branch: NeonBranch = {
+    id: `br-${id}-${branches.length + 1}`,
+    name,
+    default: branches.length === 0,
+    ...(parent && { parent_id: parent.id }),
+    admins: [],
+  };
+  branches.push(branch);
+  return branch;
+}
+
+/** Makes a project, each of its branches after the first cut from the one before it. */
+function neonProject(
+  state: State,
+  name: string,
+  branches: string[],
+  { org_id = state.organizations[0]?.id ?? "", region_id = "aws-us-east-1" }: At = {},
+): NeonProject {
+  const id = `p-${state.neonProjects.length + 1}`;
+  const project: NeonProject = { id, name, org_id, region_id, branches: [] };
+  for (const branch of branches) neonBranch(project, branch, project.branches.at(-1));
+  state.neonProjects.push(project);
+  return project;
+}
+
+function neon(state: State, change: Change, secrets: string[]): Answers {
+  /** What the tool says of a project. */
+  const shown = ({ branches: _branches, ...project }: NeonProject) => project;
+  const shownBranch = ({ id, name, default: main, parent_id }: NeonBranch) => ({
+    id,
+    name,
+    default: main,
+    parent_id,
+  });
+  const handOut = (project: NeonProject, branch: NeonBranch, pooled: boolean) => {
+    const url = neonUrl(project, branch, pooled);
+    secrets.push(url, neonPassword(project));
+    return url;
+  };
+  /** An answer about the project a call names. */
+  const about =
+    (answer: (project: NeonProject, at: At) => Answer): Answers[number][1] =>
+    (at) => {
+      const project = state.neonProjects.find(({ id }) => id === at.id);
+      return project ? answer(project, at) : failed("ERROR: project not found");
+    };
+
+  return [
+    [/^--version$/, () => text("9.23.0")],
+    [/^me --output json$/, () => json({ login: "you", email: "you@example.com" })],
+    [/^orgs list --output json$/, () => json(state.organizations)],
+    [
+      /^projects list --org-id (?<org>\S+) --output json$/,
+      ({ org }) => json(state.neonProjects.filter(({ org_id }) => org_id === org).map(shown)),
+    ],
+    [/^projects get (?<id>\S+) --output json$/, about((project) => json(shown(project)))],
+    [
+      // It makes a second project of a name that is taken.
+      /^projects create --name (?<name>\S+) --region-id (?<region_id>\S+) --org-id (?<org_id>\S+) --no-secrets --output json$/,
+      ({ name = "", ...at }) => {
+        const project = neonProject(state, name, ["main"], at);
+        change(`neon project ${name}`);
+        return json({ project: shown(project) });
+      },
+    ],
+    [
+      /^branches list --output json --project-id (?<id>\S+)$/,
+      about(({ branches }) => json(branches.map(shownBranch))),
+    ],
+    [
+      /^branches create --name (?<name>\S+) --parent (?<parent>\S+) --output json --project-id (?<id>\S+)$/,
+      about((project, { name = "", parent }) => {
+        const from = project.branches.find((branch) => branch.name === parent);
+        if (!from) return failed("ERROR: parent branch not found");
+        const branch = neonBranch(project, name, from);
+        change(`neon branch ${name}`);
+        return json({
+          branch: shownBranch(branch),
+          endpoints: [{ id: `ep-${branch.id}`, host: neonHost(project, branch) }],
+          connection_uris: [{ connection_uri: handOut(project, branch, false) }],
+        });
+      }),
+    ],
+    [
+      /^connection-string (?<branch>\S+)(?<pooled> --pooled)? --project-id (?<id>\S+)$/,
+      about((project, { branch: id, pooled }) => {
+        const branch = project.branches.find((there) => there.id === id);
+        return branch
+          ? text(handOut(project, branch, pooled !== undefined))
+          : failed("ERROR: branch not found");
+      }),
+    ],
+  ];
+}
+
+/** The records Resend wants of a domain. */
+const recordsOf = ({ name, status }: MailDomain) =>
+  [
+    { record: "DKIM", type: "TXT", name: `resend._domainkey.${name}`, value: "p=MIGf" },
+    { record: "SPF", type: "TXT", name: `send.${name}`, value: "v=spf1 ~all" },
+  ].map((record) => ({ ...record, ttl: "Auto", status }));
+
+function resend(state: State, change: Change, secrets: string[]): Answers {
+  const shown = (domain: MailDomain) => ({
+    ...domain,
+    region: "us-east-1",
+    capabilities: { sending: "enabled", receiving: "disabled" },
+  });
+  const listed = (data: object[]) => json({ object: "list", has_more: false, data });
+  const about =
+    (answer: (domain: MailDomain) => Answer): Answers[number][1] =>
+    ({ id }) => {
+      const domain = state.mailDomains.find((there) => there.id === id);
+      return domain ? answer(domain) : refused;
+    };
+
+  return [
+    [/^--version$/, () => text("2.36.0")],
+    [/^domains list --limit (1|100) --json$/, () => listed(state.mailDomains.map(shown))],
+    [
+      /^domains create --name (?<name>\S+) --json$/,
+      ({ name = "" }) => {
+        if (state.mailDomains.some((there) => there.name === name)) return refused;
+        const id = `d-${state.mailDomains.length + 1}`;
+        const domain: MailDomain = { id, name, status: "not_started" };
+        state.mailDomains.push(domain);
+        change(`resend domain ${name}`);
+        return json({ ...shown(domain), records: recordsOf(domain) });
+      },
+    ],
+    [
+      /^domains get (?<id>\S+) --json$/,
+      about((domain) => json({ ...shown(domain), records: recordsOf(domain) })),
+    ],
+    // It asks Resend to look at the records again, and changes nothing.
+    [/^domains verify (?<id>\S+) --json$/, about(({ id }) => json({ object: "domain", id }))],
+    [
+      /^api-keys list --limit 100 --json$/,
+      () => listed(state.mailKeys.map(({ token: _token, ...key }) => key)),
+    ],
+    [
+      // It makes a second key of a name that is taken.
+      /^api-keys create --name (?<name>.+) --permission sending_access --domain-id (?<id>\S+) --json$/,
+      (at) =>
+        about(() => {
+          const { name = "" } = at;
+          const id = `k-${state.mailKeys.length + 1}`;
+          const token = `re_token_of_${id}`;
+          state.mailKeys.push({ id, name, token });
+          secrets.push(token);
+          change(`resend key ${name}`);
+          return json({ id, token });
+        })(at),
+    ],
+  ];
+}
+
+/** The `stack` commands `launch` starts in a process of their own, each as what it changes. */
+function stackChildren(state: State, change: Change, cwd?: string): Answers {
+  /** Production's database, when `env` reaches it past the app's guard, a build has made its tables and it answers. Without that the real command reaches another database, or fails. */
+  function productionIn(env: Env | undefined): NeonBranch | undefined {
+    if (env?.ALLOW_REMOTE_DATABASE !== "1" || state.databaseDown) return undefined;
+    const branch = branchAt(state, env.DATABASE_URL);
+    return branch?.default && branch.migrations !== undefined ? branch : undefined;
+  }
+  // The app's own modules may print while they load.
+  const says = (line: string) => text(`loaded the app\n${line}`);
+  const noDatabase = failed("production's database cannot be reached");
+
+  return [
+    [
+      /^exec stack neon seed$/,
+      (_, __, env) => {
+        if (!cwd) throw new Error("stack neon seed, in a test that gives services() no folder");
+        const id = readJsonFile(join(cwd, ".neon"))?.projectId;
+        // It deletes branches, so it does not choose between two projects.
+        if (env?.NEON_PROJECT_ID && env.NEON_PROJECT_ID !== id) return failed("two Neon projects");
+        const project = state.neonProjects.find((there) => there.id === id);
+        // The real one would make this one again, and refuses while another was cut from it.
+        if (!project || project.branches.some(({ name }) => name === "seed")) return refused;
+        const main = project.branches.find((branch) => branch.default);
+        neonBranch(project, "seed", main);
+        change("neon branch seed");
+        return text("[seed] seed is ready");
+      },
+    ],
+    [
+      /^exec stack user:first-admin --check$/,
+      (_, __, env) => {
+        const branch = productionIn(env);
+        return branch ? says(branch.admins.length > 0 ? "yes" : "no") : noDatabase;
+      },
+    ],
+    [
+      /^exec stack user:first-admin (?<email>[^\s-]\S*)$/,
+      ({ email = "" }, _, env) => {
+        const branch = productionIn(env);
+        if (!branch) return noDatabase;
+        if (branch.admins.length > 0) return says(HAS_ADMIN);
+        branch.admins.push(email);
+        change(`neon admin ${email}`);
+        return says(madeFirstAdmin(email));
+      },
+    ],
+  ];
+}
+
 /** The next deployment to production, which serves `project`. */
 const production = (state: State, project: VercelProject): Deployment => ({
   uid: `dpl_${state.deployments.length + 1}`,
@@ -509,6 +785,15 @@ export function services(opts: ServiceOptions = {}) {
     projects: [],
     deployments: [],
     uploads: [],
+    organizations: [{ id: "org-1", name: "Mine" }],
+    neonProjects: [],
+    databaseDown: false,
+    mailDomains: (opts.mailDomains ?? []).map((name, index) => ({
+      id: `d-${index + 1}`,
+      name,
+      status: "verified",
+    })),
+    mailKeys: [],
   };
   for (const { live, ...given } of opts.projects ?? []) {
     const project = vercelProject(state, given);
@@ -522,6 +807,7 @@ export function services(opts: ServiceOptions = {}) {
   for (const { name, branches = ["main"], private: hidden } of repositories) {
     if (!repositoryIn(state, name)) state.repositories.push(repository(name, branches, hidden));
   }
+  for (const { name, branches } of opts.neonProjects ?? []) neonProject(state, name, branches);
 
   const calls: Call[] = [];
   const changes: string[] = [];
@@ -534,6 +820,9 @@ export function services(opts: ServiceOptions = {}) {
   const tools: Record<string, Answers> = {
     gh: gh(state, change, opts.cwd),
     vercel: vercel(state, change, secrets, opts.cwd),
+    neon: neon(state, change, secrets),
+    resend: resend(state, change, secrets),
+    pnpm: stackChildren(state, change, opts.cwd),
   };
 
   const exec: CommandContext["exec"] = async (command, args, options) => {
@@ -553,7 +842,7 @@ export function services(opts: ServiceOptions = {}) {
     const [given = "", scope] = args.join(" ").split(" --scope ");
     for (const [pattern, answer] of tools[command] ?? []) {
       const match = given.match(pattern);
-      const answered = match && answer({ ...match.groups, scope }, options?.input);
+      const answered = match && answer({ ...match.groups, scope }, options?.input, options?.env);
       if (answered) return handedBack(answered, options);
     }
     throw new Error(`a call no test expects: ${command} ${args.join(" ")}`);

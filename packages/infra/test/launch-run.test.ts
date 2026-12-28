@@ -1,0 +1,694 @@
+// Whole runs of `stack launch` through the real CLI, with every package's own part, for each kind of app the template makes. The services are `services()`, and the site answers from what they hold. The apps are copies of the rendered examples (`pnpm example`), whose `node_modules` hold this repository's packages as they are built.
+import { execFileSync } from "node:child_process";
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+// By their source: infra depends on no other package of the stack's, not even for its tests.
+import { migrationStatus } from "../../db/src/migration-status.ts";
+import { runCli } from "../../stack/src/cli/index.ts";
+import { REPOSITORY_MADE } from "./helpers/launch.ts";
+import {
+  git,
+  type ServiceOptions,
+  type State,
+  services,
+  type VercelProject,
+} from "./helpers/services.ts";
+
+// A test here is several whole runs, each with some forty of Git's.
+vi.setConfig({ testTimeout: 30_000 });
+
+const examples = fileURLToPath(new URL("../../../examples/", import.meta.url));
+
+const KINDS = ["site", "scheduled", "members", "google", "everything"] as const;
+type Kind = (typeof KINDS)[number];
+
+const YOU = "you@example.com";
+const DOMAIN = "mail.example.com";
+const ADDRESS = "my-app.vercel.app";
+const FROM = `My App <login@${DOMAIN}>`;
+const LIVE = `Live: https://${ADDRESS}`;
+const GOOGLE = { GOOGLE_CLIENT_ID: "typed-client-id", GOOGLE_CLIENT_SECRET: "typed-secret" };
+
+/** The questions a run asks. */
+const ASKS = {
+  mail: `Send mail from? [${FROM}]`,
+  admin: `First admin's email? [${YOU}]`,
+  yes: "Go ahead? [y/N]",
+  googleId: expect.stringMatching(/^Google's keys are made at .*Its client ID, not shown/s),
+  googleSecret: expect.stringMatching(/Its client secret, not shown/),
+};
+
+const templates = new Map<Kind, string>();
+afterAll(() => {
+  for (const dir of templates.values()) rmSync(dir, { recursive: true, force: true });
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+/** Changes a JSON file. */
+function edit(path: string, change: (json: Record<string, never>) => void): void {
+  const json = JSON.parse(readFileSync(path, "utf8"));
+  change(json);
+  writeFileSync(path, `${JSON.stringify(json, null, 2)}\n`);
+}
+
+/** Takes packages out of the app's package.json. */
+const without = (dir: string, ...packages: string[]) =>
+  edit(join(dir, "package.json"), ({ dependencies }) => {
+    for (const name of packages) delete dependencies[`@wwchen/stack-${name}`];
+  });
+
+/** What makes each kind of app of `examples/basic`; a site is `examples/minimal`. */
+const MADE: Partial<Record<Kind, (dir: string) => void>> = {
+  scheduled(dir) {
+    without(dir, "auth", "connections", "notify");
+    cpSync(`${examples}minimal/stack.config.ts`, join(dir, "stack.config.ts"));
+    edit(join(dir, "drizzle/meta/_journal.json"), (journal) => {
+      Object.assign(journal, { entries: [] });
+    });
+  },
+  members(dir) {
+    without(dir, "connections");
+    edit(join(dir, "vercel.json"), (config) => {
+      delete config.crons;
+    });
+  },
+  google(dir) {
+    MADE.members?.(dir);
+    const path = join(dir, "src/lib/auth.ts");
+    const offers =
+      "mailer,\n    google: env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET ? { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET } : undefined,";
+    writeFileSync(path, readFileSync(path, "utf8").replace("mailer,", offers));
+  },
+};
+
+/** An app of a kind as the template leaves it, a repository with nothing committed. It is made once, and each test works in a copy. */
+function template(kind: Kind): string {
+  const made = templates.get(kind);
+  if (made) return made;
+  const source = examples + (kind === "site" ? "minimal" : "basic");
+  expect(existsSync(`${source}/package.json`), `${source}: run \`pnpm example\``).toBe(true);
+  const dir = mkdtempSync(join(tmpdir(), "launch-template-"));
+  templates.set(kind, dir);
+  cpSync(source, dir, {
+    recursive: true,
+    filter: (path) => !/\/(node_modules|\.next)$/.test(path),
+  });
+  symlinkSync(`${source}/node_modules`, join(dir, "node_modules"));
+  edit(join(dir, "package.json"), (json) => Object.assign(json, { name: "my-app" }));
+  MADE[kind]?.(dir);
+  git(dir, "init", "--quiet", "--template=", "--initial-branch", "main");
+  git(dir, "config", "user.email", YOU);
+  return dir;
+}
+
+/** Another app's Neon project, which is there first, with branches of its own. */
+const OTHER_DATABASE: ServiceOptions = {
+  neonProjects: [{ name: "other-app", branches: ["production", "seed", "preview", "staging"] }],
+};
+
+type App = { cwd: string; on: ReturnType<typeof services> };
+
+/** A new app of a kind, and the services it goes live over: an account at each, with nothing of the app's, and a mail domain that is verified. */
+function app(kind: Kind, options: ServiceOptions = {}): App {
+  const cwd = mkdtempSync(join(tmpdir(), "launch-run-"));
+  onTestFinished(() => rmSync(cwd, { recursive: true, force: true }));
+  cpSync(template(kind), cwd, { recursive: true, verbatimSymlinks: true });
+  return { cwd, on: services({ cwd, mailDomains: [DOMAIN], ...options }) };
+}
+
+/** The app's Vercel project, whatever it is called. */
+function projectOf(state: State): VercelProject {
+  const found = state.projects.find(({ domains }) => domains.some(({ name }) => name === ADDRESS));
+  if (!found) throw new Error(`no Vercel project is at ${ADDRESS}`);
+  return found;
+}
+
+/** What Vercel's Production has of a variable. */
+const production = (state: State, name: string) =>
+  projectOf(state).envs.find(({ key, target }) => key === name && target.includes("production"))
+    ?.value;
+
+/** The app's site: its health route's answer, with what the database's check says for a request with the token Production holds. */
+const site =
+  ({ cwd, on: { state } }: App): typeof fetch =>
+  async (input, init) => {
+    const { id } = projectOf(state);
+    const served = state.deployments.some(({ projectId }) => projectId === id);
+    if (!served || String(input) !== `https://${ADDRESS}/api/health`) {
+      return new Response("The page could not be found", { status: 404 });
+    }
+    const token = production(state, "HEALTH_TOKEN");
+    const given = new Headers(init?.headers).get("authorization");
+    if (!token || given !== `Bearer ${token}`) return Response.json({ ok: true });
+    if (state.databaseDown) return Response.json({ ok: true, db: "down", migrations: "unknown" });
+    const applied = state.neonProjects.find(({ name }) => name === "my-app")?.branches[0];
+    const database = { execute: async () => ({ rows: [{ count: applied?.migrations }] }) };
+    const migrations = await migrationStatus(database as never, join(cwd, "drizzle"));
+    return Response.json({ ok: true, db: "up", migrations });
+  };
+
+/** What the app's owner answers, by the question; undefined for one they do not expect. "" is Enter. */
+function owner(question: string): string | undefined {
+  if (question.includes("Go ahead?")) return "y";
+  if (/Send mail from\?|First admin's email\?/.test(question)) return "";
+  if (question.includes("client ID")) return GOOGLE.GOOGLE_CLIENT_ID;
+  if (question.includes("client secret")) return GOOGLE.GOOGLE_CLIENT_SECRET;
+  return question.match(/ already has (\S+)\. Type it again/)?.[1];
+}
+
+/** Runs `stack` in the app's folder; gives what this one run printed, asked, called and changed. `answer` goes ahead of `owner`, and with `null` there is no terminal. */
+async function stack(
+  { cwd, on }: App,
+  argv: string[],
+  { env = {}, answer }: { env?: Record<string, string>; answer?: typeof owner | null } = {},
+) {
+  vi.stubGlobal("fetch", site({ cwd, on }));
+  const [called, changed] = [on.calls.length, on.changes.length];
+  const out: string[] = [];
+  const err: string[] = [];
+  const asked: string[] = [];
+  const code = await runCli(argv, {
+    cwd,
+    env: { PATH: "/bin", ...env },
+    exec: on.exec,
+    log: (line) => out.push(line),
+    error: (line) => err.push(line),
+    ...(answer !== null && {
+      ask: async (question) => {
+        asked.push(question.trim());
+        const typed = answer?.(question) ?? owner(question);
+        if (typed === undefined) throw new Error(`a question no test expects: ${question}`);
+        return typed;
+      },
+    }),
+  });
+  return {
+    code,
+    out,
+    err,
+    asked,
+    calls: on.calls.slice(called),
+    changes: on.changes.slice(changed),
+  };
+}
+
+const launch = (at: App, options?: Parameters<typeof stack>[2], ...args: string[]) =>
+  stack(at, ["launch", ...args], options);
+
+/** An app that a run took live. */
+async function launched(kind: Kind, options?: ServiceOptions): Promise<App> {
+  const at = app(kind, options);
+  const { code, out } = await launch(at);
+  expect(code, out.join("\n")).toBe(0);
+  return at;
+}
+
+/** A new app whose run was cut short right after the last change that begins with `last`. */
+async function cutAfter(kind: Kind, last: string): Promise<App> {
+  const { changes } = (await launched(kind)).on;
+  const at = app(kind);
+  at.on.cutAfter(changes.findLastIndex((change) => change.startsWith(last)) + 1);
+  expect((await launch(at)).code).toBe(1);
+  expect(at.on.changes.at(-1)).toContain(last);
+  at.on.cutAfter();
+  return at;
+}
+
+/** Everything there is of the app at the four services, so that one of anything made twice shows. */
+const madeOf = ({ on: { state } }: App) => ({
+  projects: state.projects.map(({ name, link }) => `${name} from ${link?.org}/${link?.repo}`),
+  settings: state.projects
+    .flatMap(({ envs }) => envs.flatMap(({ key, target }) => target.map((at) => `${key} ${at}`)))
+    .sort(),
+  deployments: state.deployments.length,
+  neon: state.neonProjects.map(({ name, branches }) => ({
+    name,
+    branches: branches.map((branch) => branch.name),
+    admins: branches.flatMap(({ admins }) => admins),
+  })),
+  domains: state.mailDomains.map(({ name }) => name),
+  repositories: state.repositories.map(({ name, folder }) => ({
+    name,
+    branches: git(folder, "for-each-ref", "--format=%(refname:lstrip=2)"),
+  })),
+});
+
+const BOTH = ["preview", "production"];
+const settings = (names: string[], targets = BOTH) =>
+  names.flatMap((name) => targets.map((target) => `${name} ${target}`));
+
+const DATABASE = [
+  ...settings(["DATABASE_URL", "DATABASE_URL_UNPOOLED", "HEALTH_TOKEN"]),
+  ...settings(["PRODUCTION_DATABASE_HOST"], ["development", ...BOTH]),
+];
+const SIGN_IN = [
+  ...settings(["BETTER_AUTH_SECRET", "EMAIL_FROM", "RESEND_API_KEY"]),
+  "PREVIEW_SIGN_IN_SECRET preview",
+];
+/** What each kind is asked in its first run, the services it uses, and the settings it has once live. */
+const EXPECTED: Record<Kind, { asked: unknown[]; uses: string[]; settings: string[] }> = {
+  site: { asked: [ASKS.yes], uses: ["github", "vercel"], settings: [] },
+  scheduled: {
+    asked: [ASKS.yes],
+    uses: ["github", "neon", "vercel"],
+    settings: [...settings(["CRON_SECRET"]), ...DATABASE],
+  },
+  members: {
+    asked: [ASKS.mail, ASKS.admin, ASKS.yes],
+    uses: ["github", "neon", "resend", "vercel"],
+    settings: [...DATABASE, ...SIGN_IN],
+  },
+  google: {
+    asked: [ASKS.mail, ASKS.admin, ASKS.yes, ASKS.googleId, ASKS.googleSecret],
+    uses: ["github", "neon", "resend", "vercel"],
+    settings: [...DATABASE, ...SIGN_IN, ...settings(Object.keys(GOOGLE), ["production"])],
+  },
+  everything: {
+    asked: [ASKS.mail, ASKS.admin, ASKS.yes],
+    uses: ["github", "neon", "resend", "vercel"],
+    settings: [...settings(["CRON_SECRET", "TOKEN_ENCRYPTION_KEY"]), ...DATABASE, ...SIGN_IN],
+  },
+};
+
+describe("a new app", () => {
+  it.each(KINDS)("takes each kind live, and asks only about what it has: %s", async (kind) => {
+    const at = app(kind);
+    const { code, out, err, asked, calls, changes } = await launch(at);
+    expect(code, out.join("\n")).toBe(0);
+    expect(err).toEqual([]);
+    expect(out).toContain(LIVE);
+    const { asked: questions, uses, settings } = EXPECTED[kind];
+    expect(asked).toEqual(questions);
+    // Each change begins with the service it is at.
+    expect([...new Set(changes.map((line) => line.split(" ")[0]))].sort()).toEqual(uses);
+    // Its owner may not have the tools of the others.
+    const run = new Set(calls.map(({ command }) => command));
+    for (const tool of ["neon", "resend"]) expect(run.has(tool)).toBe(uses.includes(tool));
+    expect(madeOf(at).settings).toEqual([...settings].sort());
+  });
+
+  it.each(KINDS)("leaves the doctor with nothing to say about a new app: %s", async (kind) => {
+    const { code, out, err } = await stack(await launched(kind), ["doctor"]);
+    expect(out.at(-1)).toBe("[doctor] 0 errors, 0 warnings.");
+    expect(err).toEqual([]);
+    expect(code).toBe(0);
+  });
+
+  it.each(["everything", "google"] as const)(
+    "has settings its own code starts with: %s",
+    async (kind) => {
+      const { cwd, on } = await launched(kind);
+      for (const target of BOTH) {
+        const set = projectOf(on.state).envs.filter((variable) => variable.target.includes(target));
+        const env = {
+          ...Object.fromEntries(set.map(({ key, value }) => [key, value])),
+          NODE_ENV: "production",
+          VERCEL_ENV: target,
+          VERCEL_URL: "my-app-abc123.vercel.app",
+          VERCEL_PROJECT_PRODUCTION_URL: ADDRESS,
+        };
+        // It throws, with what the program said, when that refuses a value or misses one.
+        execFileSync(process.execPath, ["src/lib/env.ts"], { cwd, env, stdio: "pipe" });
+      }
+    },
+  );
+
+  it.each(KINDS)("makes nothing on a second run: %s", async (kind) => {
+    const { code, out, asked, changes } = await launch(await launched(kind));
+    expect(changes).toEqual([]);
+    expect(asked).toEqual([]);
+    expect(out).toContain("Everything is in place.");
+    expect(out.at(-1)).toBe(LIVE);
+    expect(code).toBe(0);
+  });
+});
+
+describe("a run that was cut short", () => {
+  it("finishes from wherever it was cut", { timeout: 180_000 }, async () => {
+    const uncut = await launched("everything");
+    const whole = madeOf(uncut);
+    expect(whole).toEqual({
+      projects: ["my-app from you/my-app"],
+      settings: [...EXPECTED.everything.settings].sort(),
+      deployments: 1,
+      neon: [{ name: "my-app", branches: ["main", "seed", "preview"], admins: [YOU] }],
+      domains: [DOMAIN],
+      repositories: [{ name: "you/my-app", branches: "main" }],
+    });
+    for (let cut = 1; cut <= uncut.on.changes.length; cut += 1) {
+      const at = app("everything");
+      at.on.cutAfter(cut);
+      const first = await launch(at);
+      expect([first.code, first.changes.length]).toEqual([1, cut]);
+      at.on.cutAfter();
+      const { code, out } = await launch(at);
+      const after = `cut after ${first.changes.at(-1)}`;
+      expect(code, [after, ...out].join("\n")).toBe(0);
+      expect(madeOf(at), after).toEqual(whole);
+      // Nobody can use a key whose value was lost: its owner is told which one to delete.
+      const used = at.on.state.projects.flatMap(({ envs }) => envs.map(({ value }) => value));
+      const lost = at.on.state.mailKeys.filter(({ token }) => !used.includes(token));
+      for (const { id } of lost) expect(out.join("\n"), after).toContain(`(${id})`);
+    }
+  });
+
+  it("adds the mail domain once when it was cut right after", async () => {
+    const at = app("members", { mailDomains: [] });
+    const answer = (question: string) => (question.includes("Send mail from?") ? FROM : undefined);
+    // After the Vercel project, the Neon project and its two branches.
+    at.on.cutAfter(5);
+    expect((await launch(at, { answer })).changes.at(-1)).toBe(`resend domain ${DOMAIN}`);
+    at.on.cutAfter();
+    for (const there of at.on.state.mailDomains) there.status = "verified";
+    const { code, out, changes } = await launch(at, { answer });
+    expect(changes.slice(0, 2)).toEqual([
+      "resend key my-app production",
+      "resend key my-app preview",
+    ]);
+    expect(madeOf(at).domains).toEqual([DOMAIN]);
+    expect(out).toContain(LIVE);
+    expect(code).toBe(0);
+  });
+
+  it("deploys on the run after the settings were made", async () => {
+    const at = await cutAfter("members", "vercel env add");
+    const { code, out, asked, changes } = await launch(at);
+    expect(changes).toEqual(["vercel deploy my-app", `neon admin ${YOU}`, ...REPOSITORY_MADE]);
+    expect(asked).toEqual([ASKS.admin, ASKS.yes]);
+    expect(out).toContain(LIVE);
+    expect(code).toBe(0);
+  });
+
+  it("makes the admin on the run after the deploy, and asks for nothing else", async () => {
+    const at = await cutAfter("members", "vercel deploy");
+    expect(madeOf(at).neon).toMatchObject([{ admins: [] }]);
+    const { code, out, asked, changes } = await launch(at);
+    expect(asked).toEqual([ASKS.admin, ASKS.yes]);
+    expect(changes).toEqual([`neon admin ${YOU}`, ...REPOSITORY_MADE]);
+    expect(madeOf(at).neon).toMatchObject([{ admins: [YOU] }]);
+    expect(out).toContain(LIVE);
+    expect(code).toBe(0);
+  });
+});
+
+describe("an app that is live", () => {
+  /** Takes away what a fresh clone does not have. */
+  const unlink = ({ cwd }: App, ...links: string[]) => {
+    for (const link of links) rmSync(join(cwd, link), { recursive: true });
+  };
+
+  it("changes nothing the app runs on, once it is live: linked and complete", async () => {
+    const at = await launched("everything");
+    writeFileSync(join(at.cwd, "src/draft.ts"), "export {};\n");
+    const { code, out, changes } = await launch(at);
+    expect(changes).toEqual([]);
+    expect(git(at.cwd, "status", "--porcelain")).toBe("?? src/draft.ts");
+    expect(out.at(-1)).toBe(LIVE);
+    expect(code).toBe(0);
+  });
+
+  it("changes nothing the app runs on, once it is live: with settings missing", async () => {
+    const at = await launched("everything");
+    const gone = ["RESEND_API_KEY production", "RESEND_API_KEY preview", "DATABASE_URL preview"];
+    const project = projectOf(at.on.state);
+    project.envs = project.envs.filter(({ key, target }) => !gone.includes(`${key} ${target}`));
+    const { code, out, asked, changes } = await launch(at);
+    expect(changes).toEqual([]);
+    expect(asked).toEqual([]);
+    const left = out.slice(out.indexOf("Still to do:")).join("\n");
+    for (const missing of gone) {
+      const [name, target] = missing.split(" ");
+      const where = target === "preview" ? "Preview" : "Production";
+      expect(left).toContain(`${where} has no ${name}`);
+    }
+    expect(code).toBe(1);
+  });
+
+  it("changes nothing the app runs on, once it is live: with no .neon", async () => {
+    const at = await launched("everything", OTHER_DATABASE);
+    unlink(at, ".neon");
+    const { code, out, asked, changes } = await launch(at, {
+      answer: (question) => (question.includes("Which Neon project is it?") ? "2" : undefined),
+    });
+    expect(changes).toEqual([]);
+    expect(asked).toEqual([
+      expect.stringMatching(/^Production has a database\. Which Neon project is it\?/),
+      ASKS.yes,
+    ]);
+    expect(out).toContain("  1. link this folder to the Neon project my-app");
+    expect(out.at(-1)).toBe(LIVE);
+    expect(code).toBe(0);
+  });
+
+  it("changes nothing the app runs on, once it is live: a fresh clone, and a project of another name", async () => {
+    const at = await launched("everything");
+    unlink(at, ".neon", ".vercel");
+    projectOf(at.on.state).name = "other-name";
+    const { code, out, changes } = await launch(at, {
+      answer: (question) => (/Which (Neon )?project is/.test(question) ? "1" : undefined),
+    });
+    expect(changes).toEqual([]);
+    expect(out).toContain("  1. link this folder to the Vercel project other-name");
+    expect(out.at(-1)).toBe(LIVE);
+    expect(code).toBe(0);
+  });
+
+  it.each(["scheduled", "members"] as const)(
+    "does not call an app with its database down live: %s",
+    async (kind) => {
+      const at = await launched(kind);
+      at.on.state.databaseDown = true;
+      const { code, out, changes } = await launch(at);
+      expect(out.join("\n")).toContain("db is down");
+      expect(out.join("\n")).not.toContain("Live:");
+      expect(changes).toEqual([]);
+      expect(code).toBe(1);
+    },
+  );
+});
+
+describe("another app in the same accounts", () => {
+  it("keeps other apps' ids and keys away from the tools", async () => {
+    const link = { type: "github", org: "you", repo: "other-app" };
+    const at = app("everything", {
+      ...OTHER_DATABASE,
+      projects: [{ name: "other-app", link, live: true }],
+    });
+    const { state } = at.on;
+    state.mailKeys.push({ id: "k-1", name: "other-app production", token: "re_other" });
+    const [project] = state.projects;
+    const env = {
+      VERCEL_ORG_ID: project?.accountId ?? "",
+      VERCEL_PROJECT_ID: project?.id ?? "",
+      NEON_PROJECT_ID: state.neonProjects[0]?.id ?? "",
+      RESEND_API_KEY: "re_other",
+    };
+    const others = () => ({
+      project,
+      deployments: state.deployments.filter(({ projectId }) => projectId === project?.id),
+      database: state.neonProjects[0],
+      key: state.mailKeys[0],
+    });
+    const before = structuredClone(others());
+    const { code, out, calls } = await launch(at, {
+      env,
+      answer(question) {
+        if (question.includes("names the Neon project other-app. Is it this app's?")) return "n";
+        return question.includes("or a name for one to create: [my-app]") ? "" : undefined;
+      },
+    });
+    expect(out).toContain(LIVE);
+    expect(code).toBe(0);
+    expect(before.deployments).toHaveLength(1);
+    expect(others()).toEqual(before);
+    // A call that gives no environment has the shell's.
+    const reached = calls.filter(({ options }) =>
+      Object.keys(env).some((name) => name in (options?.env ?? env)),
+    );
+    expect(reached).toEqual([]);
+    expect(production(state, "RESEND_API_KEY")).toMatch(/^re_token_of_/);
+  });
+
+  it("reads and changes no Neon project but the app's own", async () => {
+    const at = app("everything", OTHER_DATABASE);
+    const { state } = at.on;
+    const other = structuredClone(state.neonProjects[0]);
+    const runs = [await launch(at), await launch(at)];
+    expect(runs.map(({ code }) => code)).toEqual([0, 0]);
+    const ids = runs
+      .flatMap(({ calls }) => calls.filter(({ command }) => command === "neon"))
+      .flatMap(({ args }) => args.filter((arg) => /^p-\d+$/.test(arg)));
+    expect([...new Set(ids)]).toEqual(["p-2"]);
+    expect(state.neonProjects[0]).toEqual(other);
+    const databases = projectOf(state).envs.flatMap(
+      ({ value }) => value?.match(/ep-br-p-\d+/) ?? [],
+    );
+    expect(new Set(databases.map(String))).toEqual(new Set(["ep-br-p-2"]));
+  });
+});
+
+describe("a secret", () => {
+  /** The text of every file under `dir`, Git's own included, but not the packages'. */
+  const textsIn = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) return textsIn(path);
+      return entry.isFile() ? [readFileSync(path, "utf8")] : [];
+    });
+
+  it.each(["everything", "google"] as const)("keeps every secret to itself: %s", async (kind) => {
+    const at = app(kind);
+    const temporary = mkdtempSync(join(tmpdir(), "launch-tmp-"));
+    onTestFinished(() => rmSync(temporary, { recursive: true, force: true }));
+    vi.stubEnv("TMPDIR", temporary);
+    // The second run reads what it can of the first one's.
+    const runs = [await launch(at), await launch(at)];
+    expect(runs.map(({ code }) => code)).toEqual([0, 0]);
+
+    const { secrets, state } = at.on;
+    // Two of the values given to Vercel are no secret: the address mail comes from, which a question suggests, and the host of production's database, which a run names when it is not the app's. A value that Vercel can show, as the health token is, is one all the same.
+    const shown = ["EMAIL_FROM", "PRODUCTION_DATABASE_HOST"].map((name) => production(state, name));
+    const hidden = new Set(secrets.filter((value) => !shown.includes(value)));
+    const { envs } = projectOf(state);
+    const readable = envs.filter(({ type }) => type !== "sensitive").map(({ key }) => key);
+    expect(readable).toContain("HEALTH_TOKEN");
+    for (const { key, value = "" } of envs) {
+      if (!shown.includes(value)) expect(hidden, key).toContain(value);
+    }
+    expect([...hidden]).toContainEqual(expect.stringMatching(/^postgresql:.*@ep-br-p-1-1\./));
+    const calls = runs.flatMap((run) => run.calls);
+    const texts = [
+      ...calls.flatMap(({ args }) => args),
+      ...runs.flatMap(({ out, err, asked }) => [...out, ...err, ...asked]),
+      ...textsIn(at.cwd),
+      ...textsIn(temporary),
+      // Git compresses what it keeps.
+      git(at.cwd, "log", "--all", "--patch", "--root"),
+    ];
+    for (const secret of hidden) expect(texts.filter((text) => text.includes(secret))).toEqual([]);
+    // One program has any in its environment: what makes the admin and asks for one has production's database.
+    const given = calls.filter(({ options }) =>
+      Object.values(options?.env ?? {}).some((value) => value !== undefined && hidden.has(value)),
+    );
+    expect(new Set(given.map(({ args }) => args[2]))).toEqual(new Set(["user:first-admin"]));
+  });
+});
+
+describe("a run without a terminal", () => {
+  const answers = ["--mail-from", FROM, "--admin", YOU];
+
+  it("needs its answers up front without a terminal", async () => {
+    const at = app("members");
+    const unanswered = await launch(at, { answer: null });
+    expect(unanswered.code).toBe(1);
+    expect(unanswered.changes).toEqual([]);
+    expect(unanswered.out.join("\n")).toMatch(
+      /^This run needs:\n {2}--mail-from: .*\n {2}--admin: /m,
+    );
+
+    const { code, out } = await launch(at, { answer: null }, ...answers, "--yes");
+    expect(out).toContain(LIVE);
+    expect(code).toBe(0);
+  });
+
+  it("stops before it changes anything when --yes comes without the admin", async () => {
+    const at = app("members");
+    const mail = answers.slice(0, 2);
+    const { code, out, changes } = await launch(at, { answer: null }, ...mail, "--yes");
+    expect(code).toBe(1);
+    expect(changes).toEqual([]);
+    expect(git(at.cwd, "status", "--porcelain")).not.toBe("");
+    expect(out.slice(-2)).toEqual(["This run needs:", "  --admin: First admin's email?"]);
+  });
+});
+
+describe("Google's keys", () => {
+  const NAMES = Object.keys(GOOGLE);
+  const SHELL = { GOOGLE_CLIENT_ID: "shell-client-id", GOOGLE_CLIENT_SECRET: "shell-secret" };
+  const keysOf = ({ on: { state } }: App) => NAMES.map((name) => production(state, name));
+  /** The calls of a run that have one of the keys in their environment. One that gives none has the shell's. */
+  const given = ({ calls }: Awaited<ReturnType<typeof launch>>) =>
+    calls.filter(({ options }) => NAMES.some((name) => name in (options?.env ?? SHELL)));
+
+  it("go to Production when both are typed", async () => {
+    const at = app("google");
+    const run = await launch(at);
+    expect(keysOf(at)).toEqual(Object.values(GOOGLE));
+    expect(run.asked.join("\n")).toContain(`https://${ADDRESS}/api/auth/callback/google`);
+    expect(given(run)).toEqual([]);
+    expect(run.code).toBe(0);
+  });
+
+  it("can be skipped, and the app goes live without Google", async () => {
+    const at = app("google");
+    const { code, out, asked } = await launch(at, {
+      answer: (question) => (question.includes("client ID") ? "" : undefined),
+    });
+    expect(asked).toEqual([ASKS.mail, ASKS.admin, ASKS.yes, ASKS.googleId]);
+    expect(keysOf(at)).toEqual([undefined, undefined]);
+    expect(out).toContain(LIVE);
+    expect(out.join("\n")).toMatch(/Google sign-in is off in production\. To turn it on, /);
+    expect(code).toBe(0);
+  });
+
+  it("can both come from the environment", async () => {
+    const at = app("google");
+    const run = await launch(at, { env: SHELL });
+    expect(run.asked).toEqual([ASKS.mail, ASKS.admin, ASKS.yes]);
+    expect(run.out).toContain(`Taken from your environment: ${NAMES.join(", ")}`);
+    expect(keysOf(at)).toEqual(Object.values(SHELL));
+    expect(given(run)).toEqual([]);
+    expect(run.code).toBe(0);
+  });
+
+  it.each([
+    ["GOOGLE_CLIENT_ID", ASKS.googleSecret],
+    ["GOOGLE_CLIENT_SECRET", ASKS.googleId],
+  ] as const)("can come from the environment and the terminal: %s", async (name, asks) => {
+    const at = app("google");
+    const env = { [name]: SHELL[name] };
+    const run = await launch(at, { env });
+    expect(run.asked).toEqual([ASKS.mail, ASKS.admin, ASKS.yes, asks]);
+    expect(keysOf(at)).toEqual(Object.values({ ...GOOGLE, ...env }));
+    // With one of the two the app's own code does not start.
+    expect(given(run)).toEqual([]);
+    expect(run.code).toBe(0);
+  });
+});
+
+describe("the ending", () => {
+  it("says that a site which is up is not finished while something is left", async () => {
+    const at = app("members", { mailDomains: [] });
+    const { code, out } = await launch(at, {
+      answer: (question) => (question.includes("Send mail from?") ? FROM : undefined),
+    });
+    expect(out).not.toContain(LIVE);
+    const [, blank, title, left] = out.slice(out.indexOf(`${LIVE}, but not finished.`));
+    expect([blank, title]).toEqual(["", "Still to do:"]);
+    expect(left).toContain(`  add these records where ${DOMAIN}'s DNS is managed:`);
+    expect(left).toContain(`TXT  resend._domainkey.${DOMAIN}`);
+    expect(code).toBe(1);
+
+    for (const domain of at.on.state.mailDomains) domain.status = "verified";
+    const again = await launch(at);
+    expect(again.changes).toEqual([]);
+    expect(again.asked).toEqual([]);
+    expect(again.out.at(-1)).toBe(LIVE);
+    expect(again.code).toBe(0);
+  });
+});
