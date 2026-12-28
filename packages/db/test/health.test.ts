@@ -61,6 +61,14 @@ describe("databaseCheck", () => {
     expect(await check.check()).toEqual({ db: "up", migrations: "pending" });
   });
 
+  it("reports an app with no migrations as current", async () => {
+    const check = databaseCheck(
+      { DATABASE_URL: await server() },
+      { migrationsFolder: path.join(migrations, "..", "migrations-none") },
+    );
+    expect(await check.check()).toEqual({ db: "up", migrations: "current" });
+  });
+
   it("reports unknown migrations when their status cannot be read", async () => {
     const check = databaseCheck(
       { DATABASE_URL: await server() },

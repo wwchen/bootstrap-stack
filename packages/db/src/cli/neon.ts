@@ -1,4 +1,4 @@
-// Your Neon branches, driven through the Neon CLI rather than a `.env` file. `stack dev-setup` makes your dev branch, `stack with-neon` hands its connection to every local command, and `stack neon seed` / `reset-preview` keep the two shared branches. Needs the Neon CLI signed in (`neon auth`) or NEON_API_KEY, and NEON_PROJECT_ID in the environment.
+// Your Neon branches, driven through the Neon CLI rather than a `.env` file. `stack dev-setup` makes your dev branch, `stack with-neon` hands its connection to every local command, and `stack neon seed` / `reset-preview` keep the two shared branches. Needs the Neon CLI signed in (`neon auth`) or NEON_API_KEY, and the project's id, from the folder's `.neon` or NEON_PROJECT_ID (`neonProject`).
 //
 // Runs before any database is set, so it reads the command's own `env`, never the app's validated env.
 //
@@ -15,16 +15,6 @@ export type Branch = { id: string; name: string; default: boolean; parent_id?: s
 
 /** Where the new seed is built; it takes the name `seed` only once it is clean. */
 export const SEED_NEXT = "seed-next";
-
-export function projectId(env: Env): string {
-  const id = env.NEON_PROJECT_ID?.trim();
-  if (!id) {
-    throw new Error(
-      "NEON_PROJECT_ID is not set. Export your Neon project's id (Neon console -> Project settings).",
-    );
-  }
-  return id;
-}
 
 /**
  * Refuses a dev branch name that is not a dev branch: production (whatever this project calls its default branch, and the name `production` itself), the shared `seed` and `preview`, and `seed-next` (the seed being built, which may briefly hold production's data). One check for every command that uses your dev branch: with-neon, dev-setup, and a package's command through `databaseEnv`.
@@ -47,7 +37,7 @@ export const devBranchName = (cli: DbCli): string =>
 
 /** Runs `neon <args> --project-id <id>`; stdout trimmed, a failure is the CLI's own message plus the exit code. */
 async function neon(cli: DbCli, args: string[]): Promise<{ stdout: string; code: number }> {
-  const { stdout, code } = await cli.exec("neon", [...args, "--project-id", projectId(cli.env)]);
+  const { stdout, code } = await cli.exec("neon", [...args, "--project-id", cli.neonProject()]);
   return { stdout: stdout.trim(), code };
 }
 
@@ -61,7 +51,7 @@ async function neonJson<T>(cli: DbCli, args: string[]): Promise<T> {
   return JSON.parse(await neonOk(cli, [...args, "--output", "json"])) as T;
 }
 
-const listBranches = (cli: DbCli): Promise<Branch[]> =>
+export const listBranches = (cli: DbCli): Promise<Branch[]> =>
   neonJson<Branch[]>(cli, ["branches", "list"]);
 
 export async function findBranch(cli: DbCli, name: string): Promise<Branch | undefined> {
@@ -262,7 +252,7 @@ export async function emptyDatabase(
  * The new seed is built as `seed-next` and takes the name `seed` only once it is clean, so a failure part-way never leaves a branch holding production's data under the name every dev and preview branch is cut from; `seed-next` is deleted on any failure. Neon will not delete a branch that has children, so a seed with dev/preview branches on it is refused up front: remove them yourself (this never deletes them).
  */
 export async function neonSeed(cli: DbCli): Promise<number> {
-  projectId(cli.env);
+  cli.assertOneNeonProject();
   const branches = await listBranches(cli);
   const production = defaultBranch(branches);
   const old = branches.find((b) => b.name === SEED);
@@ -400,6 +390,7 @@ export const PREVIEW_VARIABLES = [
  * Without `--set-vercel` it prints the pooled URL, to set by hand as Preview's DATABASE_URL. With it, it writes the pooled URL as DATABASE_URL and the direct one as DATABASE_URL_UNPOOLED into the linked Vercel project, Preview only, as sensitive variables replacing any there, and prints neither. Each value is read from the Neon CLI in full before `vercel env add` starts, then handed over on its stdin: never in its arguments, where `ps` would show it, and never piped from a command still running, which `vercel env add` would read as empty.
  */
 export async function resetPreview(cli: DbCli, args: string[] = []): Promise<number> {
+  cli.assertOneNeonProject();
   const setVercel = args.includes("--set-vercel");
   // Before anything changes: `vercel env add --environment preview --force` on a variable that Production (or Development) shares with Preview could rewrite it for them too, pointing production at the preview branch. Only a Preview-only variable may be replaced.
   if (setVercel) await refuseSharedPreviewVariables(cli);

@@ -33,7 +33,7 @@ Postgres on Neon (PGlite in tests) · Drizzle ORM.
 
 1. Local tooling refuses the production database unless explicitly opted in.
 2. Other people's data stays out of dev and previews.
-3. No Neon project id in the repo: code, docs and this file name the variable (`NEON_PROJECT_ID`), never a value.
+3. No Neon project id in the repo: it is in `.neon`, which Git ignores, or in `NEON_PROJECT_ID`; code and docs name those, never a value.
 
 ### Database non-negotiable
 

@@ -24,6 +24,8 @@ function memory() {
 // migrationStatus takes a NodePgDatabase; it only calls `execute`, which the PGlite driver shares.
 const asNodePg = (db: ReturnType<typeof memory>) => db as never;
 
+const unasked = { execute: () => Promise.reject(new Error("the database was asked")) };
+
 describe("migrationStatus", () => {
   it("is pending when the journal table is missing (never migrated)", async () => {
     expect(await migrationStatus(asNodePg(memory()), two)).toBe("pending");
@@ -44,6 +46,17 @@ describe("migrationStatus", () => {
   it("is unknown when the query fails for another reason", async () => {
     const broken = { execute: () => Promise.reject(new Error("connection lost")) };
     expect(await migrationStatus(broken as never, two)).toBe("unknown");
+  });
+
+  it("is current when the journal has no migrations", async () => {
+    expect(await migrationStatus(unasked as never, path.join(fixtures, "migrations-none"))).toBe(
+      "current",
+    );
+  });
+
+  it("is unknown when the journal has no entries at all", async () => {
+    const folder = path.join(fixtures, "migrations-no-entries");
+    expect(await migrationStatus(unasked as never, folder)).toBe("unknown");
   });
 
   it("is unknown when the migrations folder cannot be read", async () => {

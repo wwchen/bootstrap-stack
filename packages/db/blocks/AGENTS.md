@@ -18,4 +18,4 @@
 - Schema changes go through `pnpm db:generate <name>` and a reviewed migration, never through the Neon console or a database MCP server.
 - Never edit a generated migration by hand. Migrations run in the build or as an explicit command, never on app boot, and every migration is expand-then-contract.
 - Code the CLI imports as plain Node (`src/db/**`, `db/seed.ts`) uses relative imports with `.ts`, never the `@/` alias.
-- Never write a Neon project id in the repo. Name the variable (`NEON_PROJECT_ID`), never a value.
+- No Neon project id in the repo: it is in `.neon`, which Git ignores, or in `NEON_PROJECT_ID`; code and docs name those, never a value.
