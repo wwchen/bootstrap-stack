@@ -176,6 +176,45 @@ describe("runSteps", () => {
     expect(t.world.did).toEqual([]);
   });
 
+  // The step that was passed over may be why the later look failed.
+  it("names the answers it still needs when another look fails", async () => {
+    const t = await table({ args: ["--yes"] });
+    const fails = (name: string, error: Error) =>
+      t.step(name, { look: () => Promise.reject(error) });
+    const steps = [
+      fails("project", new Unanswered("--team")),
+      fails("mail", new Unanswered("--mail-from")),
+      fails("database", new Error("no project to read")),
+      fails("first admin", new Unanswered("--admin")),
+    ];
+    expect(await runSteps(t.run, steps)).toEqual({ stopped: true, left: [] });
+    expect(t.printed()).toEqual([
+      "This run needs:",
+      "  --team",
+      "  --mail-from",
+      "database: no project to read",
+    ]);
+  });
+
+  it.each([
+    ["with no terminal", {}],
+    ["on no", { typed: ["n"] }],
+  ])("names what a live app lacks when nobody says yes: %s", async (_, opts) => {
+    const t = await table({ live: true, ...opts });
+    const steps = [
+      t.step("project", { state: done }),
+      t.step("settings"),
+      t.step("mail", { state: owner("add these records.", { pause: true }) }),
+      t.step("repository", { live: true }),
+    ];
+    expect(await runSteps(t.run, steps)).toEqual({
+      stopped: true,
+      left: ["There is no settings: make one.", "add these records."],
+    });
+    expect(t.world.did).toEqual([]);
+    expect(t.printed().slice(0, 2)).toEqual(["I will", "  1. make the repository"]);
+  });
+
   it("does the steps in order and ticks each once it is there", async () => {
     const t = await table({ typed: ["y"] });
     const steps = [
@@ -210,9 +249,10 @@ describe("runSteps", () => {
     ];
     expect(await runSteps(t.run, steps)).toEqual({ stopped: false, left: [] });
     expect(t.world.did).toEqual(["project", "settings"]);
-    // The step that was not on the list has no number.
-    expect(t.printed().slice(-3)).toEqual([
+    // The step that was not on the list has no number, and is named before it is done.
+    expect(t.printed().slice(-4)).toEqual([
       "  ✓ 1  project",
+      "  +    I will also make the settings",
       "  ✓    settings",
       "  ✓ 2  came with the project",
     ]);
@@ -235,6 +275,37 @@ describe("runSteps", () => {
       "  ✗ 2  database: neon projects create failed (exit 1).",
       "Run this again to carry on from here.",
     ]);
+  });
+
+  it.each([
+    [
+      "it fails",
+      () => {
+        throw new Error("exit 1");
+      },
+    ],
+    ["it changed nothing", () => undefined],
+  ])("names once each what is missing around the step that stops it: %s", async (_, onDo) => {
+    const t = await table({ live: true, typed: ["y"] });
+    const steps = [
+      t.step("settings"),
+      t.step("first admin", { live: true, onDo }),
+      t.step("project", { state: done }),
+      t.step("mail", { state: owner("add these records.") }),
+      t.step("keys", { state: owner("add these records.") }),
+      t.step("branches"),
+      // On the list, so running again does it.
+      t.step("repository", { live: true }),
+    ];
+    expect(await runSteps(t.run, steps)).toEqual({
+      stopped: true,
+      left: [
+        "There is no settings: make one.",
+        "add these records.",
+        "There is no branches: make one.",
+      ],
+    });
+    expect(t.world.did).toEqual(["first admin"]);
   });
 
   it("names the answer a step turned out to need", async () => {
@@ -281,10 +352,17 @@ describe("runSteps", () => {
 
   it("handles in its place in the order what only the owner can do from the start", async () => {
     const t = await table({ typed: ["y", ""] });
+    const printedBefore: string[] = [];
     const preview = owner("remove the preview branch.", { pause: true });
     const steps = [
       t.step("project"),
-      t.step("branches", { state: preview }),
+      t.step("branches", {
+        state: preview,
+        onDo: () => {
+          printedBefore.push(...t.printed());
+          t.world.states.branches = done;
+        },
+      }),
       t.step("mail", {
         onDo: () => {
           t.world.states.mail = done;
@@ -300,12 +378,14 @@ describe("runSteps", () => {
       return ask(question, options);
     };
     expect(await runSteps(t.run, steps)).toEqual({ stopped: false, left: [] });
+    expect(printedBefore.at(-1)).toBe("  +    I will also make the branches");
     expect(t.printed()).toEqual([
       "I will",
       "  1. make the project",
       "  2. make the mail",
       "  ✓ 1  project",
       "  !    Only you can: remove the preview branch.",
+      "  +    I will also make the branches",
       "  ✓    branches",
       "  ✓ 2  mail",
     ]);
@@ -317,10 +397,77 @@ describe("runSteps", () => {
     const branches = t.step("branches", { state: owner("remove it.", { pause: true }) });
     branches.look = async () =>
       t.asked.length === 0 ? owner("remove it.", { pause: true }) : todo("branches");
-    expect(await runSteps(t.run, [branches])).toEqual({ stopped: true, left: [] });
+    const mail = t.step("mail", { state: owner("add these records.") });
+    expect(await runSteps(t.run, [branches, mail])).toEqual({
+      stopped: true,
+      left: ["add these records."],
+    });
     expect(t.questions()).toEqual([expect.stringMatching(/^Press Enter/), GO_AHEAD]);
     expect(t.world.did).toEqual([]);
     expect(t.printed().at(-1)).toBe("Nothing was made.");
+  });
+
+  it("lists once what that yes was given for", async () => {
+    const t = await table({ typed: ["", "y"] });
+    const branches = t.step("branches", { state: owner("remove it.", { pause: true }) });
+    const ask = t.run.ask;
+    t.run.ask = async (question, options) => {
+      if (question.includes("Press Enter")) t.world.states.branches = todo("branches");
+      return ask(question, options);
+    };
+    expect(await runSteps(t.run, [branches])).toEqual({ stopped: false, left: [] });
+    expect(t.printed()).toEqual([
+      "  !    Only you can: remove it.",
+      "I will",
+      "  1. make the branches",
+      "  ✓    branches",
+    ]);
+  });
+
+  it("names a step that was not on the list once, however often it does it", async () => {
+    const t = await table({ typed: ["y", ""] });
+    const steps = [
+      t.step("project", {
+        onDo: () => {
+          t.world.states.project = done;
+          t.world.states.repository = todo("repository");
+        },
+      }),
+      t.step("repository", {
+        state: done,
+        onDo: () => {
+          if (t.world.did.length === 2) return owner("let Vercel see it.", { pause: true });
+          t.world.states.repository = done;
+        },
+      }),
+    ];
+    expect(await runSteps(t.run, steps)).toEqual({ stopped: false, left: [] });
+    expect(t.world.did).toEqual(["project", "repository", "repository"]);
+    expect(t.printed().slice(-4)).toEqual([
+      "  ✓ 1  project",
+      "  +    I will also make the repository",
+      "  !    Only you can: let Vercel see it.",
+      "  ✓    repository",
+    ]);
+  });
+
+  it("does not name what the owner has done when a later step stops it", async () => {
+    const t = await table({ typed: ["y", ""] });
+    const steps = [
+      t.step("branches", { state: owner("remove preview.", { pause: true }) }),
+      t.step("mail", {
+        onDo: () => {
+          throw new Error("exit 1");
+        },
+      }),
+    ];
+    const ask = t.run.ask;
+    t.run.ask = async (question, options) => {
+      if (question.includes("Press Enter")) t.world.states.branches = done;
+      return ask(question, options);
+    };
+    expect(await runSteps(t.run, steps)).toEqual({ stopped: true, left: [] });
+    expect(t.world.did).toEqual(["mail"]);
   });
 
   it("goes on when the owner skips", async () => {
@@ -411,7 +558,6 @@ describe("runSteps", () => {
         },
       }),
       t.step("settings"),
-      // An app this run took live still waits for its owner.
       t.step("repository", {
         live: true,
         onDo: () => {
@@ -425,6 +571,27 @@ describe("runSteps", () => {
       left: ["There is no settings: make one."],
     });
     expect(t.world.did).toEqual(["deploy", "repository", "repository"]);
+  });
+
+  it("still waits for the owner of an app this run took live", async () => {
+    const t = await table({ typed: ["y", ""] });
+    const steps = [
+      t.step("deploy", {
+        onDo: () => {
+          t.world.live = true;
+          t.world.states.deploy = done;
+        },
+      }),
+      t.step("repository", { state: owner("let Vercel see it.", { pause: true }) }),
+    ];
+    const ask = t.run.ask;
+    t.run.ask = async (question, options) => {
+      if (question.includes("Press Enter")) t.world.states.repository = done;
+      return ask(question, options);
+    };
+    expect(await runSteps(t.run, steps)).toEqual({ stopped: false, left: [] });
+    expect(t.questions()).toEqual([GO_AHEAD, expect.stringMatching(/^Press Enter/)]);
+    expect(t.printed().at(-1)).toBe("  ✓    repository");
   });
 
   it("says everything is in place when nothing is left", async () => {

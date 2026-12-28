@@ -15,8 +15,7 @@ const processSeams: LaunchSeams = {
 
 /** What the run ends by saying, and its exit code. */
 function ending(run: Run, { stopped, left }: { stopped: boolean; left: string[] }): number {
-  // A run that stopped has said where, and the next one looks at the rest again.
-  if (!stopped && left.length > 0) {
+  if (left.length > 0) {
     run.log("");
     run.log("Still to do:");
     for (const item of left) run.log(inset("  ", item));

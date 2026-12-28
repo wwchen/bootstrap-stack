@@ -32,22 +32,24 @@ const allowed = (run: Run, state: Todo) => !run.live || state.live === true;
 async function lookAtAll(run: Run, steps: LaunchStep[]): Promise<LaunchState[] | undefined> {
   const states: LaunchState[] = [];
   const needs = new Set<string>();
+  let failure: string | undefined;
   for (const step of steps) {
     try {
       states.push(await step.look());
     } catch (error) {
       if (error instanceof Stopped) throw error;
       if (!(error instanceof Unanswered)) {
-        run.log(`${step.name}: ${messageOf(error)}`);
-        return undefined;
+        failure = `${step.name}: ${messageOf(error)}`;
+        break;
       }
       needs.add(error.message);
     }
   }
-  if (needs.size === 0) return states;
-  run.log("This run needs:");
+  // The needs come first: a step passed over for want of an answer may be why a later look failed.
+  if (needs.size > 0) run.log("This run needs:");
   for (const need of needs) run.log(`  ${need}`);
-  return undefined;
+  if (failure !== undefined) run.log(failure);
+  return needs.size === 0 && failure === undefined ? states : undefined;
 }
 
 /** Lists what will be done, and what of it came from the environment, and resolves to whether the owner said yes. */
@@ -90,22 +92,35 @@ async function lookListDo(run: Run, steps: LaunchStep[], left: string[]): Promis
     return { step, state, number: listed ? lines.push(state.line) : undefined };
   });
 
+  /** Names once what this run leaves missing. */
+  const leave = (state: LaunchState) => {
+    if (state.is === "done") return;
+    const text = state.is === "owner" ? state.what : state.byHand;
+    if (!left.includes(text)) left.push(text);
+  };
+  /** Stops ahead of the step at `next`, and leaves what the looks found missing from there on. What was on the list is not named: running again does it. */
+  const stopAt = (next: number) => {
+    for (const { state, number } of found.slice(next)) if (!number) leave(state);
+    return false;
+  };
+
   // One yes a run. With nothing on the list it is asked for only when what the owner did by hand leaves something to make.
   let agreed = false;
-  const agree = async (what: string[]) => {
-    agreed ||= await goAhead(run, what);
-    return agreed;
-  };
-  if (lines.length > 0 && !(await agree(lines))) return false;
+  if (lines.length > 0) {
+    agreed = await goAhead(run, lines);
+    if (!agreed) return stopAt(0);
+  }
 
   // Whether a step, or the owner, has changed something since every step was looked at.
   let changed = false;
-  for (const { step, state: first, number } of found) {
+  for (const [index, { step, state: first, number }] of found.entries()) {
     const label = String(number ?? "").padStart(String(lines.length).length);
-    const lead = (mark: "✓" | "!" | "✗") => `  ${mark} ${label}  `;
+    const lead = (mark: "✓" | "!" | "✗" | "+") => `  ${mark} ${label}  `;
     let state = first;
     // Whether the run has done this step, or waited for its owner.
     let begun = false;
+    // The line last shown for a step that was not on the list.
+    let shown: string | undefined;
     try {
       if (changed) state = await step.look();
       while (state.is !== "done") {
@@ -113,7 +128,7 @@ async function lookListDo(run: Run, steps: LaunchStep[], left: string[]): Promis
           // What an app was already live without is not worth waiting for.
           const pause = state.pause === true && (begun || !liveBefore);
           if (!(await waitForOwner(run, lead("!"), state, pause))) {
-            left.push(state.what);
+            leave(state);
             break;
           }
           begun = changed = true;
@@ -121,16 +136,22 @@ async function lookListDo(run: Run, steps: LaunchStep[], left: string[]): Promis
           continue;
         }
         if (!allowed(run, state)) {
-          left.push(state.byHand);
+          leave(state);
           break;
         }
-        if (!(await agree([state.line]))) return false;
+        if (!agreed) {
+          agreed = await goAhead(run, [state.line]);
+          if (!agreed) return stopAt(index + 1);
+        } else if (!number && state.line !== shown) {
+          run.log(inset(lead("+"), `I will also ${state.line}`));
+        }
+        shown = state.line;
         begun = changed = true;
         state = (await step.do()) ?? (await step.look());
         if (state.is === "todo") {
           const unchanged = `${step.name}: it ran, and "${state.line}" is still to do.`;
           run.log(inset(lead("✗"), unchanged));
-          return false;
+          return stopAt(index + 1);
         }
       }
     } catch (error) {
@@ -138,7 +159,7 @@ async function lookListDo(run: Run, steps: LaunchStep[], left: string[]): Promis
       const needs = error instanceof Unanswered ? "this run needs " : "";
       run.log(inset(lead("✗"), `${step.name}: ${needs}${messageOf(error)}`));
       run.log("Run this again to carry on from here.");
-      return false;
+      return stopAt(index + 1);
     }
     if (state.is === "done" && (number || begun)) {
       run.log(inset(lead("✓"), state.detail ?? step.name));
@@ -149,7 +170,7 @@ async function lookListDo(run: Run, steps: LaunchStep[], left: string[]): Promis
 }
 
 /**
- * Looks at every step, lists those to do, and after one yes does each in order. `stopped` when it did not get to the end, for a reason it has printed; `left` is what is still to do, in the steps' order.
+ * Looks at every step, lists those to do, and after one yes does each in order. `stopped` when it did not get to the end, for a reason it has printed; `left` is what the run leaves missing, in the steps' order; of a run that stopped, without the listed steps it did not get to.
  */
 export async function runSteps(
   run: Run,

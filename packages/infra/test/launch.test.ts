@@ -95,6 +95,27 @@ describe("stack launch", () => {
     expect(out.at(-1)).toBe("Google's keys go in Vercel.");
   });
 
+  it("names what is missing when it stops too", async () => {
+    const { ctx, out } = fakeContext({
+      cwd: appFolder(),
+      answer: signedIn,
+      packages: [
+        brings("@wwchen/stack-notify", {
+          steps: [
+            step("mail", { is: "owner", what: "add these records" }),
+            step("branches", { is: "todo", line: "make preview", byHand: "" }),
+          ],
+        }),
+      ],
+    });
+    expect(await launch(ctx, [])).toBe(1);
+    expect(out.filter((line) => line !== "").slice(-3)).toEqual([
+      "Nothing was made. Run it again with --yes to go ahead.",
+      "Still to do:",
+      "  add these records",
+    ]);
+  });
+
   it("exits 1 when a step stops it", async () => {
     const { ctx, out } = fakeContext({
       cwd: appFolder(),
