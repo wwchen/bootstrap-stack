@@ -32,6 +32,7 @@ export async function run(argv: string[], deps: FakeDeps): Promise<number> {
     exec: (command, args, options) => deps.exec(command, args, options),
     log: (message) => deps.log(message),
     error: (message) => deps.error(message),
+    ask: async () => undefined,
     importApp: (path) => importModule(pathToFileURL(join(deps.cwd, path)).href),
     packages: [],
   };

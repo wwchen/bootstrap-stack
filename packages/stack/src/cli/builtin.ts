@@ -44,7 +44,7 @@ const STARTER_FILES = ["src/lib/env.ts", "next.config.app.ts"] as const;
 const STARTER_SECTION = "Files the app writes";
 
 /**
- * The core's own commands, checks, doctor check, blocks and files, as the package the host always runs first: `sync` (also run as `sync-blocks`), which loads its module when it runs and writes every composed package's blocks, files and generated modules; `check`, which loads its module when it runs, checks that sync is current and runs every package's checks; its check for a policy of the app's own, and its checks that the app has the files its owned files import; the check of the core's secrets, which a hosting package's `stack doctor` runs; the core's blocks; `next.config.ts` and the health route, which it owns; and its env fragment and resolved settings, for the app's generated modules. It refuses to build with settings that do not resolve.
+ * The core's own commands, checks, doctor check, blocks and files, as the package the host always runs first: `sync` (also run as `sync-blocks`), which loads its module when it runs and writes every composed package's blocks, files and generated modules; `check`, which loads its module when it runs, checks that sync is current and runs every package's checks; its check for a policy of the app's own, and its checks that the app has the files its owned files import; the check of the core's secrets, which a hosting package's `stack doctor` runs; its part in `stack launch`, which loads its module when it runs; the core's blocks; `next.config.ts` and the health route, which it owns; and its env fragment and resolved settings, for the app's generated modules. It refuses to build with settings that do not resolve.
  */
 export function builtinPackage(settings?: CoreSettings): StackPackage {
   return {
@@ -56,6 +56,7 @@ export function builtinPackage(settings?: CoreSettings): StackPackage {
     },
     checks: [ownPolicy, ...starterFileChecks(CORE_PACKAGE, STARTER_SECTION, STARTER_FILES)],
     doctorChecks: [previewOwnSecrets],
+    launch: async (run) => (await import("./launch.ts")).coreLaunch(run),
     blocks: packageBlocks(BLOCKS, Object.values(BLOCK_FILES)),
     files: OWNED_FILES.map((path) => ({ path, source: new URL(path, FILES) })),
     runtime: {

@@ -23,6 +23,7 @@ export function fakeContext(
     },
     log: (m) => out.push(m),
     error: (m) => err.push(m),
+    ask: async () => undefined,
     importApp: async () => ({}),
     packages: opts.packages ?? [],
   };

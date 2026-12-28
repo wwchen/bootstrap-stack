@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { Env, ExecOptions, ExecResult } from "../stack/contracts.ts";
+import type { CommandContext, Env, ExecOptions, ExecResult } from "../stack/contracts.ts";
 
 /** The stack's own package.json, for the installed version. It sits two levels above both `src/cli/` and `dist/cli/`. */
 export const STACK_PACKAGE = JSON.parse(
@@ -19,6 +19,8 @@ export type CliDeps = {
   cwd: string;
   log?(message: string): void;
   error?(message: string): void;
+  /** Asks at the terminal; by default there is none, and it answers undefined. */
+  ask?: CommandContext["ask"];
   /** Imports the app's own TypeScript (`stack.config.ts`, a package's `./stack` entry) with Node's type stripping. */
   importModule?(specifier: string): Promise<Record<string, unknown>>;
 };
@@ -29,6 +31,7 @@ export function resolveDeps(deps: CliDeps): Cli {
   return {
     log: (message) => console.log(message),
     error: (message) => console.error(message),
+    ask: async () => undefined,
     importModule: (specifier) => import(specifier),
     ...deps,
   };

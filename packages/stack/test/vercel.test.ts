@@ -1,17 +1,22 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ExecOptions } from "../src/stack/contracts.ts";
 import {
+  allEnvs,
   envVarMeta,
   linkedProject,
   listEnvs,
   nonEmptyString,
   previewOwnSecretsCheck,
+  readEnvValue,
   readJsonFile,
   type VercelContext,
   vercelApi,
+  vercelCreate,
+  vercelList,
+  writeProjectLink,
 } from "../src/vercel/index.ts";
 
 const FAKE = "FAKE-VALUE-NEVER-PRINTED";
@@ -117,6 +122,98 @@ describe("listEnvs", () => {
     expect(listed.truncated).toBe(true);
     expect(listed.envs.map((v) => [v.key, v.target])).toEqual([["A", ["preview"]]]);
     expect(JSON.stringify(listed)).not.toContain(FAKE);
+  });
+});
+
+describe("vercelList", () => {
+  it("reads every page of a list", async () => {
+    const items = [{ id: "prj_1" }, { id: "prj_2" }];
+    const { ctx, calls } = vercel(() => ({ stdout: JSON.stringify(items), code: 0 }));
+    expect(await vercelList(ctx, "/v9/projects?teamId=team_1")).toEqual(items);
+    expect(calls.map((c) => c.args)).toEqual([
+      ["api", "/v9/projects?teamId=team_1", "--paginate", "--raw"],
+    ]);
+    const single = vercel(() => ({ stdout: JSON.stringify({ projects: items }), code: 0 }));
+    await expect(vercelList(single.ctx, "/v9/projects?teamId=team_1")).rejects.toThrow(
+      "vercel api /v9/projects did not answer with a list.",
+    );
+  });
+});
+
+describe("allEnvs", () => {
+  it("lists every page's metadata in the team's scope, and no value", async () => {
+    const { ctx, calls } = vercel(() => ({
+      stdout: JSON.stringify([
+        { id: "env_1", key: "A", type: "encrypted", target: ["production"], value: FAKE },
+        { id: "env_2", key: "B", type: "sensitive", target: "preview", value: FAKE },
+      ]),
+      code: 0,
+    }));
+    const envs = await allEnvs(ctx, { id: "prj_1", query: "?teamId=team_1" });
+    expect(calls.map((c) => c.args)).toEqual([
+      ["api", "/v10/projects/prj_1/env?teamId=team_1", "--paginate", "--raw"],
+    ]);
+    expect(envs.map((v) => [v.id, v.key, v.target])).toEqual([
+      ["env_1", "A", ["production"]],
+      ["env_2", "B", ["preview"]],
+    ]);
+    expect(JSON.stringify(envs)).not.toContain(FAKE);
+  });
+});
+
+describe("readEnvValue", () => {
+  it("reads one value, and undefined for one Vercel will not show", async () => {
+    const project = { id: "prj_1", query: "?teamId=team_1" };
+    const read = async (answer: object) => {
+      const { ctx, calls } = vercel(() => ({ stdout: JSON.stringify(answer), code: 0 }));
+      const value = await readEnvValue(ctx, project, "env_1");
+      expect(calls.map((c) => c.args)).toEqual([
+        ["api", "/v1/projects/prj_1/env/env_1?teamId=team_1", "--raw"],
+      ]);
+      return value;
+    };
+    expect(await read({ id: "env_1", type: "encrypted", value: "a@example.com" })).toBe(
+      "a@example.com",
+    );
+    expect(await read({ id: "env_1", type: "sensitive" })).toBeUndefined();
+    expect(await read({ id: "env_1", type: "sensitive", value: "" })).toBeUndefined();
+  });
+});
+
+describe("vercelCreate", () => {
+  it("creates with the body on stdin", async () => {
+    const { ctx, calls } = vercel(() => ({ stdout: JSON.stringify({ id: "prj_1" }), code: 0 }));
+    const body = { name: "my-app", framework: "nextjs" };
+    expect(await vercelCreate(ctx, "/v11/projects?teamId=team_1", body)).toEqual({ id: "prj_1" });
+    expect(calls).toEqual([
+      {
+        args: ["api", "/v11/projects?teamId=team_1", "-X", "POST", "--input", "-", "--raw"],
+        options: { input: JSON.stringify(body) },
+      },
+    ]);
+  });
+
+  it("names the endpoint and exit code of a failed call, never what was sent or answered", async () => {
+    const { ctx } = vercel(() => ({ stdout: FAKE, code: 1 }));
+    const failure = await vercelCreate(ctx, "/v11/projects?teamId=team_1", { value: FAKE }).catch(
+      (error: Error) => error.message,
+    );
+    expect(failure).toContain("vercel api /v11/projects failed (exit 1).");
+    expect(failure).not.toContain(FAKE);
+  });
+});
+
+describe("writeProjectLink", () => {
+  it("writes the link and no other file", () => {
+    rmSync(join(dir, ".vercel"), { recursive: true });
+    const written = { projectId: "prj_1", orgId: "team_1", projectName: "my-app" };
+    writeProjectLink(dir, written);
+    expect(readdirSync(dir, { recursive: true }).sort()).toEqual([
+      ".vercel",
+      join(".vercel", "project.json"),
+    ]);
+    expect(readJsonFile(join(dir, ".vercel", "project.json"))).toEqual(written);
+    expect(linkedProject({ cwd: dir })).toEqual({ id: "prj_1", query: "?teamId=team_1" });
   });
 });
 

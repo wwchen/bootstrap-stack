@@ -128,6 +128,7 @@ describe("the auth factory", () => {
         exec: async () => ({ stdout: "", code: 0 }),
         log: () => {},
         error: () => {},
+        ask: async () => undefined,
         importApp: async () => ({}),
         packages: [],
       };

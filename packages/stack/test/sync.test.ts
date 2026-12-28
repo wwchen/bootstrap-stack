@@ -526,6 +526,7 @@ describe("stack sync owned files", () => {
       exec: async () => ({ stdout: "", code: 0 }),
       log: (m) => out.push(m),
       error: (m) => err.push(m),
+      ask: async () => undefined,
       importApp: async () => ({}),
       packages: [...core, ...packages],
     };

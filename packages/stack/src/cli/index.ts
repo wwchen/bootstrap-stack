@@ -2,6 +2,7 @@
 import { spawn } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { terminalAsk } from "./ask.ts";
 import { type Cli, type CliDeps, type ExecOptions, resolveDeps } from "./context.ts";
 import { runCommand } from "./host.ts";
 
@@ -24,7 +25,7 @@ export function exec(command: string, args: string[], options: ExecOptions = {})
     const stdin = options.input === undefined ? "ignore" : "pipe";
     const child = spawn(command, args, {
       env: options.env as NodeJS.ProcessEnv | undefined,
-      stdio: options.inherit ? "inherit" : [stdin, "pipe", "inherit"],
+      stdio: options.inherit ? "inherit" : [stdin, "pipe", options.quiet ? "ignore" : "inherit"],
     });
     if (options.input !== undefined && child.stdin) {
       // A child that exits without reading reports EPIPE here; its exit code says what happened.
@@ -61,5 +62,8 @@ function isEntryPoint(): boolean {
 
 // The one place besides src/env/ that reads process.env.
 if (isEntryPoint()) {
-  process.exit(await runCli(process.argv.slice(2), { env: process.env, exec, cwd: process.cwd() }));
+  const ask = terminalAsk({ input: process.stdin, output: process.stdout });
+  process.exit(
+    await runCli(process.argv.slice(2), { env: process.env, exec, cwd: process.cwd(), ask }),
+  );
 }

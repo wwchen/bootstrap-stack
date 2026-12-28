@@ -11,7 +11,9 @@ function context(opts: Parameters<typeof fakeCli>[0]) {
   const { cwd, env, exec } = t.deps;
   const log = (m: string) => t.out.push(m);
   const error = (m: string) => t.err.push(m);
-  return { ...t, ctx: { cwd, env, exec, log, error, importApp: async () => ({}), packages: [] } };
+  const ask = async () => undefined;
+  const importApp = async () => ({});
+  return { ...t, ctx: { cwd, env, exec, log, error, ask, importApp, packages: [] } };
 }
 
 describe("databaseEnv", () => {

@@ -66,6 +66,17 @@ function pkg(name: string, commands: string[], ran: string[]): StackPackage {
   };
 }
 
+/** A package whose `hello` asks for a hidden key and keeps the answer in `answers`. */
+const asking = (answers: (string | undefined)[]): StackPackage => ({
+  name: "@scope/a",
+  commands: {
+    hello: async () => async (ctx) => {
+      answers.push(await ctx.ask("Key? ", { hidden: true }));
+      return 0;
+    },
+  },
+});
+
 /** A factory for `package`, which ignores its settings. */
 const factoryOf = (package_: StackPackage) => () => package_;
 
@@ -98,6 +109,7 @@ describe("the stack CLI host", () => {
       "@scope/a",
     ]);
     expect(Object.keys(seen.ctx ?? {}).sort()).toEqual([
+      "ask",
       "cwd",
       "env",
       "error",
@@ -109,6 +121,26 @@ describe("the stack CLI host", () => {
     expect(seen.ctx?.cwd).toBe(t.root);
     expect(t.imported).toHaveLength(3);
     expect(t.err).toEqual([]);
+  });
+
+  it("hands a command the question", async () => {
+    const answers: (string | undefined)[] = [];
+    const t = composing({ "@scope/a": factoryOf(asking(answers)) });
+    const asked: unknown[] = [];
+    t.deps.ask = async (question, options) => {
+      asked.push([question, options]);
+      return "typed";
+    };
+    expect(await runCli(["hello"], t.deps)).toBe(0);
+    expect(asked).toEqual([["Key? ", { hidden: true }]]);
+    expect(answers).toEqual(["typed"]);
+  });
+
+  it("answers undefined without one", async () => {
+    const answers: (string | undefined)[] = [];
+    const t = composing({ "@scope/a": factoryOf(asking(answers)) });
+    expect(await runCli(["hello"], t.deps)).toBe(0);
+    expect(answers).toEqual([undefined]);
   });
 
   it("runs with no stack.config.ts and says nothing on stderr", async () => {

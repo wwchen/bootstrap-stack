@@ -6,6 +6,9 @@ import {
   type Export,
   FILES_RECORD,
   GENERATED,
+  type LaunchPart,
+  type LaunchQuestion,
+  type LaunchState,
   type OwnedFile,
   type PackageSettings,
   type SettingsExport,
@@ -40,6 +43,57 @@ describe("contract types", () => {
     // @ts-expect-error runtime.env is an Export, not a string
     const bad: StackPackage = { name: "p", runtime: { env: "dbEnv" } };
     expect(bad.name).toBe("p");
+  });
+
+  it("a package's launch returns tools, variables and steps", () => {
+    const states: LaunchState[] = [
+      { is: "done", detail: "my-app" },
+      { is: "todo", line: "create the project", byHand: "create it", live: true },
+      { is: "owner", what: "make the keys", where: "https://example.com", pause: true },
+    ];
+    const pkg: StackPackage = {
+      name: "p",
+      launch: async (run) => ({
+        tools: [
+          {
+            service: "Example",
+            command: "example",
+            install: "npm install --global example",
+            minimum: "1.0.0",
+            signIn: ["login"],
+            account: async (exec) => (await exec("example", ["whoami"], { quiet: true })).stdout,
+          },
+        ],
+        variables: [
+          { name: "A", environments: ["production", "preview"], readable: true, value: "made" },
+          {
+            name: "B",
+            environments: ["preview"],
+            optional: true,
+            value: async () => run.given("B"),
+          },
+        ],
+        steps: [
+          {
+            name: "s",
+            when: "before-settings",
+            asks: true,
+            look: async () => states[0] as LaunchState,
+            do: async () => undefined,
+          },
+        ],
+      }),
+    };
+    expectTypeOf(pkg.launch).returns.toEqualTypeOf<Promise<LaunchPart>>();
+    expect(pkg.launch).toBeTypeOf("function");
+  });
+
+  it("a launch question is answered by an option or by a secret's variable, never both", () => {
+    const option: LaunchQuestion = { question: "Name?", option: "project" };
+    const secret: LaunchQuestion = { question: "Key?", secret: "EXAMPLE_KEY" };
+    // @ts-expect-error a secret has no option: arguments are visible to other programs
+    const both: LaunchQuestion = { question: "Key?", option: "key", secret: "EXAMPLE_KEY" };
+    expect([option, secret, both].map((q) => q.question)).toEqual(["Name?", "Key?", "Key?"]);
   });
 });
 
