@@ -10,7 +10,7 @@ Peers: [`@wwchen/stack`](../stack) and [`@wwchen/stack-db`](../db), at this pack
 | `@wwchen/stack-auth/better-auth` | `betterAuthProvider` (magic link, optional Google, opt-in `signUp` that opens sign-up, opt-in `emailAndPassword` reached through `createAuth`'s `signInWithPassword` and `password`), `authTables`, the user-management errors |
 | `@wwchen/stack-auth/env` | `authEnv`, the env fragment for `defineEnv`: `BETTER_AUTH_SECRET` (required in production), `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (both or neither), `PREVIEW_SIGN_IN_SECRET` (optional, at least 32 characters, for Preview only); its test values, a test-only secret, reach the app's tests through `stackVitestConfig(…, { fragments })` |
 | `@wwchen/stack-auth/proxy` | `sessionProxy` and `proxyMatcher` for the app's `src/proxy.ts` |
-| `@wwchen/stack-auth/stack` | `authSettings({ auth, signInPath, publicPaths, assume })` for the app's `stack.config.ts`, and the default export, sign-in's factory, which needs those settings: the `user:create`, `user:role` and `user:remove` commands, its `stack doctor` checks, and sign-in's agent rules and `.env.example` variables, written by `stack sync`; `auth` loads the app's auth object, only when a command runs |
+| `@wwchen/stack-auth/stack` | `authSettings({ auth, signInPath, publicPaths, assume })` for the app's `stack.config.ts`, and the default export, sign-in's factory, which needs those settings: the `user:create`, `user:first-admin`, `user:role` and `user:remove` commands, its `stack doctor` checks, and sign-in's agent rules and `.env.example` variables, written by `stack sync`; `auth` loads the app's auth object, only when a command runs |
 
 An app reaches Better Auth only through `createAuth`: the provider does not hand out the instance behind it. A session carries `createdAt`, when it signed in, which decides whether a password may be replaced without the current one.
 
@@ -18,7 +18,7 @@ An app reaches Better Auth only through `createAuth`: the provider does not hand
 
 ## What it adds to an app
 
-- Commands: `stack user:create`, `stack user:role` and `stack user:remove` (below).
+- Commands: `stack user:create`, `stack user:first-admin`, `stack user:role` and `stack user:remove` (below).
 - `stack doctor` checks: a warning when `BETTER_AUTH_SECRET` or `GOOGLE_CLIENT_SECRET` is one variable for Production and Preview, and the three about `PREVIEW_SIGN_IN_SECRET` (below).
 - Files it owns, written by `stack sync` and recorded in `stack.files.json`: `src/proxy.ts`, `src/app/api/auth/[...all]/route.ts`, `src/app/api/auth/without-mail/route.ts`, `src/app/(auth)/actions.ts` and the components `src/app/(auth)/assume-banner.tsx`, `assume-picker.tsx` and `sign-in-without-mail.tsx`. The routes, the actions and the components import the app's `auth` from `src/lib/auth.ts` (below), and `src/proxy.ts` the settings from `src/stack/settings.ts`.
 - The request hook, `src/proxy.ts`: every page sends a visitor without a session to the sign-in page, but for the sign-in page itself and the pages the app opens to anyone ("The sign-in page's address, and the pages anyone may see", below).
@@ -90,10 +90,11 @@ With `defineStack({ settings: [authSettings({ auth: () => import("./src/lib/auth
 | Command | Does |
 |---|---|
 | `stack user:create <email> [--admin] [--preview]` | adds a user through the app's auth object; `--preview` adds your own email to the shared `preview` branch so you can sign in on a preview (`docs/runbook.md`, "Signing in on a preview") |
+| `stack user:first-admin <email>` | makes the address an admin while nobody is one, adding the user or changing their role; with an admin there already it changes nothing, and says so without naming anyone. `stack user:first-admin --check` changes nothing: the last line it prints is `yes` or `no`, whether there is an admin |
 | `stack user:role <email> <admin\|user> [--preview]` | changes a user's role through the app's auth object; never leaves the app without an admin |
 | `stack user:remove <email> [--preview]` | removes a user through the app's auth object, with their sessions and linked accounts; refuses the last admin, and an email no user has is an error. A row of the app's own tables that references the user goes as its foreign key's `on delete` says; with no `on delete`, the removal fails with the database's error and nothing is removed |
 
-All three work on your Neon dev branch, as `stack with-neon` does, unless `DATABASE_URL` or `ENV_FILE` names another database; the app's `.env` fills in only what is still unset.
+All four work on your Neon dev branch, as `stack with-neon` does, unless `DATABASE_URL` or `ENV_FILE` names another database; the app's `.env` fills in only what is still unset.
 
 `stack doctor` (from [`@wwchen/stack-infra`](../infra)) runs auth's checks too: a warning when `BETTER_AUTH_SECRET` or `GOOGLE_CLIENT_SECRET` is one variable for Production and Preview, and the three below.
 

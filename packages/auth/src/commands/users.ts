@@ -1,5 +1,7 @@
 // `stack user:create <email> [--admin] [--preview]` adds a real user to sign in as, through the app's own auth object (the loader `authSettings({ auth })` gives `stack.config.ts`). Sign-in creates a user only where the app opens sign-up, and never an admin; this is how the first admin exists. A duplicate email is an error, not a silent no-op.
 //
+// `stack user:first-admin <email>` makes someone an admin only while nobody is one, and `--check` says whether anyone is: what `stack launch` runs against production, and safe to run twice.
+//
 // `stack user:role <email> <admin|user> [--preview]` changes an existing user's role the same way.
 //
 // `stack user:remove <email> [--preview]` removes a user, with their sessions and linked accounts, the same way.
@@ -9,6 +11,7 @@
 // The `stack` CLI loads this module only when one of these commands runs, so it may load the database package's branch helpers.
 import type { CommandContext } from "@wwchen/stack";
 import { databaseEnv, loadAppEnv } from "@wwchen/stack-db/branches";
+import { normaliseEmail } from "../email.ts";
 import type { StackAuth } from "../index.ts";
 import type { AppUser, Role } from "../types.ts";
 
@@ -18,6 +21,7 @@ export type AuthUsers = Pick<StackAuth, "users">;
 export type AuthLoader = () => Promise<AuthUsers>;
 
 const PREVIEW_FLAG = "--preview";
+const CHECK_FLAG = "--check";
 const NOT_AUTH = "stack.config.ts: the `auth` setting must load a StackAuth.";
 
 /**
@@ -64,6 +68,59 @@ export async function userCreate(
     }
     throw error;
   }
+}
+
+/** What `user:first-admin` says when it changes nothing, which `stack launch` tells from its other answer. */
+export const HAS_ADMIN = "There is an admin already. Nothing changed.";
+
+const isAdmin = ({ role }: AppUser) => role === "admin";
+
+/**
+ * `stack user:first-admin <email>`: makes the address an admin when nobody is one, adding the user or changing their role; when someone is, it changes nothing and does not say who. `--check` changes nothing either: its last line is `yes` or `no`, whether there is an admin.
+ */
+export async function userFirstAdmin(
+  ctx: CommandContext,
+  args: string[],
+  load: AuthLoader,
+): Promise<number> {
+  const check = args.includes(CHECK_FLAG);
+  const [email, ...rest] = args.filter((arg) => arg !== CHECK_FLAG);
+  if (check ? args.length > 1 : !email || rest.length > 0) {
+    ctx.error("usage: stack user:first-admin <email> | --check");
+    return 2;
+  }
+
+  const users = await appUsers(ctx, false, load);
+  if (!users.list || !users.add || !users.setRole || !users.remove) throw new Error(NOT_AUTH);
+  const before = await users.list();
+  const hasAdmin = before.some(isAdmin);
+  if (check) {
+    ctx.log(hasAdmin ? "yes" : "no");
+    return 0;
+  }
+  if (hasAdmin) {
+    ctx.log(HAS_ADMIN);
+    return 0;
+  }
+
+  const wanted = normaliseEmail(email);
+  const there = before.find((user) => user.email === wanted);
+  if (there) await users.setRole(there.id, "admin");
+  const { id } = there ?? (await users.add(email, "admin"));
+
+  // Someone else may have become an admin since the list was read: then this one is put back as it was. Of two that find each other here, the app's rule that it keeps its last admin leaves one.
+  const others = (await users.list()).some((user) => isAdmin(user) && user.id !== id);
+  if (others) {
+    try {
+      await (there ? users.setRole(id, "user") : users.remove(id));
+      ctx.log(HAS_ADMIN);
+      return 0;
+    } catch (error) {
+      if (!(error instanceof Error && error.name === "LastAdminError")) throw error;
+    }
+  }
+  ctx.log(`${wanted} is the first admin. They can sign in now.`);
+  return 0;
 }
 
 const ROLES: readonly Role[] = ["admin", "user"];

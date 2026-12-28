@@ -2,11 +2,12 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import type { Env } from "@wwchen/stack";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { AuthUsers } from "../src/commands/users.ts";
 import type { StackAuth } from "../src/index.ts";
 import auth from "../src/stack.ts";
 import type { AppUser, Role } from "../src/types.ts";
+import { type AuthHarness, fixtureTables, startAuth } from "./helpers/auth.ts";
 import { hostOf, neonContext } from "./helpers/neon.ts";
 
 const LOCAL = { DATABASE_URL: "postgres://u:p@127.0.0.1:5432/app" };
@@ -43,7 +44,7 @@ function app(
     },
   });
   t.ctx.packages = [composed];
-  const run = async (name: "user:create" | "user:role" | "user:remove", args: string[]) =>
+  const run = async (name: keyof typeof composed.commands, args: string[]) =>
     (await composed.commands[name]())(t.ctx, args);
   return { ...t, databaseUrls, run };
 }
@@ -435,5 +436,155 @@ describe("stack user:remove", () => {
     await expect(t.run("user:remove", ["a@b.co"])).rejects.toThrow(
       "stack.config.ts: the `auth` setting must load a StackAuth.",
     );
+  });
+});
+
+describe("stack user:first-admin", () => {
+  let h: AuthHarness;
+  beforeAll(async () => {
+    h = await startAuth();
+  });
+  afterAll(() => h.stop());
+  beforeEach(async () => {
+    await h.database.db.delete(fixtureTables.appUser);
+  });
+
+  type Users = StackAuth["users"];
+  const HAS_ADMIN = "There is an admin already. Nothing changed.";
+  /** Everyone in the database, as "email role". */
+  const people = async () =>
+    (await h.provider.users.list()).map(({ email, role }) => `${email} ${role}`);
+  /** The app over the suite's database, with `over` in place of some of its users' methods. */
+  const real = (over: Partial<Users> = {}) => app({ ...h.provider.users, ...over });
+
+  it("makes the first admin, adding the user", async () => {
+    await h.provider.users.add("member@example.com");
+    const undo = () => Promise.reject(new Error("nothing is to be undone"));
+    const t = real({ remove: undo, setRole: undo });
+    expect(await t.run("user:first-admin", [" You@Example.com "])).toBe(0);
+    expect(await people()).toEqual(["member@example.com user", "you@example.com admin"]);
+    expect(t.out).toEqual(["you@example.com is the first admin. They can sign in now."]);
+    expect(t.databaseUrls).toEqual([LOCAL.DATABASE_URL]);
+  });
+
+  it("makes a user who is there the first admin", async () => {
+    const { id } = await h.provider.users.add("you@example.com");
+    const t = real();
+    expect(await t.run("user:first-admin", ["You@Example.com"])).toBe(0);
+    expect(await h.provider.users.list()).toMatchObject([{ id, role: "admin" }]);
+    expect(t.out).toEqual(["you@example.com is the first admin. They can sign in now."]);
+  });
+
+  it("changes nothing when there is an admin", async () => {
+    await h.provider.users.add("boss@example.com", "admin");
+    await h.provider.users.add("member@example.com");
+    // One who is not there, one who is, and the admin.
+    for (const email of ["you@example.com", "member@example.com", "boss@example.com"]) {
+      const t = real();
+      expect(await t.run("user:first-admin", [email])).toBe(0);
+      expect(await people()).toEqual(["boss@example.com admin", "member@example.com user"]);
+      expect(t.out).toEqual([HAS_ADMIN]);
+      expect(t.err).toEqual([]);
+    }
+  });
+
+  it("leaves everyone as they were when someone else becomes an admin meanwhile", async () => {
+    const { users } = h.provider;
+    const other = () => users.add("boss@example.com", "admin");
+    const adding = real({
+      add: async (...args) => {
+        await other();
+        return users.add(...args);
+      },
+    });
+    expect(await adding.run("user:first-admin", ["you@example.com"])).toBe(0);
+    expect(await people()).toEqual(["boss@example.com admin"]);
+    expect(adding.out).toEqual([HAS_ADMIN]);
+
+    await h.database.db.delete(fixtureTables.appUser);
+    await users.add("you@example.com");
+    let first = true;
+    const changing = real({
+      setRole: async (...args) => {
+        if (first) await other();
+        first = false;
+        return users.setRole(...args);
+      },
+    });
+    expect(await changing.run("user:first-admin", ["you@example.com"])).toBe(0);
+    expect(await people()).toEqual(["you@example.com user", "boss@example.com admin"]);
+    expect(changing.out).toEqual([HAS_ADMIN]);
+  });
+
+  it("leaves one admin when two are made at once", async () => {
+    // Neither looks again before both are made.
+    let made = 0;
+    let bothMade = () => {};
+    const both = new Promise<void>((resolve) => {
+      bothMade = resolve;
+    });
+    const together = () =>
+      real({
+        add: async (...args) => {
+          const user = await h.provider.users.add(...args);
+          made += 1;
+          if (made === 2) bothMade();
+          await both;
+          return user;
+        },
+      });
+    const runs = [together(), together()];
+    const emails = ["you@example.com", "boss@example.com"];
+    const codes = await Promise.all(
+      runs.map((t, at) => t.run("user:first-admin", [emails[at] as string])),
+    );
+    expect(codes).toEqual([0, 0]);
+    const [left, ...others] = await people();
+    expect(others).toEqual([]);
+    const kept = emails.findIndex((email) => left === `${email} admin`);
+    expect(runs[kept]?.out).toEqual([`${emails[kept]} is the first admin. They can sign in now.`]);
+    expect(runs[1 - kept]?.out).toEqual([HAS_ADMIN]);
+  });
+
+  it("--check says yes or no and nothing else", async () => {
+    const check = async () => {
+      const t = real();
+      expect(await t.run("user:first-admin", ["--check"])).toBe(0);
+      expect(t.err).toEqual([]);
+      return t.out;
+    };
+    await h.provider.users.add("member@example.com");
+    expect(await check()).toEqual(["no"]);
+    await h.provider.users.add("boss@example.com", "admin");
+    expect(await check()).toEqual(["yes"]);
+    expect(await people()).toEqual(["member@example.com user", "boss@example.com admin"]);
+  });
+
+  it.each([[[]], [["you@example.com", "boss@example.com"]], [["--check", "you@example.com"]]])(
+    "refuses no email, or two: %j",
+    async (args) => {
+      const t = real();
+      expect(await t.run("user:first-admin", args)).toBe(2);
+      expect(t.err).toEqual(["usage: stack user:first-admin <email> | --check"]);
+      expect(t.out).toEqual([]);
+      expect(t.databaseUrls).toEqual([]);
+      expect(await people()).toEqual([]);
+    },
+  );
+
+  it("refuses what is no address, adding no one", async () => {
+    const t = real();
+    await expect(t.run("user:first-admin", ["you"])).rejects.toThrow(
+      '"you" is not a valid email address',
+    );
+    expect(await people()).toEqual([]);
+  });
+
+  it("fails clearly when the auth loader returns no auth object", async () => {
+    for (const args of [["you@example.com"], ["--check"]]) {
+      await expect(app(undefined).run("user:first-admin", args)).rejects.toThrow(
+        "stack.config.ts: the `auth` setting must load a StackAuth.",
+      );
+    }
   });
 });
