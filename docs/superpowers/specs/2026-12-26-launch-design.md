@@ -1,6 +1,6 @@
 # Going live in one sitting: `stack launch`
 
-Date: 2026-12-26 · Status: proposed
+Date: 2026-12-26 · Status: approved 2026-12-28
 
 Project 3 of `2026-12-21-three-kinds-of-app-roadmap.md`: one command that takes an app from the template to a live URL, does each step it can, and names each one only its owner can do. It lives in `@wwchen/stack-infra`, with a part in every package that has something to set up.
 
@@ -226,13 +226,13 @@ Each package lists its variables; infra sets them all, each value on the tool's 
 - **variables:** the name, the environments, whether it can be read, and where the value comes from: made, asked, or a step's result;
 - **steps:** a name, whether it goes before the settings or after the deploy, *look* and *do*.
 
-Infra runs the packages in the order the `stack` command already composes them. A step's result reaches the variables that name it, and nothing else. A step can ask while it runs, as Google's does. `@wwchen/stack-notify` imports no stack package, so its part is plain data and functions with the shape written out, as its doctor's check is.
+Infra runs the packages in the order the `stack` command already composes them, with a step that asks while it runs, as Google's does, ahead of those that do not. A step's result reaches the variables that name it, and nothing else. `@wwchen/stack-notify` imports no stack package, so its part is plain data and functions with the shape written out, as its doctor's check is.
 
 The command's context gains a way to ask a question, with an answer that can be hidden, and tests replace it as they replace `exec`.
 
 ## Answering up front
 
-Every question has an option: `--repo`, `--team`, `--neon-org`, `--neon-project`, `--region`, `--mail-from`, `--admin` and `--yes`. A secret has none, because arguments are visible to other programs: it is read from the variable of the same name in `launch`'s own environment, and the list says so before the yes, because it may be another app's. With no terminal, `launch` asks nothing and opens no browser: it lists what it still needs, or what only the owner can do, and exits 1.
+Every question has an option: `--repo`, `--team`, `--project`, `--neon-org`, `--neon-project`, `--region`, `--mail-from`, `--admin` and `--yes`. A secret has none, because arguments are visible to other programs: it is read from the variable of the same name in `launch`'s own environment, and the list says so before the yes, because it may be another app's. With no terminal, `launch` asks nothing and opens no browser: it lists what it still needs, or what only the owner can do, and exits 1.
 
 ## Constraints
 
