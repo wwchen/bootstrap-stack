@@ -93,6 +93,8 @@ describe("notify", () => {
   it("imports nothing at load", () => {
     const text = readFileSync(new URL("../src/stack.ts", import.meta.url), "utf8");
     expect(text).not.toMatch(/^\s*import\s+(?!type\b)/m);
-    expect(text).not.toMatch(/\bimport\(/);
+    // The part in `stack launch`, when it runs.
+    expect(text.match(/\bimport\([^)]*\)/g)).toEqual(['import("./launch.ts")']);
+    expect(text).toContain('launch: async (run) => (await import("./launch.ts")).mailLaunch(run)');
   });
 });

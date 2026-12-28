@@ -81,6 +81,15 @@ describe("the connections package's ./stack entry", () => {
     ]);
   });
 
+  it("brings stack launch one variable, TOKEN_ENCRYPTION_KEY, made for Production and Preview", async () => {
+    const launch = (await import("../src/stack.ts")).default().launch;
+    expect(await launch()).toEqual({
+      variables: [
+        { name: "TOKEN_ENCRYPTION_KEY", environments: ["production", "preview"], value: "made" },
+      ],
+    });
+  });
+
   // Every `stack` command loads this module, so it loads the core's contracts alone: no drizzle-orm, no node:crypto, no `@wwchen/stack/vercel` (the doctor's checks import it when they run).
   it("loads nothing at load but @wwchen/stack", async () => {
     await import("../src/stack.ts");
