@@ -323,6 +323,8 @@ export async function createRun(
       return value;
     },
 
+    option: (name) => options.answers[name],
+
     async answer(question) {
       const name = question.secret ?? `--${question.option}`;
       const answer =

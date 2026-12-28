@@ -230,6 +230,8 @@ export type LaunchRun = CommandContext & {
   read(name: string, environment: VercelTarget): Promise<string | undefined>;
   /** A variable of launch's own environment. The list names each one taken. */
   given(name: string): string | undefined;
+  /** What an option says up front, `region` for `--region`; undefined when it was not given. For a choice that is not asked about. */
+  option(name: string): string | undefined;
   /** Asks once a run; a second call has the same answer. */
   answer(question: LaunchQuestion): Promise<string>;
   /** A line for the ending that is not something left to do. */

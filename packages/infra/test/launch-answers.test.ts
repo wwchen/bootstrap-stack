@@ -28,6 +28,13 @@ describe("an answer", () => {
     expect(asked).toEqual([]);
   });
 
+  it("says what an option gives, and asks nothing when it gives nothing", async () => {
+    const { run, asked } = await fakeRun({ args: ["--region", "aws-eu-central-1"], typed: [] });
+    expect(run.option("region")).toBe("aws-eu-central-1");
+    expect(run.option("neon-project")).toBeUndefined();
+    expect(asked).toEqual([]);
+  });
+
   it("asks once a run", async () => {
     const { run, asked } = await fakeRun({ typed: ["a@example.com", ""] });
     expect(await run.answer(mailFrom)).toBe("a@example.com");

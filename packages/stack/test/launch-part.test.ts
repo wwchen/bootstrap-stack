@@ -32,6 +32,7 @@ function run(packages: StackPackage[] = []): LaunchRun {
     has: refuse,
     read: async () => refuse(),
     given: refuse,
+    option: refuse,
     answer: async () => refuse(),
     note: refuse,
   };
