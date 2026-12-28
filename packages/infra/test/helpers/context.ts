@@ -4,7 +4,21 @@ export type Call = { command: string; args: string[]; options?: ExecOptions };
 
 export type Question = { question: string; options?: { hidden?: boolean } };
 
-/** A `CommandContext` whose `exec` records every call and answers with `answer` (exit 0 and no output by default). `typed` is what a person at its terminal types, one line a question, and a question past the last fails the test; without it there is no terminal. */
+/** An `ask` that records each question. `typed` is what a person at the terminal types, one line a question, and a question past the last is refused; without it there is no terminal. */
+export function fakeTerminal(typed?: string[]) {
+  const asked: Question[] = [];
+  const lines = typed && [...typed];
+  const ask: CommandContext["ask"] = async (question, options) => {
+    if (!lines) return undefined;
+    asked.push({ question, options });
+    const line = lines.shift();
+    if (line === undefined) throw new Error(`a question no test expects: ${question}`);
+    return line;
+  };
+  return { ask, asked };
+}
+
+/** A `CommandContext` whose `exec` records every call and answers with `answer`, then `on`'s, then exit 0 and no output. `typed` is what a person at its terminal types (`fakeTerminal`); with `on` its `ask` is the terminal. */
 export function fakeContext(
   opts: {
     cwd?: string;
@@ -12,13 +26,14 @@ export function fakeContext(
     packages?: StackPackage[];
     answer?(command: string, args: string[]): { stdout: string; code: number } | undefined;
     typed?: string[];
+    /** The services behind it, `services()`. */
+    on?: Pick<CommandContext, "exec" | "ask">;
     /** What importing a file of the app gives, by its path; an empty module by default. */
     modules?: Record<string, Record<string, unknown>>;
   } = {},
 ) {
   const calls: Call[] = [];
-  const asked: Question[] = [];
-  const typed = opts.typed && [...opts.typed];
+  const { ask, asked } = fakeTerminal(opts.typed);
   const out: string[] = [];
   const err: string[] = [];
   const ctx: CommandContext = {
@@ -26,17 +41,12 @@ export function fakeContext(
     env: opts.env ?? {},
     exec: async (command, args, options) => {
       calls.push({ command, args, options });
-      return opts.answer?.(command, args) ?? { stdout: "", code: 0 };
+      const answer = opts.answer?.(command, args) ?? opts.on?.exec(command, args, options);
+      return answer ?? { stdout: "", code: 0 };
     },
     log: (m) => out.push(m),
     error: (m) => err.push(m),
-    ask: async (question, options) => {
-      if (!typed) return undefined;
-      asked.push({ question, options });
-      const line = typed.shift();
-      if (line === undefined) throw new Error(`a question no test expects: ${question}`);
-      return line;
-    },
+    ask: opts.on?.ask ?? ask,
     importApp: async (path) => opts.modules?.[path] ?? {},
     packages: opts.packages ?? [],
   };

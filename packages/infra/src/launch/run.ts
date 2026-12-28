@@ -25,7 +25,7 @@ export type Project = {
   id: string;
   name: string;
   orgId: string;
-  /** "owner/name" it deploys from. */
+  /** What it deploys from, undefined when it is connected to nothing: "owner/name" on GitHub, else the host's name or "another repository". */
   repository?: string;
 };
 
@@ -37,8 +37,10 @@ export type Run = LaunchRun &
     use(project: Project): Promise<void>;
     /** Reads the project, its variables and whether production has run. */
     refresh(): Promise<void>;
-    /** "?teamId=…" and "&teamId=…" for a team, "" for a personal account. */
+    /** The project's `inTeam`. */
     query(joiner: "?" | "&"): string;
+    /** Drops the kept answer to an option, so that the question that follows from it is asked. */
+    forget(option: string): void;
     notes: string[];
     taken: string[];
   };
@@ -83,8 +85,12 @@ async function readApp(ctx: CommandContext): Promise<LaunchRun["app"]> {
   };
 }
 
+/** "?teamId=…" and "&teamId=…" for a team's id, "" for a personal account's. */
+export const inTeam = (accountId: string | undefined, joiner: "?" | "&") =>
+  accountId?.startsWith("team_") ? `${joiner}teamId=${encodeURIComponent(accountId)}` : "";
+
 /** The repository a project's `link` names. One this cannot name still counts as a connection, so it is called by its host: nothing may be connected in its place. */
-function repositoryOf(link: unknown): string | undefined {
+export function repositoryOf(link: unknown): string | undefined {
   if (typeof link !== "object" || link === null) return undefined;
   const { type, ...at } = link as Record<string, unknown>;
   const [org, repo] = [nonEmptyString(at.org), nonEmptyString(at.repo)];
@@ -220,10 +226,7 @@ export async function createRun(
       live = ran.deployments.length > 0;
     },
 
-    query: (joiner) =>
-      run.project?.orgId.startsWith("team_")
-        ? `${joiner}teamId=${encodeURIComponent(run.project.orgId)}`
-        : "",
+    query: (joiner) => inTeam(run.project?.orgId, joiner),
 
     // The rule Vercel's own VERCEL_PROJECT_PRODUCTION_URL follows.
     async address() {
@@ -259,6 +262,10 @@ export async function createRun(
         answers.get(name) ?? answerUpFront(question, name) ?? (await askFor(question, name));
       answers.set(name, answer);
       return answer;
+    },
+
+    forget(option) {
+      answers.delete(`--${option}`);
     },
 
     // A step looks more than once a run.

@@ -3,17 +3,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { launch } from "../src/launch/index.ts";
 import type { Run } from "../src/launch/run.ts";
 import { fakeContext } from "./helpers/context.ts";
-import { appFolder } from "./helpers/launch.ts";
+import { appFolder, readyApp } from "./helpers/launch.ts";
 
 afterEach(() => vi.unstubAllGlobals());
 
 const ok = (stdout: string) => ({ stdout, code: 0 });
-
-/** Every tool, at a version no minimum is above, signed in as `you`. */
-const signedIn = (command: string, args: string[]) => {
-  if (args[0] === "--version") return ok("99.0.0");
-  return command === "vercel" ? ok(JSON.stringify({ user: { username: "acme" } })) : ok("you\n");
-};
 
 const brings = (name: string, part: LaunchPart): StackPackage => ({
   name,
@@ -37,8 +31,7 @@ const neon = (service: string): LaunchTool => ({
 describe("stack launch", () => {
   it("names the app, its packages and the accounts, and exits 0 when nothing is left", async () => {
     const { ctx, out, err } = fakeContext({
-      cwd: appFolder(),
-      answer: signedIn,
+      ...readyApp(),
       packages: [
         { name: "stack" },
         { name: "@wwchen/stack-infra" },
@@ -57,8 +50,7 @@ describe("stack launch", () => {
 
   it("ends with each thing left, then each note, and exits 1", async () => {
     const { ctx, out } = fakeContext({
-      cwd: appFolder(),
-      answer: signedIn,
+      ...readyApp(),
       packages: [
         {
           name: "@wwchen/stack-notify",
@@ -79,8 +71,7 @@ describe("stack launch", () => {
 
   it("does not take a note for something left", async () => {
     const { ctx, out } = fakeContext({
-      cwd: appFolder(),
-      answer: signedIn,
+      ...readyApp(),
       packages: [
         {
           name: "@wwchen/stack-auth",
@@ -97,8 +88,7 @@ describe("stack launch", () => {
 
   it("names what is missing when it stops too", async () => {
     const { ctx, out } = fakeContext({
-      cwd: appFolder(),
-      answer: signedIn,
+      ...readyApp(),
       packages: [
         brings("@wwchen/stack-notify", {
           steps: [
@@ -118,8 +108,7 @@ describe("stack launch", () => {
 
   it("exits 1 when a step stops it", async () => {
     const { ctx, out } = fakeContext({
-      cwd: appFolder(),
-      answer: signedIn,
+      ...readyApp(),
       packages: [
         brings("@wwchen/stack-db", {
           steps: [step("branches", { is: "todo", line: "make preview", byHand: "" })],
@@ -133,8 +122,8 @@ describe("stack launch", () => {
   it("asks every package for its part before any tool runs, and runs each tool once", async () => {
     const started: string[] = [];
     const { ctx, calls, out } = fakeContext({
-      cwd: appFolder(),
-      answer: signedIn,
+      ...readyApp(),
+      answer: (command) => (command === "neon" ? ok("99.0.0") : undefined),
       packages: ["first", "second"].map((name) => ({
         name,
         launch: async () => {
@@ -180,8 +169,7 @@ describe("stack launch", () => {
   it("fetches and waits with what the process has when it is used", async () => {
     let run: Run | undefined;
     const { ctx } = fakeContext({
-      cwd: appFolder(),
-      answer: signedIn,
+      ...readyApp(),
       packages: [
         {
           name: "db",

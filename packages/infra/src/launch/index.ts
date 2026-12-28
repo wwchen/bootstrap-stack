@@ -1,6 +1,7 @@
 // `stack launch` — takes an app to a live URL: checks the tools, asks every composed package for its part, and runs the steps after one yes. Until production has run it does what is missing; after that it changes nothing the app runs on, and names what is missing. Safe to run again at any point.
 import { BUILTIN_PACKAGE, type CommandContext, type LaunchPart } from "@wwchen/stack";
 import { type LaunchOptions, parseOptions } from "./options.ts";
+import { projectStep } from "./project.ts";
 import { createRun, messageOf, type Run } from "./run.ts";
 import { inset, orderSteps, runSteps } from "./steps.ts";
 import { checkTools, infraTools } from "./tools.ts";
@@ -57,7 +58,7 @@ export async function launch(
 
   const steps = orderSteps(
     parts.flatMap((part) => part.steps ?? []),
-    {},
+    { project: projectStep(run) },
   );
   return ending(run, await runSteps(run, steps));
 }
