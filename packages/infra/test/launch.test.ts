@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { launch } from "../src/launch/index.ts";
 import type { Run } from "../src/launch/run.ts";
 import { fakeContext } from "./helpers/context.ts";
-import { appFolder, readyApp } from "./helpers/launch.ts";
+import { appFolder, liveEnding, readyApp, siteUp } from "./helpers/launch.ts";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -39,11 +39,12 @@ describe("stack launch", () => {
         { name: "@acme/billing" },
       ],
     });
-    expect(await launch(ctx, [])).toBe(0);
+    expect(await launch(ctx, [], siteUp())).toBe(0);
     expect(out).toEqual([
       "my-app: infra, db, @acme/billing",
       "Signed in: GitHub you, Vercel acme",
       "Everything is in place.",
+      ...liveEnding(),
     ]);
     expect(err).toEqual([]);
   });
@@ -61,7 +62,7 @@ describe("stack launch", () => {
         },
       ],
     });
-    expect(await launch(ctx, [])).toBe(1);
+    expect(await launch(ctx, [], siteUp())).toBe(1);
     expect(out.slice(-3)).toEqual([
       "Still to do:",
       "  add these records:\n    TXT",
@@ -82,13 +83,13 @@ describe("stack launch", () => {
         },
       ],
     });
-    expect(await launch(ctx, [])).toBe(0);
+    expect(await launch(ctx, [], siteUp())).toBe(0);
     expect(out.at(-1)).toBe("Google's keys go in Vercel.");
   });
 
   it("names what is missing when it stops too", async () => {
     const { ctx, out } = fakeContext({
-      ...readyApp(),
+      ...readyApp({ live: false }),
       packages: [
         brings("@wwchen/stack-notify", {
           steps: [
@@ -98,7 +99,7 @@ describe("stack launch", () => {
         }),
       ],
     });
-    expect(await launch(ctx, [])).toBe(1);
+    expect(await launch(ctx, [], siteUp())).toBe(1);
     expect(out.filter((line) => line !== "").slice(-3)).toEqual([
       "Nothing was made. Run it again with --yes to go ahead.",
       "Still to do:",
@@ -108,14 +109,14 @@ describe("stack launch", () => {
 
   it("exits 1 when a step stops it", async () => {
     const { ctx, out } = fakeContext({
-      ...readyApp(),
+      ...readyApp({ live: false }),
       packages: [
         brings("@wwchen/stack-db", {
           steps: [step("branches", { is: "todo", line: "make preview", byHand: "" })],
         }),
       ],
     });
-    expect(await launch(ctx, [])).toBe(1);
+    expect(await launch(ctx, [], siteUp())).toBe(1);
     expect(out.at(-1)).toBe("Nothing was made. Run it again with --yes to go ahead.");
   });
 
@@ -132,7 +133,7 @@ describe("stack launch", () => {
         },
       })),
     });
-    expect(await launch(ctx, [])).toBe(0);
+    expect(await launch(ctx, [], siteUp())).toBe(0);
     expect(started).toEqual(["first after 0 calls", "second after 0 calls"]);
     expect(calls.filter((c) => c.args[0] === "--version").map((c) => c.command)).toEqual([
       "gh",
@@ -149,7 +150,7 @@ describe("stack launch", () => {
       answer: () => ok("1.0.0"),
       packages: [brings("db", { steps: [{ ...step("branches", { is: "done" }), look }] })],
     });
-    expect(await launch(ctx, [])).toBe(1);
+    expect(await launch(ctx, [], siteUp())).toBe(1);
     expect(out).toHaveLength(2);
     expect(look).not.toHaveBeenCalled();
   });
@@ -180,6 +181,7 @@ describe("stack launch", () => {
         },
       ],
     });
+    vi.stubGlobal("fetch", siteUp().fetch);
     await launch(ctx, []);
     const fetched = vi.fn(async () => new Response("up"));
     vi.stubGlobal("fetch", fetched);

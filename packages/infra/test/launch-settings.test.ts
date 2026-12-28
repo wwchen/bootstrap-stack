@@ -3,11 +3,15 @@ import { describe, expect, it, vi } from "vitest";
 import { launch } from "../src/launch/index.ts";
 import { ownVariables, settingsStep } from "../src/launch/settings.ts";
 import { fakeContext } from "./helpers/context.ts";
-import { fakeRun, linkedApp, writeFiles } from "./helpers/launch.ts";
+import { fakeRun, linkedApp, liveEnding, siteUp, writeFiles } from "./helpers/launch.ts";
 import { git, type ServiceOptions, services, type VercelProject } from "./helpers/services.ts";
 
 const GO_AHEAD = "Go ahead? [y/N]";
 const BOTH: VercelTarget[] = ["production", "preview"];
+/** The first line of the list when no setting is on it. */
+const DEPLOY_ALONE = "  1. deploy to production";
+/** What a run does after the settings of an app that has never run. */
+const DEPLOYED = ["  ✓ 2  https://my-app.vercel.app", ...liveEnding()];
 const LINE = "set Production's and Preview's settings on Vercel, with different secrets";
 const STRIPE = "STRIPE_KEY for Production, this app's own (Enter leaves it out):";
 
@@ -73,7 +77,7 @@ async function launchedAfterWait(
     on: at.on,
     packages: [{ name: "@acme/wait", launch: async () => ({ variables, steps: [waits] }) }],
   });
-  const code = await launch(ctx, []);
+  const code = await launch(ctx, [], siteUp());
   return { code, out, err };
 }
 
@@ -99,7 +103,7 @@ async function launched(
     env: opts.env,
     packages: packages(lists),
   });
-  const code = await launch(ctx, opts.args ?? []);
+  const code = await launch(ctx, opts.args ?? [], siteUp());
   return { code, out, err, asked: at.on.asked.map((a) => a.question.trim()) };
 }
 
@@ -150,7 +154,7 @@ describe("stack launch's settings", () => {
     ]);
     expect(code).toBe(0);
     expect(out).toContain(`  1. ${LINE}`);
-    expect(out.at(-1)).toBe("  ✓ 1  6 settings");
+    expect(out.slice(-4)).toEqual(["  ✓ 1  6 settings", ...DEPLOYED]);
     expect(adds(at).map((call) => call.args)).toEqual([
       added("A", "production"),
       added("A", "preview"),
@@ -200,17 +204,18 @@ describe("stack launch's settings", () => {
       "vercel env add B preview",
       "vercel env add A production",
       "vercel env add A preview",
+      "vercel deploy my-app",
     ]);
   });
 
   it("leaves a variable that is there, whatever it holds", async () => {
     const envs = [there("A", ["production", "preview"], { value: "" })];
-    const at = app({ envs });
+    const at = app({ envs, typed: ["y"] });
     const { code, out, asked } = await launched(at, [[made("A")]]);
     expect(code).toBe(0);
-    expect(out.at(-1)).toBe("Everything is in place.");
-    expect(asked).toEqual([]);
-    expect(at.on.changes).toEqual([]);
+    expect(out).toContain(DEPLOY_ALONE);
+    expect(asked).toEqual([GO_AHEAD]);
+    expect(at.on.changes).toEqual(["vercel deploy my-app"]);
   });
 
   it("counts one set for a single branch as missing", async () => {
@@ -221,8 +226,8 @@ describe("stack launch's settings", () => {
     const at = app({ envs, typed: ["y"] });
     const { out } = await launched(at, [[made("A")]]);
     expect(out).toContain("  1. set Preview's settings on Vercel");
-    expect(at.on.changes).toEqual(["vercel env add A preview"]);
-    expect(out.at(-1)).toBe("  ✓ 1  2 settings");
+    expect(at.on.changes).toEqual(["vercel env add A preview", "vercel deploy my-app"]);
+    expect(out.slice(-4)).toEqual(["  ✓ 1  2 settings", ...DEPLOYED]);
   });
 
   it("names only Production when it is the one that is written", async () => {
@@ -235,10 +240,11 @@ describe("stack launch's settings", () => {
   });
 
   it("shows no step for an app with no variables", async () => {
-    const at = app();
+    const at = app({ typed: ["y"] });
     const { out, code } = await launched(at, []);
     expect(code).toBe(0);
-    expect(out.at(-1)).toBe("Everything is in place.");
+    expect(out).toContain(DEPLOY_ALONE);
+    expect(at.on.changes).toEqual(["vercel deploy my-app"]);
   });
 
   it("asks for a value only where it is missing", async () => {
@@ -262,16 +268,18 @@ describe("stack launch's settings", () => {
       "vercel env add DATABASE_URL production",
       "vercel env add A production",
       "vercel env add A preview",
+      "vercel deploy my-app",
     ]);
-    expect(out.slice(-4)).toEqual([
+    expect(out.slice(-7)).toEqual([
       "  ! 1  Only you can: Preview has no DATABASE_URL",
+      ...DEPLOYED,
       "",
       "Still to do:",
       "  Preview has no DATABASE_URL",
     ]);
     expect(out.join("\n")).not.toContain("✗");
 
-    const { run } = await fakeRun({ cwd: at.cwd, on: at.on });
+    const { run } = await fakeRun(app());
     await run.use({ id: "prj_1", name: "my-app", orgId: "team_1" });
     expect(await settingsStep(run, [url]).do()).toEqual({
       is: "owner",
@@ -285,22 +293,22 @@ describe("stack launch's settings", () => {
     const at = app({ typed: ["y"] });
     const without = await launched(at, variables);
     expect(without.code).toBe(0);
-    expect(at.on.changes).toEqual([]);
-    expect(without.out.at(-1)).toBe("  ✓ 1  0 settings");
+    expect(at.on.changes).toEqual(["vercel deploy my-app"]);
+    expect(without.out.slice(-4)).toEqual(["  ✓ 1  0 settings", ...DEPLOYED]);
 
     key = "a-key";
     const next = { ...at, on: services({ cwd: at.cwd, typed: ["y"] }) };
     next.on.state.projects.push(...at.on.state.projects);
     const withOne = await launched(next, variables);
     expect(withOne.code).toBe(0);
-    expect(next.on.changes).toEqual(["vercel env add A production"]);
+    expect(next.on.changes).toEqual(["vercel env add A production", "vercel deploy my-app"]);
   });
 
   it("does not count an optional variable as missing from a live app", async () => {
     const at = app({ live: true });
     const { code, out } = await launched(at, [[valued("A", () => "x", { optional: true })]]);
     expect(code).toBe(0);
-    expect(out.at(-1)).toBe("Everything is in place.");
+    expect(out.slice(-3)).toEqual(["Everything is in place.", ...liveEnding()]);
   });
 
   it("on a live app names what is missing and sets nothing", async () => {
@@ -330,7 +338,7 @@ describe("stack launch's settings", () => {
           ? { stdout: '{"reason":"refused"}\n', stderr: "Error: no room left.\n", code: 1 }
           : undefined,
     });
-    expect(await launch(ctx, [])).toBe(1);
+    expect(await launch(ctx, [], siteUp())).toBe(1);
     expect(out.slice(-2)).toEqual([
       "  ✗ 1  settings: vercel env add B for Production failed (exit 1): what it said is above.",
       "Run this again to carry on from here.",
@@ -379,7 +387,7 @@ describe("stack launch's settings", () => {
     );
     expect(code).toBe(0);
     expect(value.mock.calls).toEqual([["production"]]);
-    expect(at.on.changes).toEqual(["vercel env add B production"]);
+    expect(at.on.changes).toEqual(["vercel env add B production", "vercel deploy my-app"]);
   });
 
   it("stores one of the app's own with a public prefix as readable", async () => {
@@ -443,12 +451,12 @@ describe("the app's own variables", () => {
   });
 
   it("leaves out the one Enter is pressed for", async () => {
-    const at = app({ own: "STRIPE_KEY=\n", typed: [""] });
+    const at = app({ own: "STRIPE_KEY=\n", typed: ["", "y"] });
     const { code, out, asked } = await launched(at, []);
     expect(code).toBe(0);
-    expect(asked).toEqual([STRIPE]);
-    expect(at.on.changes).toEqual([]);
-    expect(out).toContain("Everything is in place.");
+    expect(asked).toEqual([STRIPE, GO_AHEAD]);
+    expect(at.on.changes).toEqual(["vercel deploy my-app"]);
+    expect(out).toContain(DEPLOY_ALONE);
     expect(out).toContain(NOTE);
   });
 
@@ -464,7 +472,7 @@ describe("the app's own variables", () => {
     const at = app({ own: "STRIPE_KEY=\n" });
     const { code, out } = await launched(at, [], { args: ["--yes"] });
     expect(code).toBe(0);
-    expect(at.on.changes).toEqual([]);
+    expect(at.on.changes).toEqual(["vercel deploy my-app"]);
     expect(out).toContain(NOTE);
   });
 

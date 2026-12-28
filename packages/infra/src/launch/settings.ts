@@ -10,7 +10,7 @@ import {
   VERCEL_TARGET,
   type VercelTarget,
 } from "@wwchen/stack";
-import type { Run } from "./run.ts";
+import { type Run, showSaid } from "./run.ts";
 
 const { production, preview, development } = VERCEL_TARGET;
 
@@ -85,12 +85,11 @@ function lineOf(settings: Setting[]): string {
 async function add(run: Run, { variable, environment }: Setting, value: string): Promise<void> {
   const stored = variable.readable ? "--no-sensitive" : "--sensitive";
   const args = ["env", "add", variable.name, "--environment", environment, stored, "--yes"];
-  const { stdout, stderr, code } = await run.exec("vercel", args, { input: value, quiet: true });
-  if (code !== 0) {
-    const said = [stderr, stdout].map((text) => text?.trim()).filter(Boolean);
-    if (said.length > 0) run.error(said.join("\n"));
+  const added = await run.exec("vercel", args, { input: value, quiet: true });
+  if (added.code !== 0) {
+    showSaid(run, added);
     throw new Error(
-      `vercel env add ${variable.name} for ${TITLES[environment]} failed (exit ${code}): what it said is above.`,
+      `vercel env add ${variable.name} for ${TITLES[environment]} failed (exit ${added.code}): what it said is above.`,
     );
   }
 }

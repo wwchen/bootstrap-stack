@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { committedApp, linkedApp } from "./helpers/launch.ts";
+import { committedApp, linkedApp, writeFiles } from "./helpers/launch.ts";
 import { git, type ServiceOptions, services } from "./helpers/services.ts";
 
 const TEAMS = [
@@ -75,6 +75,24 @@ describe("the fake services", () => {
     });
     expect(await add("B", "--sensitive", false)).toEqual({ stdout: "\n", code: 0 });
     expect(on.secrets).toEqual(["value-of-NEXT_PUBLIC_A", "value-of-B"]);
+  });
+
+  it("deploy every file of a folder but its link and Git's, and none without a link", async () => {
+    const cwd = linkedApp();
+    writeFiles(cwd, { "notes.txt": "" });
+    const on = services({ projects: [{ name: "my-app" }] });
+    const deploy = (folder: string) =>
+      on.exec("vercel", ["deploy", "--prod", "--yes", "--cwd", folder]);
+    expect((await deploy(committedApp())).code).toBe(1);
+    expect(on.state.uploads).toEqual([]);
+
+    // What it says of its progress is on the screen, and not in what comes back.
+    expect(await deploy(cwd)).toEqual({ stdout: "https://my-app-abc123.vercel.app\n", code: 0 });
+    const ignored = [".env", "node_modules/next/index.js", "notes.txt"];
+    const files = [...git(cwd, "ls-files").split("\n"), ...ignored].sort();
+    expect(on.state.uploads).toEqual([files]);
+    expect(on.state.deployments).toMatchObject([{ state: "READY", target: "production" }]);
+    expect(on.changes).toEqual(["vercel deploy my-app"]);
   });
 
   it("give the newest deployment, of the target when one is asked for", async () => {

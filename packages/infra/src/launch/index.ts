@@ -1,5 +1,7 @@
-// `stack launch` — takes an app to a live URL: checks the tools, asks every composed package for its part, and runs the steps after one yes. Until production has run it does what is missing; after that it changes nothing the app runs on, and names what is missing. Safe to run again at any point.
+// `stack launch` — takes an app to a live URL: checks the tools, asks every composed package for its part, runs the steps after one yes, and checks that the site answers. Until production has run it does what is missing; after that it changes nothing the app runs on, and names what is missing. Safe to run again at any point.
 import { BUILTIN_PACKAGE, type CommandContext, type LaunchPart } from "@wwchen/stack";
+import { check } from "./check.ts";
+import { deployStep } from "./deploy.ts";
 import { type LaunchOptions, parseOptions } from "./options.ts";
 import { projectStep } from "./project.ts";
 import { createRun, messageOf, type Run } from "./run.ts";
@@ -15,15 +17,33 @@ const processSeams: LaunchSeams = {
   wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 };
 
-/** What the run ends by saying, and its exit code. */
-function ending(run: Run, { stopped, left }: { stopped: boolean; left: string[] }): number {
+/** Says what the check found and, when it passed, where the app is; resolves to whether it did. */
+async function sayLive(run: Run): Promise<boolean> {
+  try {
+    const { ok, lines } = await check(run);
+    for (const line of lines) run.log(line);
+    if (ok) run.log(`Live: ${await run.address()}${run.app.basePath}`);
+    return ok;
+  } catch (error) {
+    // What the run leaves is still to be said.
+    run.log(`Not checked: ${messageOf(error)}`);
+    return false;
+  }
+}
+
+/** What the run ends by saying, and its exit code. A run that stopped has not come to the check. */
+async function ending(
+  run: Run,
+  { stopped, left }: { stopped: boolean; left: string[] },
+): Promise<number> {
+  const live = !stopped && (await sayLive(run));
   if (left.length > 0) {
     run.log("");
     run.log("Still to do:");
     for (const item of left) run.log(inset("  ", item));
   }
   for (const note of run.notes) run.log(note);
-  return stopped || left.length > 0 ? 1 : 0;
+  return live && left.length === 0 ? 0 : 1;
 }
 
 export async function launch(
@@ -65,6 +85,7 @@ export async function launch(
         run,
         parts.flatMap((part) => part.variables ?? []),
       ),
+      deploy: deployStep(run),
     },
   );
   return ending(run, await runSteps(run, steps));

@@ -6,7 +6,7 @@ import type { LaunchSeams } from "../../src/launch/index.ts";
 import { type LaunchOptions, parseOptions } from "../../src/launch/options.ts";
 import { createRun } from "../../src/launch/run.ts";
 import { fakeContext } from "./context.ts";
-import { git, type ServiceOptions, services } from "./services.ts";
+import { git, type ServiceOptions, services, type VercelProject } from "./services.ts";
 
 /** A folder that holds an app's package.json, gone when the test ends. */
 export function appFolder(name = "my-app"): string {
@@ -29,7 +29,8 @@ export function newApp(): string {
   const dir = appFolder();
   git(dir, "init", "--quiet", "--initial-branch", "main");
   writeFiles(dir, {
-    ".gitignore": "node_modules\n.vercel\n.env*\n!.env.example\n",
+    ".gitignore":
+      "node_modules\n.vercel\n.env*\n!.env.example\n.neon\n.local-db\n.magic-links.log\n",
     ".env": "DATABASE_URL=postgres://localhost/my-app\n",
     ".env.example": "# BEGIN:@wwchen/stack-db\nDATABASE_URL=\n# END:@wwchen/stack-db\n",
     "node_modules/next/index.js": "",
@@ -55,10 +56,19 @@ export function linkedApp(): string {
   return dir;
 }
 
-/** A linked app and services with its project, where `launch` finds nothing of infra's to do. */
-export function readyApp(opts: Omit<ServiceOptions, "cwd" | "projects"> = {}) {
+/** A linked app and services with its project. Production has run, so `launch` finds nothing of infra's to do; not with `live: false`, where the deploy is left. */
+export function readyApp({
+  live = true,
+  project,
+  ...opts
+}: Omit<ServiceOptions, "cwd" | "projects"> & {
+  live?: boolean;
+  /** What its Vercel project has besides its name. */
+  project?: Partial<VercelProject>;
+} = {}) {
   const cwd = linkedApp();
-  return { cwd, on: services({ cwd, projects: [{ name: "my-app" }], ...opts }) };
+  const projects = [{ name: "my-app", ...project, ...(live && { live }) }];
+  return { cwd, on: services({ cwd, projects, ...opts }) };
 }
 
 /** Seams that reach nothing: a test that waits or fetches gives its own. */
@@ -67,12 +77,29 @@ const noSeams: LaunchSeams = {
   wait: () => Promise.reject(new Error("a wait no test expects")),
 };
 
+/** Seams for a whole run: the site answers as an app with no health check of its own does. */
+export const siteUp = (more: Partial<LaunchSeams> = {}): LaunchSeams => ({
+  ...noSeams,
+  fetch: async () => Response.json({ ok: true }),
+  ...more,
+});
+
+/** What a run says last when the app answers and nothing is left to do. */
+export const liveEnding = (project = "my-app") => [
+  "Checked: the site answers; setup check: no errors, no warnings",
+  `Live: https://${project}.vercel.app`,
+];
+
 /** A `LaunchRun` over a fake context, in an app's folder of its own, started with `args`. */
 export async function fakeRun(
-  opts: Parameters<typeof fakeContext>[0] & { args?: string[]; name?: string } = {},
+  opts: Parameters<typeof fakeContext>[0] & {
+    args?: string[];
+    name?: string;
+    seams?: Partial<LaunchSeams>;
+  } = {},
 ) {
-  const { args = [], name, ...context } = opts;
+  const { args = [], name, seams, ...context } = opts;
   const fake = fakeContext({ cwd: appFolder(name), ...context });
   const options: LaunchOptions = parseOptions(args);
-  return { ...fake, run: await createRun(fake.ctx, options, noSeams) };
+  return { ...fake, run: await createRun(fake.ctx, options, { ...noSeams, ...seams }) };
 }

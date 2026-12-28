@@ -4,6 +4,7 @@ import type {
   CommandContext,
   Env,
   EnvVarMeta,
+  ExecResult,
   LaunchQuestion,
   LaunchRun,
   VercelTarget,
@@ -97,6 +98,34 @@ export function repositoryOf(link: unknown): string | undefined {
   const { type, ...at } = link as Record<string, unknown>;
   const [org, repo] = [nonEmptyString(at.org), nonEmptyString(at.repo)];
   return org && repo ? `${org}/${repo}` : (nonEmptyString(type) ?? "another repository");
+}
+
+/** A deployment to production, as Vercel lists it. */
+type Deployment = { state: string; inspectorUrl: string };
+
+/** Production's newest deployment, of those in `states` when they are given; undefined when there is none, or no project. */
+export async function newestDeployment(
+  run: Run,
+  states?: readonly string[],
+): Promise<Deployment | undefined> {
+  if (!run.project) return undefined;
+  const filter = states ? `&state=${states.join(",")}` : "";
+  const { deployments } = await vercelApi(
+    run,
+    `/v6/deployments?projectId=${encodeURIComponent(run.project.id)}&target=production${filter}&limit=1${run.query("&")}`,
+  );
+  // An answer this cannot read must not pass for an app that has never run, whose settings a run may write.
+  if (!Array.isArray(deployments)) {
+    throw new Error("vercel api /v6/deployments did not answer with a list of deployments.");
+  }
+  const [newest] = deployments;
+  return newest && { state: String(newest.state), inspectorUrl: String(newest.inspectorUrl) };
+}
+
+/** Puts on the screen what a program that failed said, when its call kept that off it. */
+export function showSaid(run: Run, { stdout, stderr }: ExecResult): void {
+  const said = [stderr, stdout].map((text) => text?.trim()).filter(Boolean);
+  if (said.length > 0) run.error(said.join("\n"));
 }
 
 /** A question as it is asked: its choices numbered under it, and what Enter takes in brackets. */
@@ -232,21 +261,14 @@ export async function createRun(
       if (!project) return;
       const found = await vercelApi(run, projectPath(project) + run.query("?"));
       const variables = await allEnvs(run, linked(project));
-      const ran = await vercelApi(
-        run,
-        `/v6/deployments?projectId=${encodeURIComponent(project.id)}&target=production&state=READY&limit=1${run.query("&")}`,
-      );
-      // An answer this cannot read must not pass for an app that has never run, whose settings a run may write.
-      if (!Array.isArray(ran.deployments)) {
-        throw new Error("vercel api /v6/deployments did not answer with a list of deployments.");
-      }
+      const ran = await newestDeployment(run, ["READY"]);
       run.project = {
         ...project,
         name: nonEmptyString(found.name) ?? project.name,
         repository: repositoryOf(found.link),
       };
       envs = variables;
-      live = ran.deployments.length > 0;
+      live = ran !== undefined;
     },
 
     query: (joiner) => inTeam(run.project?.orgId, joiner),

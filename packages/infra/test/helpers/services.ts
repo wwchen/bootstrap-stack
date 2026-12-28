@@ -1,6 +1,8 @@
 // The services `stack launch` reaches, as one fake that keeps state: a service is a table of the calls it answers, each in the shape the real tool gave against a stand-in server. `git` is the real program, in the test's folder, for what stays there.
 import { execFile, execFileSync } from "node:child_process";
-import type { CommandContext } from "@wwchen/stack";
+import { existsSync, readdirSync } from "node:fs";
+import { join, relative, sep } from "node:path";
+import type { CommandContext, ExecOptions, ExecResult } from "@wwchen/stack";
 import { linkedProject } from "@wwchen/stack/vercel";
 import { type Call, fakeTerminal } from "./context.ts";
 
@@ -17,6 +19,7 @@ export type VercelProject = {
   name: string;
   /** The team it is in, or the user of a personal account. */
   accountId: string;
+  framework: string | null;
   rootDirectory: string | null;
   link?: { type: string; org: string; repo: string };
   domains: {
@@ -53,6 +56,8 @@ export type State = {
   projects: VercelProject[];
   /** Vercel's deployments, the newest last. */
   deployments: Deployment[];
+  /** The files of each deploy from a folder, by their paths. */
+  uploads: string[][];
 };
 
 export type ServiceOptions = {
@@ -97,14 +102,28 @@ function reachesRemote(args: string[]): boolean {
   return REMOTE.includes(command) || (command === "remote" && REMOTE_OF_REMOTE.includes(first));
 }
 
-/** Runs `git` as `exec` does; its messages are dropped. */
+/** Runs `git` in `cwd` as `exec` does. */
 const execGit = (cwd: string, args: string[]) =>
   new Promise<Answer>((resolve, reject) => {
-    execFile("git", args, { cwd, env: gitEnv }, (error, stdout) => {
+    execFile("git", args, { cwd, env: gitEnv }, (error, stdout, stderr) => {
       if (error && typeof error.code !== "number") reject(error);
-      else resolve({ stdout, code: Number(error?.code ?? 0) });
+      else resolve({ stdout, stderr, code: Number(error?.code ?? 0) });
     });
   });
+
+/** What `exec` hands back: what the tool writes about itself only when it is quiet. */
+function handedBack({ stderr, ...rest }: Answer, options?: ExecOptions): ExecResult {
+  return options?.quiet && stderr !== undefined ? { ...rest, stderr } : rest;
+}
+
+/** The files the CLI uploads from `folder`, as Git lists them. */
+const filesUnder = (folder: string) =>
+  readdirSync(folder, { recursive: true, withFileTypes: true })
+    .filter((entry) => !entry.isDirectory())
+    .map((entry) => relative(folder, join(entry.parentPath, entry.name)).split(sep))
+    .filter(([top = ""]) => top !== ".git" && top !== ".vercel")
+    .map((path) => path.join("/"))
+    .sort();
 
 const text = (stdout: string): Answer => ({ stdout: `${stdout}\n`, code: 0 });
 const json = (value: unknown): Answer => ({ stdout: JSON.stringify(value), code: 0 });
@@ -131,6 +150,7 @@ const vercelProject = (
 ): VercelProject => ({
   id: `prj_${state.projects.length + 1}`,
   accountId: state.teams[0]?.id ?? state.user.id,
+  framework: "nextjs",
   rootDirectory: null,
   domains: [
     {
@@ -206,9 +226,11 @@ function vercel(state: State, change: Change, secrets: string[], cwd?: string): 
     [
       /^api \/v11\/projects(?<query>\?\S+)? -X POST --input - --raw$/,
       within((projects, _, at, input) => {
-        const { name } = JSON.parse(input) as { name: string };
+        const { name, framework = null } = JSON.parse(input) as Pick<VercelProject, "name"> &
+          Partial<Pick<VercelProject, "framework">>;
         if (projects.some((project) => project.name === name)) return refused;
-        const project = vercelProject(state, { name, accountId: accountOf(at) as string });
+        const accountId = accountOf(at) as string;
+        const project = vercelProject(state, { name, framework, accountId });
         state.projects.push(project);
         change(`vercel project ${name}`);
         return json(shown(project));
@@ -221,6 +243,15 @@ function vercel(state: State, change: Change, secrets: string[], cwd?: string): 
     [
       /^api \/v10\/projects\/(?<id>[^/?\s]+)\/env(?<query>\?\S+)? --paginate --raw$/,
       about(({ envs }) => json(envs.map(({ value: _value, ...meta }) => meta))),
+    ],
+    [
+      /^api \/v10\/projects\/(?<id>[^/?\s]+)\/env(?<query>\?\S+)? --raw$/,
+      about(({ envs }) =>
+        json({
+          envs: envs.map(({ value: _value, ...meta }) => meta),
+          pagination: { count: envs.length, next: null },
+        }),
+      ),
     ],
     [
       /^api \/v1\/projects\/(?<id>[^/?\s]+)\/env\/(?<env>[^/?\s]+)(?<query>\?\S+)? --raw$/,
@@ -265,6 +296,23 @@ function vercel(state: State, change: Change, secrets: string[], cwd?: string): 
       },
     ],
     [
+      /^deploy --prod --yes --cwd (?<folder>\S+)$/,
+      ({ folder = "" }) => {
+        // Without a link the real tool would make a project of the folder's name.
+        if (!existsSync(join(folder, ".vercel", "project.json"))) {
+          return failed("Error: this folder is linked to no project.");
+        }
+        const { id } = linkedProject({ cwd: folder });
+        const project = state.projects.find((p) => p.id === id);
+        if (!project) return refused;
+        const deployed = production(state, project);
+        state.uploads.push(filesUnder(folder));
+        state.deployments.push(deployed);
+        change(`vercel deploy ${project.name}`);
+        return { ...text(`https://${deployed.url}`), stderr: "Building\nCompleting\n" };
+      },
+    ],
+    [
       /^api \/v6\/deployments(?<query>\?\S+&limit=1(?!\d)\S*) --raw$/,
       within((projects, asked) => {
         const [target, states] = [asked.get("target"), asked.get("state")?.split(",")];
@@ -281,9 +329,9 @@ function vercel(state: State, change: Change, secrets: string[], cwd?: string): 
   ];
 }
 
-/** A production deployment that serves `project`. */
-const production = (project: VercelProject): Deployment => ({
-  uid: `dpl_${project.id}`,
+/** The next deployment to production, which serves `project`. */
+const production = (state: State, project: VercelProject): Deployment => ({
+  uid: `dpl_${state.deployments.length + 1}`,
   url: `${project.name}-abc123.vercel.app`,
   state: "READY",
   inspectorUrl: `https://vercel.com/acme/${project.name}/${project.id}`,
@@ -300,11 +348,12 @@ export function services(opts: ServiceOptions = {}) {
     teams: opts.teams ?? [{ id: "team_1", slug: "mine", name: "Mine" }],
     projects: [],
     deployments: [],
+    uploads: [],
   };
   for (const { live, ...given } of opts.projects ?? []) {
     const project = vercelProject(state, given);
     state.projects.push(project);
-    if (live) state.deployments.push(production(project));
+    if (live) state.deployments.push(production(state, project));
   }
 
   const calls: Call[] = [];
@@ -324,17 +373,13 @@ export function services(opts: ServiceOptions = {}) {
     calls.push({ command, args, options });
     if (command === "git") {
       if (!opts.cwd) throw new Error("git, in a test that gives services() no folder");
-      if (!reachesRemote(args)) return execGit(opts.cwd, args);
+      if (!reachesRemote(args)) return handedBack(await execGit(opts.cwd, args), options);
     }
     const [given = "", scope] = args.join(" ").split(" --scope ");
     for (const [pattern, answer] of tools[command] ?? []) {
       const match = given.match(pattern);
       const answered = match && answer({ ...match.groups, scope }, options?.input);
-      // As `exec` does: what the tool writes about itself comes back only when it is quiet.
-      if (answered) {
-        const { stderr, ...rest } = answered;
-        return options?.quiet && stderr !== undefined ? { ...rest, stderr } : rest;
-      }
+      if (answered) return handedBack(answered, options);
     }
     throw new Error(`a call no test expects: ${command} ${args.join(" ")}`);
   };
