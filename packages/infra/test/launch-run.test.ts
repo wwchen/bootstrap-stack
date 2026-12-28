@@ -17,7 +17,7 @@ import { afterAll, afterEach, describe, expect, it, onTestFinished, vi } from "v
 // By their source: infra depends on no other package of the stack's, not even for its tests.
 import { migrationStatus } from "../../db/src/migration-status.ts";
 import { runCli } from "../../stack/src/cli/index.ts";
-import { REPOSITORY_MADE } from "./helpers/launch.ts";
+import { REPOSITORY_MADE, TWO_TEAMS } from "./helpers/launch.ts";
 import {
   git,
   type ServiceOptions,
@@ -464,6 +464,31 @@ describe("an app that is live", () => {
     });
     expect(changes).toEqual([]);
     expect(out).toContain("  1. link this folder to the Vercel project other-name");
+    expect(out.at(-1)).toBe(LIVE);
+    expect(code).toBe(0);
+  });
+
+  it("gets no second project when --team names another account than the one it is in", async () => {
+    const at = app("members", { teams: TWO_TEAMS });
+    expect((await launch(at, {}, "--team", "work")).code).toBe(0);
+    unlink(at, ".neon", ".vercel");
+
+    const answers = ["--mail-from", FROM, "--admin", YOU, "--neon-project", "my-app", "--yes"];
+    const alone = await launch(at, { answer: null }, "--team", "mine", ...answers);
+    expect(alone.changes).toEqual([]);
+    expect(alone.out.join("\n")).toContain(
+      "  --project: you/my-app deploys to Vercel already. Which project is this app's? One of my-app in Work",
+    );
+    expect(alone.code).toBe(1);
+
+    const { code, out, changes } = await launch(
+      at,
+      { answer: (question) => (/Which (Neon )?project is/.test(question) ? "1" : undefined) },
+      "--team",
+      "mine",
+    );
+    expect(changes).toEqual([]);
+    expect(out).toContain("  1. link this folder to the Vercel project my-app in Work");
     expect(out.at(-1)).toBe(LIVE);
     expect(code).toBe(0);
   });

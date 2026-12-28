@@ -16,6 +16,12 @@ export const CONNECTED: Partial<VercelProject> = {
   link: { type: "github", org: "you", repo: "my-app" },
 };
 
+/** An owner's Vercel teams, for a run that has to tell accounts apart. */
+export const TWO_TEAMS = [
+  { id: "team_1", slug: "mine", name: "Mine" },
+  { id: "team_2", slug: "work", name: "Work" },
+];
+
 /** What a run changes at the end for an app that has no repository. */
 export const REPOSITORY_MADE = [
   "github repository you/my-app",

@@ -35,7 +35,7 @@ export type Run = LaunchRun &
   LaunchSeams & {
     options: LaunchOptions;
     project: Project | undefined;
-    /** The owner's username, while the project is in their personal account, linked or not: `exec` gives it to every `vercel api` call, which would go to the team the tool last worked in instead. */
+    /** The owner's username, while the project is in their personal account, linked or not, or is looked for there: `exec` gives it to every `vercel api` call, which would go to the team the tool last worked in instead. */
     scope: string | undefined;
     /** Takes up a project, then refreshes. */
     use(project: Project): Promise<void>;

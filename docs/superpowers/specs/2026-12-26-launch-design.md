@@ -169,7 +169,7 @@ It exits 0 when no step is left, else 1. Google's keys, once skipped, and the ap
 
 **Commit.** A folder with no commit yet gets one, of everything Git does not ignore; its message is the builder's. A folder with commits and uncommitted changes, or on a branch other than the main one, stops the run when production has never run: what is deployed is always a commit on the main branch.
 
-**Vercel project.** The list names the team when the owner has more than one. A folder that has an `origin` but no link (a second machine, a fresh clone) may belong to an app that is already live, so `launch` first looks for the team's projects connected to that repository and offers those, leaving out the Storybook one by its root directory. It asks even when there is only one.
+**Vercel project.** The list names the team when the owner has more than one. A folder that has an `origin` but no link (a second machine, a fresh clone) may belong to an app that is already live, so `launch` first looks in every account its owner has for the projects connected to that repository and offers those, each with its account when there is more than one, leaving out the Storybook one by its root directory. It asks even when there is only one, and asks which account the app is to be in only when none of them is this app's. With `--team` it offers that account's alone, unless that one has none. An account that does not answer is named in a note, except the one the app is to be in, which has to.
 
 **Google's keys.** An *only you* step that can be skipped: it shows the redirect address, from the domain Vercel gave the project, and takes the two values. Skipped, the app goes live without the Google button, and the ending says how to add the keys later.
 

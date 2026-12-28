@@ -17,16 +17,13 @@ import {
   REPOSITORY_DONE,
   REPOSITORY_MADE,
   siteUp,
+  TWO_TEAMS,
   writeFiles,
 } from "./helpers/launch.ts";
 import { git, type ServiceOptions, services } from "./helpers/services.ts";
 
 const GO_AHEAD = "Go ahead? [y/N]";
 const TAKEN = "Vercel already has my-app. Type it again to use that one, or another name:";
-const TWO_TEAMS = [
-  { id: "team_1", slug: "mine", name: "Mine" },
-  { id: "team_2", slug: "work", name: "Work" },
-];
 
 type Options = Omit<ServiceOptions, "cwd"> & {
   args?: string[];
@@ -274,15 +271,20 @@ describe("a personal account at Vercel", () => {
   } as const;
 
   it("is asked about beside a single team, and a live project in it is found", async () => {
+    const beside = await launched(committedApp(), { personal: true, typed: ["1", "y"] });
+    expect(beside.asked).toEqual([WHICH, GO_AHEAD]);
+
     const cwd = committedApp(ORIGIN);
     const { on, code, out, asked } = await launched(cwd, {
       personal: true,
-      typed: ["1", "1", "y"],
+      typed: ["1", "y"],
       projects: [live],
     });
     expect(code).toBe(0);
-    expect(asked[0]).toBe(WHICH);
-    expect(asked[1]).toContain("1. other-name\n");
+    expect(asked).toEqual([
+      expect.stringContaining(`1. other-name in ${PERSONAL}\n    2. None of these\n`),
+      GO_AHEAD,
+    ]);
     expect(out).toContain(`  1. link this folder to the Vercel project other-name in ${PERSONAL}`);
     expect(on.changes).toEqual([]);
     expect(linkOf(cwd)).toEqual({ projectId: "prj_1", orgId: "user_1", projectName: "other-name" });
@@ -601,6 +603,181 @@ describe("a repository Vercel deploys already", () => {
     );
     expect(on.changes).toEqual([]);
     expect(linkOf(cwd)).toBeUndefined();
+  });
+});
+
+describe("a repository that deploys from another account", () => {
+  const link = connected("my-app");
+  const inWork = { name: "other-name", accountId: "team_2", link, live: true } as const;
+  const WHICH = "Which Vercel account is this app's?\n    1. Mine\n    2. Work\n  Type a number:";
+  const offers = (...choices: string[]) =>
+    [
+      "you/my-app deploys to Vercel already. Which project is this app's?",
+      ...[...choices, "None of these"].map((choice, index) => `    ${index + 1}. ${choice}`),
+      "  Type a number:",
+    ].join("\n");
+  /** The accounts that were asked what the repository deploys to: a team's id, or a username. */
+  const looked = ({ calls }: ReturnType<typeof services>) =>
+    calls
+      .map(({ args }) => args.join(" "))
+      .filter((line) => line.includes("repoUrl="))
+      .map((line) =>
+        line
+          .match(/teamId=(\w+)|--scope (\w+)/)
+          ?.slice(1)
+          .join(""),
+      );
+  /** Has a team refuse every call about its projects, as one behind its own sign-in does. */
+  const closed =
+    (team: string): Options["answer"] =>
+    (_, args) =>
+      args[1]?.startsWith("/v9/projects") && args[1].includes(`teamId=${team}`)
+        ? { stdout: "", code: 1 }
+        : undefined;
+  const REFUSED =
+    "Vercel project: vercel api /v9/projects failed (exit 1). Is the Vercel CLI signed in (`vercel login`)?";
+
+  it("offers the projects of every account before it asks which account", async () => {
+    const cwd = committedApp(ORIGIN);
+    const { on, code, out, asked } = await launched(cwd, {
+      personal: true,
+      teams: TWO_TEAMS,
+      typed: ["2", "y"],
+      projects: [
+        { name: "docs", accountId: "user_1", link, rootDirectory: "apps/docs" },
+        { name: "storybook", accountId: "team_1", link, rootDirectory: "storybook-deploy" },
+        inWork,
+      ],
+    });
+    expect(asked).toEqual([
+      offers("docs in your personal account (acme) (in apps/docs)", "other-name in Work"),
+      GO_AHEAD,
+    ]);
+    expect(looked(on)).toEqual(["acme", "team_1", "team_2"]);
+    expect(out).toContain("  1. link this folder to the Vercel project other-name in Work");
+    expect(on.changes).toEqual([]);
+    expect(linkOf(cwd)).toEqual({ projectId: "prj_3", orgId: "team_2", projectName: "other-name" });
+    // The project is in a team, whichever account was asked before it.
+    const about = on.calls.filter(({ args }) => args[1]?.includes("/projects/prj_3"));
+    expect(about.filter(({ args }) => args.includes("--scope"))).toEqual([]);
+    expect(code).toBe(0);
+  });
+
+  it("asks which account, and goes on to the app's name, after none of these", async () => {
+    const { on, asked } = await launched(committedApp(ORIGIN), {
+      teams: TWO_TEAMS,
+      typed: ["2", "1", "y"],
+      projects: [inWork],
+    });
+    expect(asked).toEqual([offers("other-name in Work"), WHICH, GO_AHEAD]);
+    expect(on.changes[0]).toBe("vercel project my-app");
+    expect(on.state.projects[1]?.accountId).toBe("team_1");
+  });
+
+  it("offers only the projects of the account --team names, when it has some", async () => {
+    const { on, asked, code } = await launched(committedApp(ORIGIN), {
+      args: ["--team", "work"],
+      teams: TWO_TEAMS,
+      typed: ["1", "y"],
+      projects: [{ name: "first", accountId: "team_1", link }, inWork],
+    });
+    expect(asked).toEqual([offers("other-name in Work"), GO_AHEAD]);
+    expect(looked(on)).toEqual(["team_2"]);
+    expect(code).toBe(0);
+  });
+
+  it("offers those of the others when the account --team names has none", async () => {
+    const options = { args: ["--team", "mine"], teams: TWO_TEAMS, projects: [inWork] };
+    const cwd = committedApp(ORIGIN);
+    const picked = await launched(cwd, { ...options, typed: ["1", "y"] });
+    expect(picked.asked).toEqual([offers("other-name in Work"), GO_AHEAD]);
+    expect(picked.on.changes).toEqual([]);
+    expect(linkOf(cwd)?.orgId).toBe("team_2");
+    expect(picked.code).toBe(0);
+
+    const none = await launched(committedApp(ORIGIN), { ...options, typed: ["2", "y"] });
+    expect(none.asked).toEqual([offers("other-name in Work"), GO_AHEAD]);
+    expect(none.on.state.projects[1]).toMatchObject({ name: "my-app", accountId: "team_1" });
+  });
+
+  it("with no terminal needs --project, and names them with their accounts", async () => {
+    const { on, code, out } = await launched(committedApp(ORIGIN), {
+      args: ["--team", "mine", "--yes"],
+      teams: TWO_TEAMS,
+      projects: [inWork],
+    });
+    expect(code).toBe(1);
+    expect(out.slice(-2)).toEqual([
+      "This run needs:",
+      "  --project: you/my-app deploys to Vercel already. Which project is this app's? One of other-name in Work",
+    ]);
+    expect(on.changes).toEqual([]);
+  });
+
+  it("takes the one --project names, and tells two of one name apart by --team", async () => {
+    const cwd = committedApp(ORIGIN);
+    const args = ["--project", "other-name", "--yes"];
+    const one = await launched(cwd, { args, teams: TWO_TEAMS, projects: [inWork] });
+    expect(one.on.changes).toEqual([]);
+    expect(linkOf(cwd)?.orgId).toBe("team_2");
+    expect(one.code).toBe(0);
+
+    const projects = [{ ...inWork, accountId: "team_1" }, inWork];
+    const two = await launched(committedApp(ORIGIN), { args, teams: TWO_TEAMS, projects });
+    expect(two.code).toBe(1);
+    expect(two.out.at(-1)).toBe(
+      "Vercel project: --project other-name: you/my-app deploys to more than one project of that name: other-name in Mine, other-name in Work. Say which with --team.",
+    );
+    expect(two.on.changes).toEqual([]);
+
+    const apart = committedApp(ORIGIN);
+    const told = await launched(apart, {
+      args: [...args, "--team", "work"],
+      teams: TWO_TEAMS,
+      projects,
+    });
+    expect(told.code).toBe(0);
+    expect(linkOf(apart)?.orgId).toBe("team_2");
+  });
+
+  it("goes on without an account that does not answer, and says what was not checked", async () => {
+    const { on, code, out, asked } = await launched(committedApp(ORIGIN), {
+      teams: TWO_TEAMS,
+      typed: ["1", "y"],
+      repositories: [{ name: "you/my-app" }],
+      answer: closed("team_2"),
+    });
+    expect(asked).toEqual([WHICH, GO_AHEAD]);
+    expect(on.changes[0]).toBe("vercel project my-app");
+    expect(out.at(-1)).toBe(
+      "Not checked: whether you/my-app deploys to Vercel in Work already. That account did not answer.",
+    );
+    expect(code).toBe(0);
+  });
+
+  it.each([
+    ["--team names it", { args: ["--team", "work"], typed: [] }],
+    ["its owner picks it", { typed: ["2"] }],
+  ])("stops when the account the app is to be in does not answer: %s", async (_, options) => {
+    const { on, code, out } = await launched(committedApp(ORIGIN), {
+      teams: TWO_TEAMS,
+      answer: closed("team_2"),
+      ...options,
+    });
+    expect(code).toBe(1);
+    expect(out).toContain(REFUSED);
+    expect(on.changes).toEqual([]);
+  });
+
+  it("asks no account in a linked folder, or in one with no origin", async () => {
+    const linked = await launched(linkedApp(), {
+      teams: TWO_TEAMS,
+      projects: [{ name: "my-app", ...CONNECTED, live: true }],
+    });
+    expect(linked.code).toBe(0);
+    const without = await launched(committedApp(), { teams: TWO_TEAMS, typed: ["1", "y"] });
+    expect(without.code).toBe(0);
+    for (const { on } of [linked, without]) expect(looked(on)).toEqual([]);
   });
 });
 
