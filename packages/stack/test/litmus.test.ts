@@ -324,16 +324,25 @@ function covered(patterns: string, paths: string[]): string[] {
   return git(dir, ["check-ignore", "--no-index", "--stdin"], paths.join("\n"));
 }
 
-/** Every path a pattern in the packages' `.gitignore` blocks names, for the packages whose blocks `example` has: a directory by its bare name, and `x` for a `*`. */
-function ignoredNames(example: string): string[] {
+/** Every package's `.gitignore` block, by the name its markers carry. */
+const GITIGNORE_BLOCKS = (() => {
   const packages = fileURLToPath(new URL("../../", import.meta.url));
-  const gitignore = readFileSync(`${example}/.gitignore`, "utf8");
   return readdirSync(packages)
     .filter((name) => existsSync(`${packages}${name}/blocks/gitignore`))
-    .filter((name) =>
-      gitignore.includes(`# BEGIN:${name === "stack" ? "stack" : `@wwchen/stack-${name}`}\n`),
-    )
-    .flatMap((name) => readFileSync(`${packages}${name}/blocks/gitignore`, "utf8").split("\n"))
+    .map((name) => ({
+      owner: name === "stack" ? name : `@wwchen/stack-${name}`,
+      text: readFileSync(`${packages}${name}/blocks/gitignore`, "utf8"),
+    }));
+})();
+
+/** Every path a pattern in the `.gitignore` blocks of `example`'s packages names: a directory by its bare name, and `x` for a `*`. */
+function ignoredNames(example: string): string[] {
+  const { dependencies, devDependencies } = JSON.parse(
+    readFileSync(`${example}/package.json`, "utf8"),
+  );
+  const listed = Object.keys({ ...dependencies, ...devDependencies });
+  return GITIGNORE_BLOCKS.filter(({ owner }) => owner === "stack" || listed.includes(owner))
+    .flatMap(({ text }) => text.split("\n"))
     .filter((line) => line !== "" && !/^[#!]/.test(line))
     .map((pattern) => pattern.replace(/\/$/, "").replaceAll("*", "x"));
 }

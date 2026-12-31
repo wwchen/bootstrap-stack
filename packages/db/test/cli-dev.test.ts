@@ -180,6 +180,6 @@ describe("stack dev", () => {
 describe("the database's .gitignore block", () => {
   it("ignores .local-db", () => {
     const block = readFileSync(new URL("../blocks/gitignore", import.meta.url), "utf8");
-    expect(block.split("\n")).toContain(".local-db/");
+    expect(block.split("\n")).toContain(".local-db");
   });
 });

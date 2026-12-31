@@ -196,12 +196,6 @@ function readBody(pkg: string, source: URL): string[] {
   return text.replace(/\s+$/, "").split(/\r?\n/);
 }
 
-/**
- * A `.gitignore` line as `.vercelignore` has it: a directory's pattern loses its trailing slash. Vercel's CLI asks about a directory by its bare name, which a pattern with the slash does not match, so it would list the directory, though none of its files, in the upload.
- */
-const vercelIgnoreLine = (line: string) =>
-  line.startsWith("#") ? line : line.replace(/\/\s*$/, "");
-
 /** Each managed file's blocks, package by package in config order; `.vercelignore`'s are `.gitignore`'s. */
 function wantedBlocks(packages: readonly StackPackage[]): Map<MarkedFile, Wanted[]> {
   const files = Object.values(BLOCK_FILES);
@@ -226,10 +220,9 @@ function wantedBlocks(packages: readonly StackPackage[]): Map<MarkedFile, Wanted
       list.push({ name: pkg.name, body: readBody(pkg.name, source) });
     }
   }
-  const ignores = wanted.get(BLOCK_FILES.gitignore) ?? [];
   return new Map<MarkedFile, Wanted[]>([
     ...wanted,
-    [VERCEL_IGNORE, ignores.map(({ name, body }) => ({ name, body: body.map(vercelIgnoreLine) }))],
+    [VERCEL_IGNORE, wanted.get(BLOCK_FILES.gitignore) ?? []],
   ]);
 }
 

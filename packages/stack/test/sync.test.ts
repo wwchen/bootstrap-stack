@@ -1,5 +1,6 @@
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -364,16 +365,22 @@ describe("syncBlocks with composed packages", () => {
 describe(".vercelignore, from the packages' .gitignore blocks", () => {
   const data = (ignores: string) => blockPackage("@test/data", { ".gitignore": ignores });
 
-  test("holds each package's .gitignore block, with no trailing slash on a directory's pattern", async () => {
-    await sync(dir, [
-      ...CORE,
-      data("# Local state, in state/\n.state\n.local-state/\n!.local-state/keep/\n"),
-    ]);
-    expect(markers(read(".vercelignore"))).toEqual(markers(read(".gitignore")));
+  test("holds each package's .gitignore block, as .gitignore does", async () => {
+    await sync(dir, [...CORE, data("# Local state\n.state\ncache-*/\n")]);
     expect(read(".vercelignore")).toContain(
-      "# BEGIN:@test/data\n# Local state, in state/\n.state\n.local-state\n!.local-state/keep\n# END:@test/data\n",
+      "# BEGIN:@test/data\n# Local state\n.state\ncache-*/\n# END:@test/data\n",
     );
-    expect(read(".gitignore")).toContain("\n.local-state/\n!.local-state/keep/\n");
+    expect(read(".vercelignore")).toBe(read(".gitignore"));
+  });
+
+  test("may be a link to .gitignore: one sync brings both up to date", async () => {
+    write(".gitignore", "/drafts\n");
+    symlinkSync(".gitignore", join(dir, ".vercelignore"));
+    const packages = [...CORE, data(".state/\n")];
+    await sync(dir, packages);
+    expect((await sync(dir, packages, { check: true })).changed).toEqual([]);
+    expect(read(".gitignore")).toContain("\n.state/\n");
+    expect(lstatSync(join(dir, ".vercelignore")).isSymbolicLink()).toBe(true);
   });
 
   test("keeps the app's own lines above and below the blocks", async () => {

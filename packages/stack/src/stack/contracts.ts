@@ -25,7 +25,7 @@ export const BLOCK_FILES = {
   envExample: ".env.example",
 } as const;
 export type BlockFile = (typeof BLOCK_FILES)[keyof typeof BLOCK_FILES];
-/** The file that names what a deploy to Vercel leaves out: Vercel's CLI, which uploads the app's folder, never reads `.gitignore`. `stack sync` writes each package's `.gitignore` block into it, so a package gives no block for it. */
+/** The file that names what a deploy to Vercel leaves out: Vercel's CLI, which uploads the app's folder, never reads `.gitignore`. `stack sync` writes each package's `.gitignore` block into it as it is, so a package gives no block for it, and an app may link one file to the other. A directory's pattern in a `.gitignore` block has no trailing slash: the CLI asks about a directory by its bare name, which a pattern with the slash does not match, and then lists the directory, though none of its files, in the upload. */
 export const VERCEL_IGNORE = ".vercelignore";
 /** Every file that holds packages' marked blocks, in the order `stack sync` reports them. */
 export const MARKED_FILES = [...Object.values(BLOCK_FILES), VERCEL_IGNORE] as const;
