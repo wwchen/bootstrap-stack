@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
@@ -145,6 +146,7 @@ describe("an app of the core, infra and fe alone", () => {
       "CLAUDE.md",
       ".env.example",
       ".gitignore",
+      ".vercelignore",
       "stack.files.json",
     ]) {
       const path = `${minimal}/${file}`;
@@ -299,5 +301,111 @@ describe("an app with a database", () => {
     expect(run.calls.length).toBeGreaterThan(1);
     expect(run.calls.at(-1)).toEqual(NEXT_BUILD);
     expect(run.calls.slice(0, -1).some((c) => c.args.includes("migrate"))).toBe(true);
+  });
+});
+
+/** Git in `cwd`, without this machine's own config or ignores; its output's lines. */
+function git(cwd: string, args: string[], input?: string): string[] {
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+  const run = spawnSync("git", args, { cwd, env, input, encoding: "utf8" });
+  // `check-ignore` exits 1 when no path is ignored.
+  expect(run.status, run.stderr).toBeLessThanOrEqual(args[0] === "check-ignore" ? 1 : 0);
+  return run.stdout.split("\n").filter((line) => line !== "");
+}
+
+/**
+ * Those of `paths` that `patterns`, an ignore file's text, covers. Git's matcher stands in for the Vercel CLI's: they differ in how a directory is put back in, which no block does. No path exists where Git is asked, so it takes each one for a file, as the CLI does: the CLI asks about a directory by its bare name, which a pattern with a trailing slash does not match, and then lists the directory in the upload.
+ */
+function covered(patterns: string, paths: string[]): string[] {
+  const dir = mkdtempSync(join(tmpdir(), "litmus-ignore-"));
+  temps.push(dir);
+  git(dir, ["init", "-q"]);
+  writeFileSync(`${dir}/.gitignore`, patterns);
+  return git(dir, ["check-ignore", "--no-index", "--stdin"], paths.join("\n"));
+}
+
+/** Every package's `.gitignore` block, by the name its markers carry. */
+const GITIGNORE_BLOCKS = (() => {
+  const packages = fileURLToPath(new URL("../../", import.meta.url));
+  return readdirSync(packages)
+    .filter((name) => existsSync(`${packages}${name}/blocks/gitignore`))
+    .map((name) => ({
+      owner: name === "stack" ? name : `@wwchen/stack-${name}`,
+      text: readFileSync(`${packages}${name}/blocks/gitignore`, "utf8"),
+    }));
+})();
+
+/** Every path a pattern in the `.gitignore` blocks of `example`'s packages names: a directory by its bare name, and `x` for a `*`. */
+function ignoredNames(example: string): string[] {
+  const { dependencies, devDependencies } = JSON.parse(
+    readFileSync(`${example}/package.json`, "utf8"),
+  );
+  const listed = Object.keys({ ...dependencies, ...devDependencies });
+  return GITIGNORE_BLOCKS.filter(({ owner }) => owner === "stack" || listed.includes(owner))
+    .flatMap(({ text }) => text.split("\n"))
+    .filter((line) => line !== "" && !/^[#!]/.test(line))
+    .map((pattern) => pattern.replace(/\/$/, "").replaceAll("*", "x"));
+}
+
+/** Secrets and local state in an app with every package, each written out, so a pattern dropped from a block fails here. */
+const PRIVATE = [
+  ".env",
+  ".env.local",
+  ".env.production",
+  ".env.production-admin",
+  ".neon",
+  ".pglite",
+  ".pglite/base/1/1259",
+  ".pglite.lock",
+  ".local-db",
+  ".local-db/base/1/1259",
+  ".magic-links.log",
+  ".vercel",
+  ".vercel/project.json",
+];
+
+// `vercel deploy`, run by hand from the app's folder, uploads what `.vercelignore` does not name: the CLI never reads `.gitignore`.
+describe("a deploy run from the app's folder", () => {
+  it("leaves out every secret and local-state file of an app with every package, but not .env.example", () => {
+    rendered(basic);
+    const ignores = readFileSync(`${basic}/.vercelignore`, "utf8");
+    expect(covered(ignores, [...PRIVATE, ".env.example"])).toEqual(PRIVATE);
+  });
+
+  describe.each([
+    ["examples/minimal", minimal],
+    ["examples/basic", basic],
+  ])("in %s", (_, example) => {
+    it("leaves out whatever a package's .gitignore block names", () => {
+      rendered(example);
+      const names = ignoredNames(example);
+      expect(names).toContain("storybook-static");
+      const ignores = readFileSync(`${example}/.vercelignore`, "utf8");
+      expect(covered(ignores, names)).toEqual(names);
+    });
+
+    // Vercel applies `.vercelignore` to a build from Git too, where a committed file it names is missing from the build.
+    it("leaves out no file the app commits", () => {
+      const dir = copyOf(example);
+      git(dir, ["init", "-q"]);
+      git(dir, ["add", "-A"]);
+      expect(git(dir, ["ls-files"])).toContain("package.json");
+      expect(git(dir, ["ls-files", "-ci", "--exclude-from=.vercelignore"])).toEqual([]);
+    });
+
+    it("needs .vercelignore: stack check fails in an app without it until stack sync has written it", async () => {
+      const dir = copyOf(example);
+      rmSync(`${dir}/.vercelignore`);
+      const missing = await stack(dir, ["check"]);
+      expect(missing.code).toBe(1);
+      expect(missing.err.join("\n")).toContain("stale stack blocks: .vercelignore.");
+
+      const synced = await stack(dir, ["sync"]);
+      expect(synced.err).toEqual([]);
+      expect(synced.out).toEqual(["updated .vercelignore"]);
+      const names = ignoredNames(example);
+      expect(covered(readFileSync(`${dir}/.vercelignore`, "utf8"), names)).toEqual(names);
+      expect((await stack(dir, ["check"])).code).toBe(0);
+    });
   });
 });
