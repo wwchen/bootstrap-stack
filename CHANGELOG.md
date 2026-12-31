@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.18.0](https://github.com/wwchen/bootstrap-stack/compare/v0.17.1...v0.18.0) (2026-12-31)
+
+
+### Features
+
+* **infra:** put an app live with stack launch ([#83](https://github.com/wwchen/bootstrap-stack/issues/83)) ([62af98b](https://github.com/wwchen/bootstrap-stack/commit/62af98b632f264eab7eaefeefe2f5386e162de5b))
+
+
+### Bug Fixes
+
+* **auth:** serve sign-in in an app that sets basePath ([#82](https://github.com/wwchen/bootstrap-stack/issues/82)) ([5818a64](https://github.com/wwchen/bootstrap-stack/commit/5818a64b01651fdaa2db5bfb7af852c37c73b225))
+* **stack:** keep secrets and local state out of a deploy run by hand ([#85](https://github.com/wwchen/bootstrap-stack/issues/85)) ([8423bdd](https://github.com/wwchen/bootstrap-stack/commit/8423bddfbe7e788743cd43a70534d9f3eddb1c74))
+
 ## [0.17.1](https://github.com/wwchen/bootstrap-stack/compare/v0.17.0...v0.17.1) (2026-12-24)
 
 
