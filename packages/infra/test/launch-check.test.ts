@@ -217,7 +217,6 @@ describe("what the site answers", () => {
   it.each([
     ["401", signInPage(401), 401],
     ["200 with HTML", signInPage(), 200],
-    ["404", new Response("The page could not be found", { status: 404 }), 404],
     ["JSON of another app's", Response.json({ status: "fine" }), 200],
     ["JSON that is not well", Response.json({ ok: false }), 200],
     ["JSON that is no object", Response.json(null), 200],
@@ -239,11 +238,13 @@ describe("what the site answers", () => {
 
 describe("a site that is not up yet", () => {
   const refused = () => new TypeError("fetch failed");
+  // What Vercel answers at an address it has not yet pointed at the deployment.
+  const notFound = () => new Response("DEPLOYMENT_NOT_FOUND", { status: 404 });
 
   it("waits for the site to come up", async () => {
     const at = site(
       refused(),
-      refused(),
+      notFound(),
       signInPage(503),
       Response.json({ ok: true, db: "up", migrations: "current" }),
     );
@@ -255,6 +256,7 @@ describe("a site that is not up yet", () => {
 
   it.each([
     ["does not answer", refused(), "did not answer"],
+    ["answers 404", notFound(), "answered 404"],
     ["answers 503", signInPage(503), "answered 503"],
     ["answers 500, whatever it says", Response.json({ ok: true }, { status: 500 }), "answered 500"],
   ])("gives up after 24 tries on one that %s", async (_, answer, said) => {

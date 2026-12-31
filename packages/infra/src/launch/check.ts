@@ -55,11 +55,14 @@ function healthOf(text: string): Record<string, unknown> | undefined {
   }
 }
 
+/** Whether an answer can come from before the deployment is served: Vercel says 404 at an address it has not yet pointed at it. */
+const isEarly = (status: number) => status === 404 || status >= 500;
+
 /** Asks until something answers, which the first requests after a deploy may not. */
 async function askSite(run: Run, url: string, headers: Headers): Promise<Site> {
   for (let tries = 1; ; tries += 1) {
     const answer = await request(run, url, headers).catch(() => undefined);
-    if (answer && answer.status < 500) {
+    if (answer && !isEarly(answer.status)) {
       const body = healthOf(answer.text);
       if (body) return { body };
       return {
