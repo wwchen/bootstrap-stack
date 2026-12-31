@@ -35,6 +35,7 @@ function appWith(paths: readonly string[]): CommandContext {
     exec: async () => ({ stdout: "", code: 0 }),
     log: () => {},
     error: () => {},
+    ask: async () => undefined,
     importApp: async () => ({}),
     packages: [],
   };
@@ -53,6 +54,7 @@ function app(schemaModule: Record<string, unknown>): CommandContext {
     exec: async () => ({ stdout: "", code: 0 }),
     log: () => {},
     error: () => {},
+    ask: async () => undefined,
     importApp: async () => schemaModule,
     packages: [],
   };

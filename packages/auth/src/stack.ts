@@ -1,4 +1,4 @@
-// Sign-in's `./stack` entry, which the `stack` CLI loads for an app whose package.json lists sign-in. Every `stack` command loads this module, so at load it imports nothing but the core's contracts and its own settings' resolution: the user commands' module (and through it the database package's branch helpers and the app's auth object, Better Auth and Next) loads only when one of them runs, and `@wwchen/stack/vercel` and the `assume` checks only when `stack doctor` runs them.
+// Sign-in's `./stack` entry, which the `stack` CLI loads for an app whose package.json lists sign-in. Every `stack` command loads this module, so at load it imports nothing but the core's contracts and its own settings' resolution: the user commands' module (and through it the database package's branch helpers and the app's auth object, Better Auth and Next) loads only when one of them runs, `@wwchen/stack/vercel` and the `assume` checks only when `stack doctor` runs them, and the part in `stack launch` only when `launch` runs.
 import {
   BLOCK_FILES,
   type Command,
@@ -73,7 +73,7 @@ export function authSettings(settings: AuthSettings): PackageSettings<AuthSettin
 }
 
 /**
- * Sign-in's package: `stack user:create`, `stack user:role` and `stack user:remove`, its checks for `stack doctor`, `stack check`'s check that the app has its auth object, its agent rules and `.env.example` variables, its request hook, routes, sign-in actions and components, all written by `stack sync`, and its env fragment and resolved settings, for the app's generated modules. It refuses to build without its settings, because the commands need the app's auth object, and with settings that do not resolve.
+ * Sign-in's package: `stack user:create`, `stack user:first-admin`, `stack user:role` and `stack user:remove`, its checks for `stack doctor`, its part in `stack launch`, `stack check`'s check that the app has its auth object, its agent rules and `.env.example` variables, its request hook, routes, sign-in actions and components, all written by `stack sync`, and its env fragment and resolved settings, for the app's generated modules. It refuses to build without its settings, because the commands need the app's auth object, and with settings that do not resolve.
  */
 function auth(settings: AuthSettings | undefined) {
   if (settings === undefined) {
@@ -83,7 +83,8 @@ function auth(settings: AuthSettings | undefined) {
   }
   const config = resolveAuth(settings);
   const command =
-    (name: "userCreate" | "userRole" | "userRemove") => async (): Promise<Command> => {
+    (name: "userCreate" | "userFirstAdmin" | "userRole" | "userRemove") =>
+    async (): Promise<Command> => {
       const run = (await import("./commands/users.ts"))[name];
       return (ctx, args) => run(ctx, args, settings.auth);
     };
@@ -91,6 +92,7 @@ function auth(settings: AuthSettings | undefined) {
     name: "@wwchen/stack-auth",
     commands: {
       "user:create": command("userCreate"),
+      "user:first-admin": command("userFirstAdmin"),
       "user:role": command("userRole"),
       "user:remove": command("userRemove"),
     },
@@ -99,6 +101,7 @@ function auth(settings: AuthSettings | undefined) {
       previewSignInSecretNotInProduction,
       previewSignInSecretFor(config.assume),
     ],
+    launch: async (run) => (await import("./launch.ts")).signInLaunch(run, config),
     checks: starterFileChecks("@wwchen/stack-auth", "Files the app writes", STARTER_FILES),
     blocks: packageBlocks(BLOCKS, [BLOCK_FILES.agents, BLOCK_FILES.claude, BLOCK_FILES.envExample]),
     files: OWNED_FILES.map((path) => ({ path, source: new URL(path, FILES) })),

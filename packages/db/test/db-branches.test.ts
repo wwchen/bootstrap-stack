@@ -2,8 +2,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { databaseEnv, loadAppEnv } from "../src/branches.ts";
-import { fakeCli, hostOf, neonCalls } from "./helpers/fake-cli.ts";
+import { databaseEnv, loadAppEnv, productionEnv } from "../src/branches.ts";
+import { fakeCli, hostOf, neonCalls, urlOf } from "./helpers/fake-cli.ts";
 
 /** A command's context over the fake Neon CLI. */
 function context(opts: Parameters<typeof fakeCli>[0]) {
@@ -11,7 +11,9 @@ function context(opts: Parameters<typeof fakeCli>[0]) {
   const { cwd, env, exec } = t.deps;
   const log = (m: string) => t.out.push(m);
   const error = (m: string) => t.err.push(m);
-  return { ...t, ctx: { cwd, env, exec, log, error, importApp: async () => ({}), packages: [] } };
+  const ask = async () => undefined;
+  const importApp = async () => ({});
+  return { ...t, ctx: { cwd, env, exec, log, error, ask, importApp, packages: [] } };
 }
 
 describe("databaseEnv", () => {
@@ -48,6 +50,17 @@ describe("databaseEnv", () => {
   it("refuses a preview branch that is production's database", async () => {
     const t = context({ branches: ["production", "preview"], asProduction: ["preview"] });
     await expect(databaseEnv(t.ctx, { preview: true })).rejects.toThrow("production's database");
+  });
+});
+
+describe("productionEnv", () => {
+  it("gives production's connection, whatever its branch is called", async () => {
+    const t = context({ branches: ["main", "seed", "dev/pat"], defaultBranch: "main" });
+    expect(await productionEnv(t.ctx)).toEqual({
+      DATABASE_URL: urlOf("main", true),
+      DATABASE_URL_UNPOOLED: urlOf("main", false),
+      PRODUCTION_DATABASE_HOST: hostOf("main", false),
+    });
   });
 });
 

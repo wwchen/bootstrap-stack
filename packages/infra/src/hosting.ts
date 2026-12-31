@@ -1,4 +1,4 @@
-// The linked Vercel project's facts for `stack doctor`, and infra's own checks of them. The project link, the API calls and the variables' metadata come from the stack's Vercel reader (`@wwchen/stack/vercel`), which never asks the API to decrypt and drops every value the moment the response is parsed.
+// The linked Vercel project's facts for `stack doctor`, and infra's own checks of them. The project link, the API calls and the variables' metadata come from the stack's Vercel reader (`@wwchen/stack/vercel`): the calls made here never ask the API to decrypt, and drop every value the moment the response is parsed.
 import { join } from "node:path";
 import { type DoctorFacts, type Finding, SEVERITY } from "@wwchen/stack";
 import {

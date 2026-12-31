@@ -4,6 +4,7 @@
 import {
   type CommandContext,
   type DoctorCheck,
+  type DoctorFacts,
   type Finding,
   SEVERITY,
   type Severity,
@@ -17,12 +18,15 @@ const RANK: Record<Severity, number> = {
   [SEVERITY.info]: 2,
 };
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** A check's name for a failure line: its function's name, else its place in the package's `doctorChecks`. */
 const checkName = (check: DoctorCheck, index: number) => check.name || `check ${index + 1}`;
 
-export async function doctor(ctx: CommandContext): Promise<number> {
+/** What the audit finds, errors first, and each check that failed: its package, its name and why. */
+export async function audit(
+  ctx: CommandContext,
+): Promise<{ facts: DoctorFacts; findings: Finding[]; failed: string[] }> {
   const facts = await readHosting(ctx);
   const findings: Finding[] = hostingChecks(facts);
   // A check that throws is a failed check, as a build step that throws is a failed step: it is named with its package, and the others still run.
@@ -33,15 +37,20 @@ export async function doctor(ctx: CommandContext): Promise<number> {
         findings.push(...(await check(facts)));
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        failed.push(`[doctor] ${pkg.name}: ${checkName(check, index)}: ${message}`);
+        failed.push(`${pkg.name}: ${checkName(check, index)}: ${message}`);
       }
     }
   }
   findings.sort((a, b) => RANK[a.severity] - RANK[b.severity]);
+  return { facts, findings, failed };
+}
+
+export async function doctor(ctx: CommandContext): Promise<number> {
+  const { facts, findings, failed } = await audit(ctx);
 
   ctx.log(`[doctor] ${facts.project}: ${facts.envs.length} environment variables checked`);
   for (const { severity, message } of findings) ctx.log(`${severity.padEnd(7)} ${message}`);
-  for (const line of failed) ctx.error(line);
+  for (const line of failed) ctx.error(`[doctor] ${line}`);
   const count = (s: Severity) => findings.filter((f) => f.severity === s).length;
   const errors = count(SEVERITY.error);
   const warnings = count(SEVERITY.warning);

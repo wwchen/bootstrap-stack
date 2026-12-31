@@ -1,4 +1,4 @@
-// The database's `./stack` entry, which the `stack` CLI loads for an app whose package.json lists `@wwchen/stack-db`. Every `stack` command loads this module, so at load it imports nothing but its command table and the core's contracts: each command's module, the migrate step and the doctor's checks load only when they run.
+// The database's `./stack` entry, which the `stack` CLI loads for an app whose package.json lists `@wwchen/stack-db`. Every `stack` command loads this module, so at load it imports nothing but its command table and the core's contracts: each command's module, the migrate step, the doctor's checks and the part in `stack launch` load only when they run.
 import {
   BLOCK_FILES,
   type DoctorCheck,
@@ -31,7 +31,7 @@ const databaseChecks: DoctorCheck = async (facts) =>
   (await import("./doctor.ts")).databaseChecks(facts);
 
 /**
- * The database's package, which takes no settings: the Neon branch commands (`with-neon`, `dev`, `dev-setup`, `run`, `neon`) and the migration commands (`db:check`, `db:generate`, `db:upgrade`); the migrate step `stack vercel-build` runs before `next build`; its agent rules, `.gitignore` entries and `.env.example` variables for the data layer, which `stack sync` writes; its `stack doctor` checks; `stack check`'s checks that the app has the files its commands read, and that every schema change has its migration; and the pieces `stack sync` wires into the app's generated modules: its env fragment, its health check and the migrations folder the health route reads.
+ * The database's package, which takes no settings: the Neon branch commands (`with-neon`, `dev`, `dev-setup`, `run`, `neon`) and the migration commands (`db:check`, `db:generate`, `db:upgrade`); the migrate step `stack vercel-build` runs before `next build`; its agent rules, `.gitignore` entries and `.env.example` variables for the data layer, which `stack sync` writes; its `stack doctor` checks; `stack check`'s checks that the app has the files its commands read, and that every schema change has its migration; its part in `stack launch`; and the pieces `stack sync` wires into the app's generated modules: its env fragment, its health check and the migrations folder the health route reads.
  */
 function db() {
   return {
@@ -68,6 +68,7 @@ function db() {
         run: async (ctx) => (await import("./cli/db.ts")).checkMigrations(ctx),
       },
     ],
+    launch: async (run) => (await import("./launch.ts")).databaseLaunch(run),
   } satisfies StackPackage;
 }
 

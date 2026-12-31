@@ -1,10 +1,11 @@
-// The linked Vercel project's metadata, read through the Vercel CLI (`vercel api`): the project `vercel link` wrote, its variables' metadata and the API's answers. Never asks the API to decrypt: a variable's value is dropped the moment the response is parsed, and never printed. For the `stack` commands that audit or change the project's settings; never part of the app's runtime, and it loads nothing but Node's own modules.
-import { readFileSync } from "node:fs";
+// The linked Vercel project, through the Vercel CLI (`vercel api`): the link `vercel link` writes, the project's variables' metadata, and the API's answers. `readEnvValue` is the one call that reads a variable's value; the calls that list variables drop each value the moment the response is parsed, and none prints one. For the `stack` commands that audit or change the project's settings; never part of the app's runtime, and it loads nothing but Node's own modules.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   type CommandContext,
   type DoctorCheck,
   type EnvVarMeta,
+  type ExecOptions,
   SEVERITY,
   VERCEL_TARGET,
 } from "../stack/contracts.ts";
@@ -53,22 +54,69 @@ export function linkedProject(ctx: Pick<VercelContext, "cwd">): LinkedProject {
   return { id, query: orgId?.startsWith("team_") ? `?teamId=${encodeURIComponent(orgId)}` : "" };
 }
 
+/** Writes `.vercel/project.json`, the link `linkedProject` reads, and nothing else; `vercel link` also writes a token into `.env.local`. */
+export function writeProjectLink(
+  cwd: string,
+  link: { projectId: string; orgId: string; projectName: string },
+): void {
+  const { projectId, orgId, projectName } = link;
+  const dir = join(cwd, ".vercel");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "project.json"), JSON.stringify({ projectId, orgId, projectName }));
+}
+
+/** An API path as a message names it: without its query. */
+const endpoint = (path: string) => path.split("?")[0];
+
+/** Runs `vercel api <path>` with `flags` and parses its answer; a failure names the endpoint and exit code, never the response or the input. */
+async function callApi(
+  ctx: VercelContext,
+  path: string,
+  flags: string[],
+  options?: ExecOptions,
+): Promise<unknown> {
+  const { stdout, code } = await ctx.exec("vercel", ["api", path, ...flags], options);
+  if (code !== 0) {
+    throw new Error(
+      `vercel api ${endpoint(path)} failed (exit ${code}). Is the Vercel CLI signed in (\`vercel login\`)?`,
+    );
+  }
+  try {
+    return JSON.parse(stdout);
+  } catch {
+    throw new Error(`vercel api ${endpoint(path)} did not answer with JSON.`);
+  }
+}
+
 /** Runs `vercel api <path>`; a failure names the endpoint and exit code, never the response. */
 export async function vercelApi(
   ctx: VercelContext,
   path: string,
 ): Promise<Record<string, unknown>> {
-  const { stdout, code } = await ctx.exec("vercel", ["api", path, "--raw"]);
-  if (code !== 0) {
-    throw new Error(
-      `vercel api ${path.split("?")[0]} failed (exit ${code}). Is the Vercel CLI signed in (\`vercel login\`)?`,
-    );
+  return (await callApi(ctx, path, ["--raw"])) as Record<string, unknown>;
+}
+
+/** Every item of a list the API gives in pages: with `--paginate` the CLI reads them all and prints one array. */
+export async function vercelList(
+  ctx: VercelContext,
+  path: string,
+): Promise<Record<string, unknown>[]> {
+  const listed = await callApi(ctx, path, ["--paginate", "--raw"]);
+  if (!Array.isArray(listed)) {
+    throw new Error(`vercel api ${endpoint(path)} did not answer with a list.`);
   }
-  try {
-    return JSON.parse(stdout) as Record<string, unknown>;
-  } catch {
-    throw new Error(`vercel api ${path.split("?")[0]} did not answer with JSON.`);
-  }
+  return listed;
+}
+
+/** Posts `body` to `path` and resolves to what the API made. The body goes on stdin, because arguments are visible to other programs. */
+export async function vercelCreate(
+  ctx: VercelContext,
+  path: string,
+  body: object,
+): Promise<Record<string, unknown>> {
+  const flags = ["-X", "POST", "--input", "-", "--raw"];
+  const created = await callApi(ctx, path, flags, { input: JSON.stringify(body) });
+  return created as Record<string, unknown>;
 }
 
 /** The metadata of one API variable; its value (and anything else) is not copied. */
@@ -86,20 +134,36 @@ export function envVarMeta(raw: unknown): EnvVarMeta {
   };
 }
 
+/** The API path of the project's variables. */
+const envsPath = (project: LinkedProject) =>
+  `/v10/projects/${encodeURIComponent(project.id)}/env${project.query}`;
+
 /** The first page of the project's variables, metadata only; `truncated` when the API has more pages. */
 export async function listEnvs(
   ctx: VercelContext,
   project: LinkedProject,
 ): Promise<{ envs: EnvVarMeta[]; truncated: boolean }> {
-  const listed = await vercelApi(
-    ctx,
-    `/v10/projects/${encodeURIComponent(project.id)}/env${project.query}`,
-  );
+  const listed = await vercelApi(ctx, envsPath(project));
   const next = (listed.pagination as { next?: unknown } | undefined)?.next;
   return {
     envs: (Array.isArray(listed.envs) ? listed.envs : []).map(envVarMeta),
     truncated: next !== undefined && next !== null,
   };
+}
+
+/** Every variable of the project, metadata only. */
+export async function allEnvs(ctx: VercelContext, project: LinkedProject): Promise<EnvVarMeta[]> {
+  return (await vercelList(ctx, envsPath(project))).map(envVarMeta);
+}
+
+/** The value of the project's variable with the id `id`; undefined for one Vercel will not show. */
+export async function readEnvValue(
+  ctx: VercelContext,
+  project: LinkedProject,
+  id: string,
+): Promise<string | undefined> {
+  const path = `/v1/projects/${encodeURIComponent(project.id)}/env/${encodeURIComponent(id)}${project.query}`;
+  return nonEmptyString((await vercelApi(ctx, path)).value);
 }
 
 /**

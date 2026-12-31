@@ -23,6 +23,7 @@ function build(env: Env) {
     exec: t.deps.exec,
     log: (m) => t.out.push(m),
     error: (m) => t.err.push(m),
+    ask: async () => undefined,
     importApp: async () => ({}),
     packages: [],
   };

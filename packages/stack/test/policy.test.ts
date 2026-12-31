@@ -25,6 +25,7 @@ async function check(files: Record<string, string>, packages: StackPackage[] = [
     exec: async () => ({ stdout: "", code: 0 }),
     log: () => {},
     error: () => {},
+    ask: async () => undefined,
     importApp: async () => ({}),
     packages: [builtinPackage(), ...packages],
   };

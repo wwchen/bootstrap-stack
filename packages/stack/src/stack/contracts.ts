@@ -60,7 +60,8 @@ export const VERCEL_TARGET = {
 export type VercelTarget = (typeof VERCEL_TARGET)[keyof typeof VERCEL_TARGET];
 
 export type Env = Record<string, string | undefined>;
-export type ExecResult = { stdout: string; code: number };
+/** `stderr` is there for a `quiet` call: what the child wrote there and nobody saw. */
+export type ExecResult = { stdout: string; code: number; stderr?: string };
 export type ExecOptions = {
   /** The child's environment; defaults to the CLI's own. */
   env?: Env;
@@ -70,6 +71,8 @@ export type ExecOptions = {
    * Written to the child's stdin, then closed: how a secret reaches another CLI without appearing in its arguments. Pass a value already held in full, never a stream still arriving: a CLI that reads stdin at start-up takes whatever is there, which may be nothing yet.
    */
   input?: string;
+  /** Show none of the child's stderr, and hand it back in the result: for a lookup whose failure is an answer, or a tool that writes much when all is well. With `inherit` nothing is captured. */
+  quiet?: boolean;
 };
 
 /** What a command receives from the `stack` CLI host. */
@@ -79,6 +82,8 @@ export type CommandContext = {
   exec(command: string, args: string[], options?: ExecOptions): Promise<ExecResult>;
   log(message: string): void;
   error(message: string): void;
+  /** Asks at the terminal and resolves to the line typed; undefined, with nothing printed, when there is no terminal. `hidden` shows nothing of what is typed. */
+  ask(question: string, options?: { hidden?: boolean }): Promise<string | undefined>;
   /** Imports a file of the app by its root-relative path. */
   importApp(path: string): Promise<Record<string, unknown>>;
   /** Every composed package, the built-in one first. */
@@ -141,6 +146,106 @@ export type StackPackage = {
     /** The package's resolved settings, for `src/stack/settings.ts`. */
     settings?: SettingsExport;
   };
+  /** The package's part in `stack launch`, called once a run, before any tool runs. */
+  launch?: (run: LaunchRun) => Promise<LaunchPart>;
+};
+
+/** What a package brings to `stack launch`: the tools it needs, the variables it sets on Vercel and the steps it does. */
+export type LaunchPart = {
+  tools?: LaunchTool[];
+  variables?: LaunchVariable[];
+  /** Done in the order the packages are composed in, each after the ones it needs, so a step can rely on what a package it depends on has done. Of those before the settings, the ones with `asks` come first. */
+  steps?: LaunchStep[];
+};
+
+export type LaunchTool = {
+  /** The service, as its owner knows it: "Neon". */
+  service: string;
+  command: string;
+  /** The line that installs it. */
+  install: string;
+  minimum: string;
+  /** The arguments that sign in. */
+  signIn: string[];
+  /** The account it is signed in to, "" when the tool cannot say whose; undefined when it is not signed in. */
+  account(exec: CommandContext["exec"]): Promise<string | undefined>;
+};
+
+export type LaunchVariable = {
+  name: string;
+  environments: readonly VercelTarget[];
+  /** Stored so the project's members can read it in the dashboard; any other value is a secret Vercel never shows again. */
+  readable?: true;
+  /** "made" is 32 random bytes, base64, one for each environment. A function is called only for an environment that lacks the variable, and answers undefined when it has no value. */
+  value: "made" | ((environment: VercelTarget) => Promise<string | undefined>);
+  /** With no value it is not missing. */
+  optional?: true;
+};
+
+export type LaunchOwner = { is: "owner"; what: string; where?: string; pause?: true };
+export type LaunchState =
+  | { is: "done"; detail?: string }
+  /** `line` is what the list says; `byHand` is what an app that is already live is told. `live`: still done once production has run. */
+  | { is: "todo"; line: string; byHand: string; live?: true }
+  /** Only the owner can. With `pause` the run waits for Enter, looks again, and can go on without it. */
+  | LaunchOwner;
+
+export type LaunchStep = {
+  name: string;
+  when: "before-settings" | "after-deploy";
+  /** Needs the owner at the keyboard: runs ahead of the steps that do not. */
+  asks?: true;
+  /** Called more than once a run: what it asks goes through `answer`, which keeps the answer, or it keeps the answer itself. */
+  look(): Promise<LaunchState>;
+  /** A throw stops the run. What only the owner can do is returned. */
+  do(): Promise<LaunchOwner | undefined>;
+};
+
+export type LaunchQuestion = {
+  question: string;
+  /** Offered in brackets; Enter takes it. */
+  suggested?: string;
+  /** One with a blank value is picked at the terminal alone: no option can name it. */
+  choices?: readonly { value: string; label: string }[];
+  /** A blank answer is an answer, "". */
+  optional?: true;
+  /** Why an answer will not do. */
+  problem?(answer: string): string | undefined;
+} & (
+  | {
+      /** Answers it up front: `mail-from` is `--mail-from`. The options `launch` takes are the ones the package it is in lists: a question that names any other is answered at the terminal alone. */
+      option: string;
+      secret?: undefined;
+    }
+  | {
+      /** Not shown when typed; the variable of this name in launch's own environment answers it. */
+      secret: string;
+      option?: undefined;
+    }
+);
+
+/** What a package's part in `stack launch` works with. `env` is without the variables that point at another app, and `exec` takes them out of a call's own `env` too. */
+export type LaunchRun = CommandContext & {
+  /** package.json's name without its scope (`my-app`), the same in words (`My App`), and Next's `basePath` or "". */
+  app: { name: string; title: string; basePath: string };
+  /** Production has run. */
+  readonly live: boolean;
+  /** Production's origin, `https://my-app.vercel.app`; undefined until there is a Vercel project. */
+  address(): Promise<string | undefined>;
+  /** Whether Vercel has the variable for the whole environment, from metadata. */
+  has(name: string, environment: VercelTarget): boolean;
+  /** A value Vercel can show; undefined when it is unset or a secret. */
+  read(name: string, environment: VercelTarget): Promise<string | undefined>;
+  /** A variable of launch's own environment. The list names each one taken. `env` is without the variables the parts set, so a child has one only when the call's own `env` does. */
+  given(name: string): string | undefined;
+  /** Says that what `given` gave is not used, so that the list does not name it. */
+  unused(name: string): void;
+  /** What an option says up front, `region` for `--region`; undefined when it was not given. For a choice that is not asked about. */
+  option(name: string): string | undefined;
+  /** Asks once a run; a second call has the same answer. */
+  answer(question: LaunchQuestion): Promise<string>;
+  /** A line for the ending that is not something left to do. */
+  note(text: string): void;
 };
 
 /** A step of `stack check`; a throw fails it. */

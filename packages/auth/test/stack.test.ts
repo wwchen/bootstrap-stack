@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { CommandContext, DoctorFacts } from "@wwchen/stack";
+import type { CommandContext, DoctorFacts, LaunchRun } from "@wwchen/stack";
 import { afterEach, describe, expect, it } from "vitest";
 import { authEnv } from "../src/env.ts";
 import auth, { authSettings } from "../src/stack.ts";
@@ -38,10 +38,16 @@ describe("the auth factory", () => {
 
   it("is named for the package, gives its commands and blocks, and does not load the app's auth object", async () => {
     expect(composed.name).toBe(pkg.name);
-    expect(Object.keys(composed.commands)).toEqual(["user:create", "user:role", "user:remove"]);
+    expect(Object.keys(composed.commands)).toEqual([
+      "user:create",
+      "user:first-admin",
+      "user:role",
+      "user:remove",
+    ]);
     expect(composed.blocks.map((b) => b.file)).toEqual(["AGENTS.md", "CLAUDE.md", ".env.example"]);
     // Loading a command loads its module, not the app's auth object: only running it does.
     expect(typeof (await composed.commands["user:create"]())).toBe("function");
+    expect(typeof (await composed.commands["user:first-admin"]())).toBe("function");
     expect(typeof (await composed.commands["user:role"]())).toBe("function");
     expect(typeof (await composed.commands["user:remove"]())).toBe("function");
     expect(loaded).toBe(false);
@@ -128,6 +134,7 @@ describe("the auth factory", () => {
         exec: async () => ({ stdout: "", code: 0 }),
         log: () => {},
         error: () => {},
+        ask: async () => undefined,
         importApp: async () => ({}),
         packages: [],
       };
@@ -172,6 +179,23 @@ describe("the auth factory", () => {
       .split("\n")
       .filter((l) => /^[A-Z_]+=/.test(l));
     expect(names).toEqual(Object.keys(authEnv.schema).map((n) => `${n}=`));
+  });
+
+  // `launch.test.ts` covers what it holds. The package's own configuration reaches it.
+  it("gives stack launch its part, loaded only when launch runs", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "stack-auth-"));
+    try {
+      const { launch } = auth({
+        auth: async () => ({}) as never,
+        assume: { signInWithoutMail: { preview: false } },
+      });
+      const part = await launch({ cwd } as LaunchRun);
+      expect(part.variables?.map(({ name }) => name)).toEqual(["BETTER_AUTH_SECRET"]);
+      expect(part.steps?.map(({ name }) => name)).toEqual(["first admin"]);
+      expect(part.tools).toBeUndefined();
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
   });
 
   // `stack doctor` (infra's command) runs these on the linked Vercel project's variable metadata: sign-in's secrets must each have Preview's own value.
@@ -251,7 +275,9 @@ describe("the auth factory", () => {
     walk(entry);
     const loaded = [...files].map((f) => relative(dist, f));
     expect(loaded).toContain("stack.js");
-    expect(loaded.filter((f) => /^(?:index\.js|better-auth\/|commands\/)/.test(f))).toEqual([]);
+    expect(
+      loaded.filter((f) => /^(?:index\.js|launch\.js|better-auth\/|commands\/)/.test(f)),
+    ).toEqual([]);
     expect(packages.filter((s) => /^(?:better-auth|next)(?:\/|$)/.test(s))).toEqual([]);
     // The core's root, for its shared names: it loads its contracts alone (the core's boundary test holds it to that).
     expect(packages).toEqual(["@wwchen/stack"]);

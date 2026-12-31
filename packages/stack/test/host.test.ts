@@ -66,6 +66,17 @@ function pkg(name: string, commands: string[], ran: string[]): StackPackage {
   };
 }
 
+/** A package whose `hello` asks for a hidden key and keeps the answer in `answers`. */
+const asking = (answers: (string | undefined)[]): StackPackage => ({
+  name: "@scope/a",
+  commands: {
+    hello: async () => async (ctx) => {
+      answers.push(await ctx.ask("Key? ", { hidden: true }));
+      return 0;
+    },
+  },
+});
+
 /** A factory for `package`, which ignores its settings. */
 const factoryOf = (package_: StackPackage) => () => package_;
 
@@ -98,6 +109,7 @@ describe("the stack CLI host", () => {
       "@scope/a",
     ]);
     expect(Object.keys(seen.ctx ?? {}).sort()).toEqual([
+      "ask",
       "cwd",
       "env",
       "error",
@@ -109,6 +121,26 @@ describe("the stack CLI host", () => {
     expect(seen.ctx?.cwd).toBe(t.root);
     expect(t.imported).toHaveLength(3);
     expect(t.err).toEqual([]);
+  });
+
+  it("hands a command the question", async () => {
+    const answers: (string | undefined)[] = [];
+    const t = composing({ "@scope/a": factoryOf(asking(answers)) });
+    const asked: unknown[] = [];
+    t.deps.ask = async (question, options) => {
+      asked.push([question, options]);
+      return "typed";
+    };
+    expect(await runCli(["hello"], t.deps)).toBe(0);
+    expect(asked).toEqual([["Key? ", { hidden: true }]]);
+    expect(answers).toEqual(["typed"]);
+  });
+
+  it("answers undefined without one", async () => {
+    const answers: (string | undefined)[] = [];
+    const t = composing({ "@scope/a": factoryOf(asking(answers)) });
+    expect(await runCli(["hello"], t.deps)).toBe(0);
+    expect(answers).toEqual([undefined]);
   });
 
   it("runs with no stack.config.ts and says nothing on stderr", async () => {
@@ -316,6 +348,64 @@ describe("the stack CLI host", () => {
     });
     expect(await runCli(["fail"], t.deps)).toBe(1);
     expect(t.err).toEqual(["no such thing. Nothing changed."]);
+  });
+
+  describe("a command's error with a cause", () => {
+    /** What the CLI prints of `error`, which a command throws. */
+    async function printed(error: Error): Promise<string[]> {
+      const fail = async () => {
+        throw error;
+      };
+      const given = { name: "@scope/a", commands: { fail: async () => fail } };
+      const t = composing({ "@scope/a": factoryOf(given) });
+      expect(await runCli(["fail"], t.deps)).toBe(1);
+      return t.err;
+    }
+    // As drizzle puts it.
+    const QUERY = 'Failed query: select "id" from "user"\nparams: ';
+    const queryFailed = (cause: unknown) => new Error(QUERY, { cause });
+    const coded = (error: Error, code: string) => Object.assign(error, { code });
+
+    it("prints the cause's message on one more line, and no stack", async () => {
+      const cause = coded(new Error("getaddrinfo ENOTFOUND db.example.com"), "ENOTFOUND");
+      expect(await printed(queryFailed(cause))).toEqual([
+        QUERY,
+        "Reason: getaddrinfo ENOTFOUND db.example.com",
+      ]);
+      expect(
+        await printed(queryFailed(new Error("no such table\n    at query (db.js:1)"))),
+      ).toEqual([QUERY, "Reason: no such table"]);
+    });
+
+    // Node tries each of localhost's addresses, and its error for them all has no message.
+    it("prints the cause's code when its message is empty", async () => {
+      const refused = coded(
+        new AggregateError([new Error("connect ECONNREFUSED ::1:5432")]),
+        "ECONNREFUSED",
+      );
+      expect(await printed(queryFailed(refused))).toEqual([QUERY, "Reason: ECONNREFUSED"]);
+    });
+
+    it("prints nothing more when the message has it, or the cause says nothing", async () => {
+      const cause = new Error("connection refused");
+      const whole = new Error("The database cannot be reached: connection refused.", { cause });
+      expect(await printed(whole)).toEqual([whole.message]);
+      for (const silent of [new Error(""), undefined, null, "a word"]) {
+        expect(await printed(queryFailed(silent))).toEqual([QUERY]);
+      }
+    });
+
+    it.each([
+      // Neon's driver, given a string that is no URL.
+      [
+        "Database connection string provided to neon() is not a valid URL (connection string: host=db password=hidden)",
+        "Reason: Database connection string provided to neon() is not a valid URL (…",
+      ],
+      ["cannot use 'postgresql://owner:hidden@db .example.com/app'", "Reason: cannot use …"],
+      ["postgres://owner:hidden@db.example.com/app is not reachable", "Reason: …"],
+    ])("never prints a connection string: %s", async (message, line) => {
+      expect(await printed(queryFailed(new Error(message)))).toEqual([QUERY, line]);
+    });
   });
 
   it("refuses a command two packages name, naming both, and runs nothing", async () => {

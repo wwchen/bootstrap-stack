@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { DoctorFacts, Finding, StackPackage } from "@wwchen/stack";
 import { envVarMeta } from "@wwchen/stack/vercel";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { audit } from "../src/doctor.ts";
 import { hostingChecks } from "../src/hosting.ts";
 import infra from "../src/stack.ts";
 import { fakeContext } from "./helpers/context.ts";
@@ -213,6 +214,23 @@ describe("stack doctor", () => {
       "warning a warning",
       "[doctor] 0 errors, 1 warning, 2 checks failed: fix what failed and the errors before the next deploy.",
     ]);
+  });
+
+  it("gives the audit without printing it: the facts, the findings errors first, and what failed", async () => {
+    async function brokenCheck(): Promise<never> {
+      throw new Error("the API answered nonsense");
+    }
+    const warning: Finding = { severity: "warning", message: "a warning" };
+    const error: Finding = { severity: "error", message: "an error" };
+    const t = withVercel({ name: "app", framework: "nextjs" }, someVars(), {
+      packages: [checking("pkg", [warning, error]), { name: "one", doctorChecks: [brokenCheck] }],
+    });
+    const { facts, findings, failed } = await audit(t.ctx);
+    expect(facts).toMatchObject({ project: "app", framework: "nextjs" });
+    expect(facts.envs).toHaveLength(2);
+    expect(findings).toEqual([error, warning]);
+    expect(failed).toEqual(["one: brokenCheck: the API answered nonsense"]);
+    expect(printed(t)).toBe("");
   });
 
   it("hands every package's checks the variables' metadata, never a value", async () => {

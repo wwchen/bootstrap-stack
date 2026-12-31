@@ -31,6 +31,13 @@ _exclude:
   - "{% if not sign_in %}drizzle/meta/*_snapshot.json{% endif %}"
   - "{% if not database %}drizzle{% endif %}"
   - "{% if not database %}drizzle/**{% endif %}"
+_message_after_copy: |
+
+  Next:
+    cd "{{ _copier_conf.dst_path }}"
+    pnpm exec stack launch    # puts it on the internet; it lists what it will do and asks first
+
+  Before the first run, install the tools it needs: https://github.com/wwchen/bootstrap-stack/blob/main/docs/runbook.md
 _subdirectory: template
 _templates_suffix: .jinja
 _answers_file: .copier-answers.yml

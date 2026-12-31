@@ -2,6 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { dbCli, linkedNeonProject } from "../src/cli/context.ts";
+import { resetPreview } from "../src/cli/neon.ts";
 import { fakeCli, hostOf, neonCalls, run, urlOf } from "./helpers/fake-cli.ts";
 
 // R31: a dev branch is never one of the shared branches or production, under either name. The project here calls production `main`, and also has a non-default branch named `production`.
@@ -97,6 +99,96 @@ describe("stack with-neon", () => {
   it("needs a command", async () => {
     const t = fakeCli();
     expect(await run(["with-neon"], t.deps)).toBe(2);
+  });
+});
+
+describe("the folder's Neon project", () => {
+  const folders: string[] = [];
+  afterEach(() => {
+    for (const cwd of folders.splice(0)) rmSync(cwd, { recursive: true, force: true });
+  });
+
+  /** A project on the fake Neon CLI, run from a folder whose `.neon` holds `link`; no file without one. */
+  const inFolder = (link: object | undefined, opts: Parameters<typeof fakeCli>[0] = {}) => {
+    const t = fakeCli({ branches: ["production", "seed", "dev/wc"], ...opts });
+    const cwd = mkdtempSync(join(tmpdir(), "neon-link-"));
+    folders.push(cwd);
+    if (link) writeFileSync(join(cwd, ".neon"), JSON.stringify(link));
+    t.deps.cwd = cwd;
+    return t;
+  };
+  const LINK = { projectId: "proj-linked", orgId: "org-1" };
+  const projectsAsked = (calls: string[][]) => [
+    ...new Set(calls.map((args) => args[args.indexOf("--project-id") + 1])),
+  ];
+
+  it("runs against .neon's project ahead of NEON_PROJECT_ID", async () => {
+    const t = inFolder(LINK);
+    expect(await run(["with-neon", "pnpm", "dev"], t.deps)).toBe(0);
+    expect(neonCalls(t.calls).length).toBeGreaterThan(1);
+    expect(projectsAsked(neonCalls(t.calls))).toEqual(["proj-linked"]);
+    expect(t.err).toEqual([
+      "[neon] proj-linked, from .neon; NEON_PROJECT_ID names another project",
+      "[neon] dev/wc",
+    ]);
+  });
+
+  it("says nothing when they agree or only one is there", async () => {
+    for (const [link, variable] of [
+      [LINK, "proj-linked"],
+      [LINK, undefined],
+      [undefined, "proj-linked"],
+      [{ orgId: "org-1" }, "proj-linked"],
+    ] as const) {
+      const t = inFolder(link, { env: { NEON_PROJECT_ID: variable } });
+      expect(await run(["with-neon", "pnpm", "dev"], t.deps)).toBe(0);
+      expect(projectsAsked(neonCalls(t.calls))).toEqual(["proj-linked"]);
+      expect(t.err).toEqual(["[neon] dev/wc"]);
+    }
+  });
+
+  it.each([["seed"], ["reset-preview", "--set-vercel"]])(
+    "neon seed and neon reset-preview stop when they differ (%s)",
+    async (...args) => {
+      const t = inFolder(LINK);
+      expect(await run(["neon", ...args], t.deps)).toBe(1);
+      expect(t.err).toEqual([
+        ".neon names proj-linked and NEON_PROJECT_ID names proj-1. This deletes branches, so it will not guess: unset NEON_PROJECT_ID, or remove .neon.",
+      ]);
+      expect(t.calls).toEqual([]);
+    },
+  );
+
+  it("takes an overriding neonProject over both, saying nothing, even to delete branches", async () => {
+    const t = inFolder(LINK);
+    const cli = dbCli(
+      { ...t.deps, ask: async () => undefined, importApp: async () => ({}), packages: [] },
+      { neonProject: () => "proj-chosen", username: "wc" },
+    );
+    expect(await resetPreview(cli)).toBe(0);
+    expect(projectsAsked(neonCalls(t.calls))).toEqual(["proj-chosen"]);
+    expect(t.err.join("\n")).not.toContain("NEON_PROJECT_ID");
+  });
+
+  // A bare `neon link` would pin production's branch, and write production's URLs to an env file.
+  it("says how to name the project when nothing does", async () => {
+    const t = inFolder(undefined, { env: { NEON_PROJECT_ID: undefined } });
+    expect(await run(["with-neon", "echo"], t.deps)).toBe(1);
+    expect(t.err).toEqual([
+      'This folder names no Neon project: write .neon with {"projectId": "<id>"}, or set NEON_PROJECT_ID. The id is in the Neon console, under Project settings.',
+    ]);
+    expect(t.calls).toEqual([]);
+  });
+
+  it("reads .neon's project and organization, and refuses a file that is not JSON", () => {
+    const linked = inFolder(LINK);
+    expect(linkedNeonProject(linked.deps.cwd)).toEqual(LINK);
+    const bare = inFolder({ projectId: "proj-linked" });
+    expect(linkedNeonProject(bare.deps.cwd)).toStrictEqual({ projectId: "proj-linked" });
+    writeFileSync(join(bare.deps.cwd, ".neon"), "not json");
+    expect(() => linkedNeonProject(bare.deps.cwd)).toThrow(
+      `${join(bare.deps.cwd, ".neon")} is not valid JSON.`,
+    );
   });
 });
 

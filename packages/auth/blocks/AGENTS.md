@@ -7,6 +7,7 @@ Better Auth, self-hosted, through `@wwchen/stack-auth`: email magic link, option
 | Task | Command |
 |---|---|
 | Add a user | `stack user:create <email> [--admin]` (on your dev branch; production: the runbook's "First admin") |
+| Make the first admin | `stack user:first-admin <email>` (changes nothing once there is an admin; `--check` says whether there is one) |
 | Sign in on a preview | `stack user:create <your email> --admin --preview` (your own email only; `stack neon reset-preview` drops it) |
 | Change a user's role | `stack user:role <email> <admin\|user>` |
 | Remove a user | `stack user:remove <email>` (their sessions and linked accounts go too; the last admin is refused) |

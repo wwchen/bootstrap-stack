@@ -13,7 +13,7 @@ Listing `@wwchen/stack-db` in the app's `package.json` composes it: `@wwchen/sta
 | `@wwchen/stack-db` | `createDb` (the pooled client), `migrationStatus`, `databaseCheck(env)`, the dev-database guard that refuses production (`assertDevDatabase`), `explicitSslMode` |
 | `@wwchen/stack-db/env` | `dbEnv`: `DATABASE_URL` (required in production, a placeholder during a build), `DATABASE_URL_UNPOOLED`, `PRODUCTION_DATABASE_HOST`, and the opt-ins `ALLOW_REMOTE_DATABASE` and `ENV_FILE` that `src/lib/db.ts` and `drizzle.config.ts` read |
 | `@wwchen/stack-db/health` | `databaseCheck(env, { migrationsFolder })`: the database's `HealthCheck` for `healthRoute`, on its own one-connection pool opened at the first probe (`db` up or down, `migrations` applied, pending or unknown) |
-| `@wwchen/stack-db/branches` | `databaseEnv(ctx, { preview })`, for a package's `stack` command that reaches the app's database: your Neon dev branch's connection variables (nothing when `DATABASE_URL` or `ENV_FILE` already names one), or with `preview` the shared `preview` branch's; never part of the app's runtime |
+| `@wwchen/stack-db/branches` | `databaseEnv(ctx, { preview })`, for a package's `stack` command that reaches the app's database: your Neon dev branch's connection variables (nothing when `DATABASE_URL` or `ENV_FILE` already names one), or with `preview` the shared `preview` branch's; and `productionEnv(ctx)`, the same variables for production (the project's default branch), for a deliberate production step; `linkedNeonProject(cwd)`, the project the folder's `.neon` names, if any; never part of the app's runtime |
 | `@wwchen/stack-db/target` | the guard's parts: `assertDevDatabase`, `isLoopbackUrl`, `endpointOf` (a Neon endpoint, the same for its pooled and direct hosts), `productionHostOf` (`PRODUCTION_DATABASE_HOST` read as a host: a bare host, host:port, a trailing dot or a connection string) and `namesHostInQuery` (a `?host=` or `?hostaddr=` that overrides the URL's host, which the guard refuses). The guard also refuses a URL with no host, which pg takes from `PGHOST` |
 | `@wwchen/stack-db/testing` | test databases: PGlite by default, a real Postgres when `TEST_DATABASE_URL` is set |
 
@@ -33,7 +33,7 @@ Listing `@wwchen/stack-db` in the app's `package.json` composes it: `@wwchen/sta
 
 It gives [`@wwchen/stack-infra`](../infra)'s commands their share: the `migrate` build step, which `stack vercel-build` runs before `next build` (a Preview or Production deployment migrates its own database, and a preview whose database URL is production's is refused; anything else does nothing), and `stack doctor`'s checks of the Neon integration and the database variables. The core checks its own secret (`CRON_SECRET`); [`@wwchen/stack-connections`](../connections) owns `TOKEN_ENCRYPTION_KEY`'s checks.
 
-`NEON_PROJECT_ID` comes from the environment; nothing in the package names a project or domain.
+Every command reads the Neon project from the folder's `.neon` (`{"projectId": "…"}`, which `stack launch` writes and Git ignores; `docs/runbook.md`, §2, says why not a bare `neon link`) and from `NEON_PROJECT_ID` when there is no such file. When both are there and differ, `.neon` wins and the command says so, except `stack neon seed` and `stack neon reset-preview`, which delete branches and stop instead. Nothing in the package names a project or domain.
 
 ## What it adds to an app
 
@@ -44,6 +44,10 @@ It gives [`@wwchen/stack-infra`](../infra)'s commands their share: the `migrate`
 - A file it owns, written by `stack sync` and recorded in `stack.files.json`: `.claude/rules/stack-database.md`.
 - Blocks in `AGENTS.md`, `CLAUDE.md`, `.gitignore` and `.env.example`.
 - Its env fragment, `dbEnv`, in the generated `src/stack/env.ts` (the `fragments` the app's `defineEnv` takes), whose test values (a closed-port `DATABASE_URL` and a blank `DATABASE_URL_UNPOOLED`) reach the app's tests through `stackVitestConfig(…, { fragments })`; its `databaseCheck` in `src/stack/health.ts`, with the migrations folder the health route reads in `src/stack/next.ts`.
+
+## In `stack launch`
+
+The database brings to [`stack launch`](../infra/README.md#stack-launch) Neon's tool (`neon`, 9.23.0 or later); the app's Neon project, created in `aws-us-east-1` unless `--region` says otherwise (`--neon-org` and `--neon-project` answer its other questions) and written to `.neon`; the `seed` and `preview` branches, of which one that exists is never cut again; and `DATABASE_URL` and `DATABASE_URL_UNPOOLED` for Production and Preview, with `PRODUCTION_DATABASE_HOST` for all three environments. An app that has a database is never given a second one, and Preview is never given production's.
 
 ## Adding the database to an app created without one
 
