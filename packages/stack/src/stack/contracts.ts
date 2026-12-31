@@ -17,7 +17,7 @@ export const GENERATED = {
   settings: "src/stack/settings.ts",
 } as const;
 
-/** The files `stack sync` writes packages' marked blocks into. */
+/** The files a package gives marked blocks for, which `stack sync` writes them into. */
 export const BLOCK_FILES = {
   agents: "AGENTS.md",
   claude: "CLAUDE.md",
@@ -25,6 +25,11 @@ export const BLOCK_FILES = {
   envExample: ".env.example",
 } as const;
 export type BlockFile = (typeof BLOCK_FILES)[keyof typeof BLOCK_FILES];
+/** The file that names what a deploy to Vercel leaves out: Vercel's CLI, which uploads the app's folder, never reads `.gitignore`. `stack sync` writes each package's `.gitignore` block into it, so a package gives no block for it. */
+export const VERCEL_IGNORE = ".vercelignore";
+/** Every file that holds packages' marked blocks, in the order `stack sync` reports them. */
+export const MARKED_FILES = [...Object.values(BLOCK_FILES), VERCEL_IGNORE] as const;
+export type MarkedFile = (typeof MARKED_FILES)[number];
 /** A package's marked block: the file it goes in, and the URL of the file its text is read from. */
 export type Block = { file: BlockFile; source: URL };
 

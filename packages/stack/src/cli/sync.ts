@@ -6,7 +6,10 @@ import {
   type BlockFile,
   BUILTIN_PACKAGE,
   type Command,
+  MARKED_FILES,
+  type MarkedFile,
   type StackPackage,
+  VERCEL_IGNORE,
 } from "../stack/contracts.ts";
 import { CliError } from "./context.ts";
 import { generatedModules } from "./generate.ts";
@@ -35,15 +38,16 @@ const HASH: Style = {
 };
 
 /** Each managed file's marker style. */
-const STYLES: Record<BlockFile, Style> = {
+const STYLES: Record<MarkedFile, Style> = {
   [BLOCK_FILES.agents]: MARKDOWN,
   [BLOCK_FILES.claude]: MARKDOWN,
   [BLOCK_FILES.gitignore]: HASH,
   [BLOCK_FILES.envExample]: HASH,
+  [VERCEL_IGNORE]: HASH,
 };
 
 /** The files `sync` manages, in the order it reports them, and each one's marker style. */
-const TARGETS = Object.values(BLOCK_FILES).map((file) => ({ file, style: STYLES[file] }));
+const TARGETS = MARKED_FILES.map((file) => ({ file, style: STYLES[file] }));
 
 /**
  * Whether a marker name is a package's: the built-in one, or a scoped npm name. Every package that writes blocks has one of these names, so a block left by a package the app no longer composes is still recognised, while another tool's marked block (Next's `nextjs-agent-rules`) is never the stack's to touch.
@@ -117,13 +121,16 @@ function findBlocks(file: string, lines: Line[], style: Style): Found[] {
   return blocks;
 }
 
+/** A package's block for a file: the package's name and the block's lines. */
+type Wanted = { name: string; body: string[] };
+
 /**
- * Brings `source`'s package blocks in line with `wanted` (each package's name and block lines, in config order): a present block's text is replaced, a block for a package not in `wanted` is removed with the blank line before it, and a missing one is appended after the last block (or at the end of the file), so text outside every block is kept byte for byte. `removed` names the packages whose blocks went, in file order.
+ * Brings `source`'s package blocks in line with `wanted` (in config order): a present block's text is replaced, a block for a package not in `wanted` is removed with the blank line before it, and a missing one is appended after the last block (or at the end of the file), so text outside every block is kept byte for byte. `removed` names the packages whose blocks went, in file order.
  */
 function apply(
   file: string,
   source: string,
-  wanted: { name: string; body: string[] }[],
+  wanted: Wanted[],
   style: Style,
 ): { text: string; removed: string[] } {
   const eol = source.includes("\r\n") ? "\r\n" : "\n";
@@ -189,11 +196,16 @@ function readBody(pkg: string, source: URL): string[] {
   return text.replace(/\s+$/, "").split(/\r?\n/);
 }
 
-/** Each managed file's blocks, package by package in config order. */
-function wantedBlocks(packages: readonly StackPackage[]) {
-  const wanted = new Map<BlockFile, { name: string; body: string[] }[]>(
-    TARGETS.map(({ file }) => [file, []]),
-  );
+/**
+ * A `.gitignore` line as `.vercelignore` has it: a directory's pattern loses its trailing slash. Vercel's CLI asks about a directory by its bare name, which a pattern with the slash does not match, so it would list the directory, though none of its files, in the upload.
+ */
+const vercelIgnoreLine = (line: string) =>
+  line.startsWith("#") ? line : line.replace(/\/\s*$/, "");
+
+/** Each managed file's blocks, package by package in config order; `.vercelignore`'s are `.gitignore`'s. */
+function wantedBlocks(packages: readonly StackPackage[]): Map<MarkedFile, Wanted[]> {
+  const files = Object.values(BLOCK_FILES);
+  const wanted = new Map<BlockFile, Wanted[]>(files.map((file) => [file, []]));
   for (const pkg of packages) {
     if (!pkg.blocks?.length) continue;
     if (!isPackageName(pkg.name)) {
@@ -205,7 +217,7 @@ function wantedBlocks(packages: readonly StackPackage[]) {
       const list = wanted.get(file);
       if (!list) {
         throw new CliError(
-          `${pkg.name}: sync writes no block into ${file}; it manages ${TARGETS.map((t) => t.file).join(", ")}. Nothing was changed.`,
+          `${pkg.name}: sync writes no block into ${file}; a package gives blocks for ${files.join(", ")}. Nothing was changed.`,
         );
       }
       if (list.some((b) => b.name === pkg.name)) {
@@ -214,7 +226,11 @@ function wantedBlocks(packages: readonly StackPackage[]) {
       list.push({ name: pkg.name, body: readBody(pkg.name, source) });
     }
   }
-  return wanted;
+  const ignores = wanted.get(BLOCK_FILES.gitignore) ?? [];
+  return new Map<MarkedFile, Wanted[]>([
+    ...wanted,
+    [VERCEL_IGNORE, ignores.map(({ name, body }) => ({ name, body: body.map(vercelIgnoreLine) }))],
+  ]);
 }
 
 /** What a sync of the marked blocks changes. */
@@ -239,7 +255,7 @@ function planBlocks(cwd: string, packages: readonly StackPackage[]): BlockPlan {
 }
 
 /**
- * Brings every composed package's marked blocks in AGENTS.md, CLAUDE.md, .gitignore and .env.example up to date, removes the blocks of packages the app no longer composes, and returns the files that were (or, with `check`, would be) changed, and each block that was (or would be) removed. Every file is checked before any is written, so a malformed one leaves all of them untouched.
+ * Brings every composed package's marked blocks in AGENTS.md, CLAUDE.md, .gitignore, .env.example and .vercelignore up to date, removes the blocks of packages the app no longer composes, and returns the files that were (or, with `check`, would be) changed, and each block that was (or would be) removed. Every file is checked before any is written, so a malformed one leaves all of them untouched.
  */
 export async function syncBlocks(
   cwd: string,

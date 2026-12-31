@@ -15,6 +15,8 @@ Renovate does not touch `@wwchen/stack`, the suite's other packages, its peers, 
 
 If a release adds an environment variable, it appears in the `.env.example` block: set it in Vercel (Production, and Preview with a preview-only value) before deploying.
 
+`stack sync` writes the packages' `.gitignore` blocks into `.vercelignore` too, adding the file to an app that has none. Vercel leaves out what it names from a build from Git as well as from `vercel deploy`, so an app that commits a file the blocks cover and needs it in its build (a `dist` folder it vendors, an `.env.production`) puts it back below the blocks before merging: a file with one line, `!.env.production`, and a directory with two, `!vendor/dist` and `!vendor/dist/**`, because Vercel's matcher takes the first for the directory alone. On the upgrade's branch, before any such line, `git ls-files -ci --exclude-from=.vercelignore` lists the committed files a build would go without.
+
 If a release adds a scaffold-once file the app does not have yet, `copier update` writes it, but what it needs in `package.json` or `tsconfig.json` is a step by hand. Storybook is one: see the runbook's "Storybook previews: a second Vercel project".
 
 To upgrade by hand instead, do the same steps in the same order on a clean branch:

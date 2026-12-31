@@ -29,7 +29,7 @@ import { layout, removeLayouts } from "./helpers/layout.ts";
 
 const MD = ["<!-- BEGIN:stack -->", "<!-- END:stack -->"] as const;
 const HASH = ["# BEGIN:stack", "# END:stack"] as const;
-const TARGETS = ["AGENTS.md", "CLAUDE.md", ".gitignore", ".env.example"] as const;
+const TARGETS = ["AGENTS.md", "CLAUDE.md", ".gitignore", ".env.example", ".vercelignore"] as const;
 
 /** The built-in package alone: an app with no `stack.config.ts`. */
 const CORE = [builtinPackage()];
@@ -292,7 +292,7 @@ describe("syncBlocks with composed packages", () => {
       ],
       { check: true },
     );
-    expect(missing.changed.sort()).toEqual([".gitignore", "CLAUDE.md"]);
+    expect(missing.changed.sort()).toEqual([".gitignore", ".vercelignore", "CLAUDE.md"]);
     expect(orphaned.changed.sort()).toEqual([".env.example", "CLAUDE.md"]);
     expect(stale.changed).toEqual(["CLAUDE.md"]);
     expect(snapshot()).toEqual(before);
@@ -356,6 +356,54 @@ describe("syncBlocks with composed packages", () => {
     write("CLAUDE.md", text);
     const before = snapshot();
     await expect(sync(dir, [...CORE, one()])).rejects.toThrow(/CLAUDE\.md/);
+    expect(snapshot()).toEqual(before);
+  });
+});
+
+// The Vercel CLI never reads `.gitignore`: a deploy run from the app's folder leaves out what `.vercelignore` names.
+describe(".vercelignore, from the packages' .gitignore blocks", () => {
+  const data = (ignores: string) => blockPackage("@test/data", { ".gitignore": ignores });
+
+  test("holds each package's .gitignore block, with no trailing slash on a directory's pattern", async () => {
+    await sync(dir, [
+      ...CORE,
+      data("# Local state, in state/\n.state\n.local-state/\n!.local-state/keep/\n"),
+    ]);
+    expect(markers(read(".vercelignore"))).toEqual(markers(read(".gitignore")));
+    expect(read(".vercelignore")).toContain(
+      "# BEGIN:@test/data\n# Local state, in state/\n.state\n.local-state\n!.local-state/keep\n# END:@test/data\n",
+    );
+    expect(read(".gitignore")).toContain("\n.local-state/\n!.local-state/keep/\n");
+  });
+
+  test("keeps the app's own lines above and below the blocks", async () => {
+    write(
+      ".vercelignore",
+      "/drafts\n\n# BEGIN:stack\nold\n# END:stack\n\n!vendor/dist\n!vendor/dist/**\n",
+    );
+    await sync(dir, CORE);
+    const out = read(".vercelignore");
+    expect(out.startsWith("/drafts\n\n# BEGIN:stack\n")).toBe(true);
+    expect(out.endsWith("# END:stack\n\n!vendor/dist\n!vendor/dist/**\n")).toBe(true);
+    expect(out).not.toContain("old\n");
+  });
+
+  test("--check reports it once a package's .gitignore block has a new line", async () => {
+    await sync(dir, [...CORE, data(".state\n")]);
+    const { changed } = await sync(dir, [...CORE, data(".state\n.more\n")], { check: true });
+    expect(changed).toEqual([".gitignore", ".vercelignore"]);
+  });
+
+  test("refuses a package that gives a block for it, and changes nothing", async () => {
+    const own = blockPackage("@test/own", { ".gitignore": "x\n" });
+    const pkg = {
+      ...own,
+      blocks: own.blocks?.map((block) => ({ ...block, file: ".vercelignore" })),
+    } as unknown as StackPackage;
+    const before = snapshot();
+    await expect(sync(dir, [...CORE, pkg])).rejects.toThrow(
+      "@test/own: sync writes no block into .vercelignore",
+    );
     expect(snapshot()).toEqual(before);
   });
 });
@@ -463,8 +511,10 @@ describe("stack sync", () => {
     expect(t.out).toEqual([
       "removed @test/one's block from CLAUDE.md",
       "removed @test/one's block from .gitignore",
+      "removed @test/one's block from .vercelignore",
       "updated CLAUDE.md",
       "updated .gitignore",
+      "updated .vercelignore",
     ]);
     expect(t.text("CLAUDE.md")).not.toContain("@test/one");
   });

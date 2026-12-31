@@ -231,6 +231,44 @@ describe("copier update and the app's own drizzle/ and stack.config.ts", () => {
   });
 });
 
+// `stack sync` keeps `.vercelignore`'s blocks; Copier only gives an app its first one.
+describe("copier update of an app made before the template had .vercelignore", () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  it.skipIf(!copier)("adds the template's, and leaves one the app wrote itself as it is", () => {
+    const template = templateRepo(copierYml, "v0.0.1");
+    const apps = mkdtempSync(join(tmpdir(), "copier-apps-"));
+    dirs.push(template, apps);
+    const shipped = join(template, "template", ".vercelignore");
+    const text = readFileSync(shipped, "utf8");
+    rmSync(shipped);
+    commit(template, "v0.0.2");
+
+    const own = "/drafts\n";
+    const made = ["without", "with"].map((name) => {
+      const app = join(apps, name);
+      const data = ["--data", "app_name=Test", "--data", "stack_version=workspace:*"];
+      runCopier(apps, ["copy", "--vcs-ref", "v0.0.2", ...data, template, app]);
+      expect(existsSync(join(app, ".vercelignore"))).toBe(false);
+      if (name === "with") writeFileSync(join(app, ".vercelignore"), own);
+      sh(app, "git", ["init", "-q", "-b", "main"]);
+      commit(app);
+      return app;
+    });
+
+    writeFileSync(shipped, text);
+    commit(template, "v0.0.3");
+    for (const app of made) runCopier(app, ["update", "--vcs-ref", "v0.0.3"]);
+    expect(made.map((app) => readFileSync(join(app, ".vercelignore"), "utf8"))).toEqual([
+      text,
+      own,
+    ]);
+  });
+});
+
 // Each of these questions defaults to no: an app made before it was asked has no answer for it, and the copier-update workflow's `copier update --defaults` must not give it what a yes brings.
 describe("copier update of an app made before a question that defaults to no", () => {
   const dirs: string[] = [];

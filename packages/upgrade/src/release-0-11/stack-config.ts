@@ -23,7 +23,7 @@ import {
 const HEADER_010 =
   "// The packages this app composes, for the `stack` CLI: their commands, build steps and doctor checks, and the marked blocks `stack sync-blocks` writes into AGENTS.md, CLAUDE.md, .gitignore and .env.example. Scaffolded once; the app's own from then on.";
 const HEADER =
-  "// The settings this app gives the stack packages its package.json lists: the `stack` CLI finds the packages there, and `stack sync` writes their marked blocks into AGENTS.md, CLAUDE.md, .gitignore and .env.example, and what the running app reads of these settings into src/stack/settings.ts. Run it after a change here. Scaffolded once; the app's own from then on.";
+  "// The settings this app gives the stack packages its package.json lists: the `stack` CLI finds the packages there, and `stack sync` writes their marked blocks into AGENTS.md, CLAUDE.md, .gitignore, .env.example and .vercelignore, and what the running app reads of these settings into src/stack/settings.ts. Run it after a change here. Scaffolded once; the app's own from then on.";
 const AUTH_STACK = stackEntry(AUTH);
 const LOADER = `() => import("./${AUTH_FILE}").then((m) => m.auth)`;
 const AUTH_SETTINGS = `authSettings({ auth: ${LOADER} })`;

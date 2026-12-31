@@ -2,10 +2,10 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  BLOCK_FILES,
   BUILTIN_PACKAGE,
   CORE_PACKAGE,
   FILES_RECORD,
+  MARKED_FILES,
   type StackPackage,
 } from "../stack/contracts.ts";
 import { CliError } from "./context.ts";
@@ -108,7 +108,7 @@ export function planFiles(cwd: string, outputs: readonly Output[]): FilePlan {
       problems.push(
         `${owner}: ${FILES_RECORD} is the stack's own record, so no package can own it.`,
       );
-    } else if ((Object.values(BLOCK_FILES) as string[]).includes(path)) {
+    } else if ((MARKED_FILES as readonly string[]).includes(path)) {
       problems.push(
         `${owner}: ${path} holds the stack's marked blocks, so no package can own it whole.`,
       );
