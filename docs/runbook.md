@@ -167,7 +167,7 @@ Create the project with `vercel link` in the app's folder. It connects the GitHu
 
 ### Deploying from your machine
 
-`vercel deploy` uploads what is in the folder, and does not read `.gitignore`: from a folder in use it uploads `.env`, local database files and mailed sign-in links. Deploy a clean copy of the commit instead (`--prod` for production, without it for a preview):
+`vercel deploy` (a preview) and `vercel deploy --prod` upload the app's folder, changes you have not committed included, less what `.vercelignore` names, and never read `.gitignore`: `stack sync` writes the stack's `.gitignore` blocks into `.vercelignore`, so no `.env*` file but the example and no local database goes up, and a file only the app ignores goes in both by hand. To deploy the commit and nothing else, as `launch` does, deploy a clean copy of it (`--prod` for production, without it for a preview):
 
 ```sh
 git worktree add --detach ../my-app-deploy HEAD
@@ -178,7 +178,7 @@ git worktree remove --force ../my-app-deploy
 
 ### An app in a subfolder of its repository
 
-`launch` does not take one live. Run `vercel link` in the app's folder, set the project's Root Directory to that folder (the project's Settings, Build and Deployment), connect the repository (Settings, Git), and set the variables below from the app's folder. A push to `main` then deploys.
+`launch` does not take one live. Run `vercel link` in the app's folder, set the project's Root Directory to that folder (the project's Settings, Build and Deployment), connect the repository (Settings, Git), and set the variables below from the app's folder. A push to `main` then deploys. The CLI reads `.vercelignore` only in the folder it uploads: to deploy from your machine, from the repository's root, the root needs a copy of the app's.
 
 ### The variables
 
@@ -251,7 +251,7 @@ ENV_FILE=.env.production-admin pnpm exec stack user:first-admin you@example.com
 rm .env.production-admin
 ```
 
-`ENV_FILE` is the deliberate opt-in: local tooling refuses production's database without it, and with it the command uses that file instead of your dev branch. `.env*` is git-ignored; delete the file anyway. `user:first-admin` makes the address an admin only while nobody is one, adding the user or changing their role; with an admin there, it changes nothing. In an invite-only app everyone else is added with `user:create` the same way, or by an admin through the app. A second admin is `ENV_FILE=.env.production-admin pnpm exec stack user:create them@example.com --admin`, or, for someone who is a user already, `ENV_FILE=.env.production-admin pnpm exec stack user:role them@example.com admin`; make the file again for it, and delete it after.
+`ENV_FILE` is the deliberate opt-in: local tooling refuses production's database without it, and with it the command uses that file instead of your dev branch. `.env*` is git-ignored and left out of a deploy; delete the file anyway. `user:first-admin` makes the address an admin only while nobody is one, adding the user or changing their role; with an admin there, it changes nothing. In an invite-only app everyone else is added with `user:create` the same way, or by an admin through the app. A second admin is `ENV_FILE=.env.production-admin pnpm exec stack user:create them@example.com --admin`, or, for someone who is a user already, `ENV_FILE=.env.production-admin pnpm exec stack user:role them@example.com admin`; make the file again for it, and delete it after.
 
 In an app that opens sign-up, the owner can also sign up on the production site like anyone else; `user:first-admin` then gives that account the role.
 

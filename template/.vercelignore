@@ -1,0 +1,4 @@
+# What a deploy to Vercel leaves out, run by hand or built from Git: `vercel deploy` uploads this folder and never reads `.gitignore`, so `stack sync` copies the stack's `.gitignore` blocks here. It copies no line of this app's own: a file only this app ignores goes in both, above the blocks. A committed file the blocks cover and the build needs goes back in below them, a directory with two lines: `!vendor/dist` and `!vendor/dist/**`.
+
+# BEGIN:stack
+# END:stack

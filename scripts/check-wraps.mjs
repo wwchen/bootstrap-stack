@@ -29,7 +29,7 @@ function kind(path) {
   if (/\.css$/.test(name)) return "css";
   if (
     /\.(ya?ml|sh|toml)$/.test(name) ||
-    [".gitignore", ".npmrc"].includes(name) ||
+    [".gitignore", ".npmrc", ".vercelignore"].includes(name) ||
     name.endsWith(".example")
   )
     return "hash";

@@ -71,7 +71,7 @@ describe("the database's blocks", () => {
 
   it("ignores the local database's state, and no line can match .env.example", () => {
     const lines = text("gitignore").split("\n");
-    for (const entry of [".neon", ".pglite/", ".pglite.lock", ".local-db/"]) {
+    for (const entry of [".neon", ".pglite", ".pglite.lock", ".local-db"]) {
       expect(lines, entry).toContain(entry);
     }
     expect(lines.filter((l) => /^\.env/.test(l))).toEqual([]);

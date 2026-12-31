@@ -4,7 +4,7 @@
 #
 # Every templated file is in exactly one of three classes:
 # - stack-owned: rewritten on update; apps do not edit them (everything not listed below);
-# - marked blocks: AGENTS.md, CLAUDE.md, .gitignore, .env.example are scaffolded once and only the marked blocks, one per composed package, are refreshed, by `stack sync` (a task below);
+# - marked blocks: AGENTS.md, CLAUDE.md, .gitignore, .env.example, .vercelignore are scaffolded once and only the marked blocks, one per composed package, are refreshed, by `stack sync` (a task below);
 # - scaffold once: written for a new app and never touched again (`_skip_if_exists`).
 #
 # A file a stack package owns is in none of them: the template does not ship it. The package ships it under its own `files/`, `stack sync` writes it (a task below) and records its path in `stack.files.json`, and a package release updates it with the package.
@@ -48,6 +48,7 @@ _skip_if_exists:
   - CLAUDE.md
   - .gitignore
   - .env.example
+  - .vercelignore
   # The app's lockfile: Copier runs `_tasks` in its old and new renders too, so each holds a lockfile its `pnpm install` wrote, and an update would patch their difference into the app's. The app's own install keeps it right.
   - pnpm-lock.yaml
   # The same for what the `stack sync` task writes from the packages: the file record and the generated modules. The old render's follow its answers, the app's its package.json, and their difference patched in would leave conflict markers where the update's own `stack sync` runs next. That `stack sync` keeps them right.

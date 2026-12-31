@@ -1,4 +1,4 @@
-// `launch`'s deploy: production's first, from a clean copy of the commit. Never from the app's folder: Vercel's tool does not read `.gitignore`, and would upload `.env`, a file that holds production's URL, the local database and the mailed sign-in links.
+// `launch`'s deploy: production's first, from a clean copy of the commit. Never from the app's folder: Vercel's tool leaves out only what `.vercelignore` names, so changes that are not committed and files only the app ignores would go up, and with no such file so would `.env`, a file that holds production's URL, the local database and the mailed sign-in links.
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { devNull, tmpdir } from "node:os";
 import { join } from "node:path";
